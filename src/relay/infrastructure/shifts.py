@@ -16,6 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from relay.infrastructure.operation_models import ShiftRow
 
 
+class ShiftJustOpened(Exception):
+    """The open shift started this minute: closing it would leave an empty
+    shift (a double click on Close)."""
+
+
 def _minute(moment: datetime) -> datetime:
     return moment.replace(second=0, microsecond=0)
 
@@ -82,7 +87,9 @@ async def close(
     """Close the open shift now (or at ``at``) and open the next one at the
     same minute. No actor: closed automatically."""
     shift = await current(session, zone)
-    now = max(_minute(at or datetime.now(UTC)), _aware(shift.opened_at))
+    now = _minute(at or datetime.now(UTC))
+    if now <= _aware(shift.opened_at):
+        raise ShiftJustOpened
     shift.closed_at = now
     shift.closed_by = actor_id
     shift.note = (note or "").strip()[:500] or None
