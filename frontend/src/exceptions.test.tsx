@@ -46,6 +46,23 @@ describe("Exception-only evidence review", () => {
     await waitFor(() => expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2));
     const payloads = fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body))); expect(payloads[0].command_id).toBe(payloads[1].command_id);
   });
+  it("tries again once with the latest revision when a reader touched the receipt", async () => {
+    let posts = 0;
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      if (String(request) === "/image") return Promise.resolve(new Response(new Blob(["image"])));
+      if (init?.method === "POST") { posts += 1; return posts === 1 ? json({ error: { message: "Receipt changed; refresh before resolving an exception." } }, 409) : json({ ...receipt, updated_at: "2026-09-01T00:00:03Z" }); }
+      return json(posts === 0 ? receipt : { ...receipt, updated_at: "2026-09-01T00:00:02Z" });
+    });
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(2));
+    const payloads = fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)));
+    expect(payloads[1].expected_updated_at).toBe("2026-09-01T00:00:02Z"); expect(payloads[1].command_id).not.toBe(payloads[0].command_id);
+  });
+  it("shows why the server refused a decision", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : init?.method === "POST" ? json({ error: { message: "Receipt has no active evidence exception." } }, 409) : json(receipt));
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Receipt has no active evidence exception.")).toBeInTheDocument();
+  });
   it("marks an unreadable field unavailable without accepting a value", async () => {
     const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json(init?.method === "POST" ? { ...receipt, resolution_result: { ...evidence, schema_version: 2, state: "NEEDS_REVIEW", blocking_fields: ["amount"] } } : receipt));
     mount(); fireEvent.click(await screen.findByRole("button", { name: "Unavailable" }));

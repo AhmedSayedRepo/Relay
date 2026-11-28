@@ -1047,6 +1047,16 @@ async def test_the_same_receipt_sent_again_waits_in_review_beside_the_first(
         assert two.review_status == "REJECTED"
         assert two.resolution_result["rejected_reason"] == "copy"
         assert two.resolution_result["copy_of"] == first["id"]
+    # A person brings the copy back to Review: the readers leave it there.
+    back = await client.post(
+        f"/api/v1/receipts/{second['id']}/reopen", headers=auth_headers
+    )
+    assert back.status_code == 204
+    counts = await _read_and_confirm(app, same)
+    assert counts["copies"] == 0
+    async with app.state.database.session() as session:
+        two = await session.get(ReceiptCandidateRow, UUID(second["id"]))
+        assert two.review_status == "NEEDS_REVIEW"
 
 
 async def test_a_copy_of_an_unconfirmed_receipt_waits_beside_it(

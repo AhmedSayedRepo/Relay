@@ -190,9 +190,11 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
   // When the open shift started on another day, say which day so "Close shift 1" is not ambiguous.
   // A time on another day than the one being viewed carries its weekday: "Sat 12:00 AM – Sun 08:57 AM".
   const when = (iso: string) => { const [day0] = cairoParts(new Date(iso)); return day0 === day ? cairoClock(iso, locale) : `${new Date(day0 + "T12:00:00Z").toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { weekday: "short", timeZone: "UTC" })} ${cairoClock(iso, locale)}`; };
+  useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 6000); return () => window.clearTimeout(timer); }, [notice]);
   async function closeShift() {
     const open = openShift; if (!open) return; setBusy(true);
-    try { await api("/shifts/close", token, { method: "POST", body: JSON.stringify({ note: null, language: locale }) }); setNotice(formatMessage(s.closed, { number: number(open.number) })); reload(); }
+    // The new shift is selected straight away; a toast says the old one closed.
+    try { const result = await api<{ opened?: Shift }>("/shifts/close", token, { method: "POST", body: JSON.stringify({ note: null, language: locale }) }); setNotice(formatMessage(s.closed, { number: number(open.number) })); if (result?.opened && valid(result.opened)) apply(...bounds(result.opened)); reload(); }
     catch (caught) { setNotice(caught instanceof Error ? (caught.message === "shift_just_opened" ? s.justOpened : caught.message) : s.failed); }
     finally { setBusy(false); }
   }
@@ -207,13 +209,13 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
     {listed.map((shift) => {
       // A shift that covers the whole day is the same as "Today": only "Today" lights up.
       const b = bounds(shift); const on = b.every((value, index) => value === current[index]) && !(b[2] === "00:00" && b[3] === "23:59");
-      return <button key={shift.id} type="button" className={"shift-card" + (on ? " active" : "")} aria-pressed={on} title={shift.note ?? undefined} onClick={() => apply(...b)}>
+      return <button key={shift.id} type="button" className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : "")} aria-pressed={on} title={shift.note ?? undefined} onClick={() => apply(...b)}>
         <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}</span>
         <small>{when(shift.opened_at)} – {shift.closed_at ? when(shift.closed_at) : s.now}</small></button>;
     })}
   </div>
     {allowClose && can(role, "action.close_shift") && openShift && openHere && <button type="button" className="close-shift" disabled={busy} onClick={() => { setNotice(""); void closeShift(); }}>{busy ? s.closing : formatMessage(s.close, { number: number(openShift.number) })}</button>}
-    {notice && <p className="status" role="status">{notice}</p>}</>;
+    {notice && <p className="status toast" role="status">{notice}</p>}</>;
 }
 
 function useDayRange() {

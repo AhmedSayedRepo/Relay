@@ -66,14 +66,22 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     const time = new Date(sms.at).toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" });
     return window.confirm(m.exceptions.unusedSmsWarning.replace("{amount}", amount).replace("{time}", time));
   }
+  // Readers may touch a receipt a moment after it comes back to Review: fetch
+  // its latest revision once and try again instead of asking for a refresh.
+  const changed = (caught: unknown) => caught instanceof Error && caught.message.startsWith("Receipt changed");
+  const reason = (caught: unknown) => (caught instanceof Error && caught.message ? caught.message : m.exceptions.failed);
+  async function latest(): Promise<string | null> {
+    try { const fresh = await api<Transaction>(`/transactions/${receipt.id}`, token); return typeof fresh?.updated_at === "string" ? fresh.updated_at : null; } catch { return null; }
+  }
   async function submit(field: string | undefined, action: "CONFIRM" | "CORRECT" | "UNAVAILABLE" | "REJECT", value: string | null) {
     if (inFlight.current || typeof receipt.updated_at !== "string") return;
     if (action === "REJECT" && !(await rejectAnyway())) return;
     inFlight.current = true; setBusy(true); setMessage("");
     const payload = { expected_updated_at: receipt.updated_at, field, action, value }; const signature = JSON.stringify(payload);
     if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
-    try { const saved = await api<Transaction>(`/receipts/${receipt.id}/exceptions`, token, { method: "POST", body: JSON.stringify({ command_id: pending.current.id, ...payload }) }); pending.current = null; const after = evidenceFirst(saved); if (after?.state === "REVIEW_FINALIZED" || action === "REJECT" || allDecided(after)) { const nextId = await nextInQueue(token, String(receipt.id)); if (nextId) navigate(`/transactions/${nextId}`); else { reload(); setMessage(m.exceptions.noNext); } } else reload(); }
-    catch { inFlight.current = false; setBusy(false); setMessage(m.exceptions.failed); }
+    const send = (id: string, expected: string) => api<Transaction>(`/receipts/${receipt.id}/exceptions`, token, { method: "POST", body: JSON.stringify({ command_id: id, ...payload, expected_updated_at: expected }) });
+    try { let saved: Transaction; try { saved = await send(pending.current.id, receipt.updated_at); } catch (caught) { const fresh = changed(caught) ? await latest() : null; if (!fresh) throw caught; saved = await send(crypto.randomUUID(), fresh); } pending.current = null; const after = evidenceFirst(saved); if (after?.state === "REVIEW_FINALIZED" || action === "REJECT" || allDecided(after)) { const nextId = await nextInQueue(token, String(receipt.id)); if (nextId) navigate(`/transactions/${nextId}`); else { reload(); setMessage(m.exceptions.noNext); } } else reload(); }
+    catch (caught) { inFlight.current = false; setBusy(false); setMessage(reason(caught)); }
   }
   // Confirm every open field with its suggested value in one click.
   const open = evidence.blocking_fields.filter((name) => evidence.fields[name]?.reason !== "operator_unavailable");
@@ -85,12 +93,14 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     let updated: unknown = receipt.updated_at; let saved: Transaction | null = null;
     try {
       for (const [field, value] of plan) {
-        saved = await api<Transaction>(`/receipts/${receipt.id}/exceptions`, token, { method: "POST", body: JSON.stringify({ command_id: crypto.randomUUID(), expected_updated_at: updated, field, action: "CONFIRM", value }) });
+        const body = (expected: unknown) => JSON.stringify({ command_id: crypto.randomUUID(), expected_updated_at: expected, field, action: "CONFIRM", value });
+        try { saved = await api<Transaction>(`/receipts/${receipt.id}/exceptions`, token, { method: "POST", body: body(updated) }); }
+        catch (caught) { const fresh = changed(caught) ? await latest() : null; if (!fresh) throw caught; saved = await api<Transaction>(`/receipts/${receipt.id}/exceptions`, token, { method: "POST", body: body(fresh) }); }
         updated = saved?.updated_at;
       }
       const after = evidenceFirst(saved as Transaction);
       if (after?.state === "REVIEW_FINALIZED" || allDecided(after)) { const nextId = await nextInQueue(token, String(receipt.id)); if (nextId) navigate(`/transactions/${nextId}`); else { reload(); setMessage(m.exceptions.noNext); } } else reload();
-    } catch { inFlight.current = false; setBusy(false); setMessage(m.exceptions.failed); reload(); }
+    } catch (caught) { inFlight.current = false; setBusy(false); setMessage(reason(caught)); }
   }
   async function next() {
     if (inFlight.current) return; inFlight.current = true; setBusy(true); setMessage(""); pending.current = null;
