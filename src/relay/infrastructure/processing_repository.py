@@ -564,6 +564,38 @@ class SqlProcessingRepository:
                 return row.id
         return None
 
+    async def settled_reference(
+        self,
+        device_id: UUID,
+        receipt_type: str,
+        normalized_reference: str,
+        *,
+        exclude_candidate_id: UUID,
+    ) -> UUID | None:
+        """The receipt that already holds this reference but will not come
+        back to Review: confirmed without a person (a bank SMS, the reader),
+        rejected, or hidden. Only one receipt may hold a reference, so the one
+        being reviewed is its copy instead of being stuck behind it."""
+        return cast(
+            UUID | None,
+            await self.db.scalar(
+                select(ReceiptCandidateRow.id)
+                .where(
+                    ReceiptCandidateRow.device_id == device_id,
+                    ReceiptCandidateRow.receipt_type == receipt_type,
+                    ReceiptCandidateRow.reference_normalized == normalized_reference,
+                    ReceiptCandidateRow.duplicate_of_candidate_id.is_(None),
+                    ReceiptCandidateRow.id != exclude_candidate_id,
+                    or_(
+                        ReceiptCandidateRow.review_status != "NEEDS_REVIEW",
+                        ReceiptCandidateRow.hidden_reason.is_not(None),
+                    ),
+                )
+                .order_by(ReceiptCandidateRow.created_at, ReceiptCandidateRow.id)
+                .limit(1)
+            ),
+        )
+
     async def untrusted_reference_collision(
         self,
         device_id: UUID,
@@ -572,6 +604,8 @@ class SqlProcessingRepository:
         *,
         exclude_candidate_id: UUID,
     ) -> bool:
+        # Only a receipt someone can still review blocks: a rejected or
+        # hidden one never comes back to Review, so it would block for good.
         rows = await self.db.scalars(
             select(ReceiptCandidateRow).where(
                 ReceiptCandidateRow.device_id == device_id,
@@ -579,6 +613,8 @@ class SqlProcessingRepository:
                 ReceiptCandidateRow.reference_normalized == normalized_reference,
                 ReceiptCandidateRow.duplicate_of_candidate_id.is_(None),
                 ReceiptCandidateRow.id != exclude_candidate_id,
+                ReceiptCandidateRow.review_status == "NEEDS_REVIEW",
+                ReceiptCandidateRow.hidden_reason.is_(None),
             )
         )
         return any(

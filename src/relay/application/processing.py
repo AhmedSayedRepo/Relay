@@ -619,6 +619,13 @@ class ProcessingService:
                 candidate.reference_normalized,
                 exclude_candidate_id=candidate.id,
             )
+            if duplicate is None:
+                duplicate = await self.uow.processing.settled_reference(
+                    candidate.device_id,
+                    candidate.receipt_type.value,
+                    candidate.reference_normalized,
+                    exclude_candidate_id=candidate.id,
+                )
             if (
                 duplicate is None
                 and await self.uow.processing.untrusted_reference_collision(

@@ -343,6 +343,86 @@ async def test_trusted_duplicate_automated_same_device(client, auth_headers, app
     assert duplicate["review_status"] == "NEEDS_REVIEW"
 
 
+async def _two_receipts_one_reference(client, auth_headers, app, key, status):
+    """A first receipt that carries the reference without a person's review
+    (``status``: confirmed automatically, rejected, or still waiting), and a
+    second photo of it waiting in Review."""
+    from uuid import UUID
+
+    from relay.infrastructure.processing_models import ReceiptCandidateRow
+
+    first, bundle = await run_receipt(client, auth_headers, app, key)
+    await upload_fixture(client, bundle, "duplicate_reference_b.png")
+    async with app.state.database.session() as session:
+        service = ProcessingService(
+            SqlUnitOfWork(session),
+            app.state.object_storage,
+            PillowImagePreprocessor(),
+            FakeOcr(),
+            InstaPayReceiptParser(),
+            evidence_extractor=EvidenceFixture(),
+        )
+        assert len(await service.process_pending()) == 1
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(first["id"]))
+        row.reference_normalized = "987654321234"
+        row.review_status = status
+        await session.commit()
+    receipts = (await client.get("/api/v1/receipts", headers=auth_headers)).json()[
+        "items"
+    ]
+    second = next(item for item in receipts if item["id"] != first["id"])
+    return first, second
+
+
+async def test_an_automatically_confirmed_reference_makes_the_next_a_copy(
+    client, auth_headers, app
+):
+    # Confirmed by a bank SMS: nobody can review it, so it never blocks.
+    first, second = await _two_receipts_one_reference(
+        client, auth_headers, app, "ref-auto", "AUTO_ACCEPTED"
+    )
+    second = await review_field(
+        client, auth_headers, second, "reference_number", "CONFIRM", "987654321234"
+    )
+    assert second["duplicate_of_candidate_id"] == first["id"]
+    assert second["duplicate_reason"] == "REFERENCE_NUMBER"
+
+
+async def test_a_rejected_receipt_does_not_block_its_reference(
+    client, auth_headers, app
+):
+    # It never comes back to Review; the new photo is shown as its copy.
+    first, second = await _two_receipts_one_reference(
+        client, auth_headers, app, "ref-rejected", "REJECTED"
+    )
+    second = await review_field(
+        client, auth_headers, second, "reference_number", "CONFIRM", "987654321234"
+    )
+    assert second["duplicate_of_candidate_id"] == first["id"]
+
+
+async def test_a_receipt_still_in_review_with_the_reference_asks_for_it_first(
+    client, auth_headers, app
+):
+    _, second = await _two_receipts_one_reference(
+        client, auth_headers, app, "ref-waiting", "NEEDS_REVIEW"
+    )
+    response = await client.post(
+        f"/api/v1/receipts/{second['id']}/exceptions",
+        headers=auth_headers,
+        json={
+            "command_id": str(uuid4()),
+            "expected_updated_at": second["updated_at"],
+            "field": "reference_number",
+            "action": "CONFIRM",
+            "value": "987654321234",
+        },
+    )
+    assert response.status_code == 409
+    assert "historical reference" in response.json()["error"]["message"]
+
+
 async def test_resolved_field_cannot_be_reconfirmed_and_reject_audit(
     client, auth_headers, app
 ):

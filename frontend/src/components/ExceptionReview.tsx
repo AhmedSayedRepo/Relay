@@ -71,7 +71,8 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
   // Readers may touch a receipt a moment after it comes back to Review: fetch
   // its latest revision once and try again instead of asking for a refresh.
   const changed = (caught: unknown) => caught instanceof Error && caught.message.startsWith("Receipt changed");
-  const reason = (caught: unknown) => (caught instanceof Error && caught.message ? caught.message : m.exceptions.failed);
+  const known: Record<string, string> = { "An unreviewed historical reference must be adjudicated first.": m.exceptions.referenceWaits };
+  const reason = (caught: unknown) => (caught instanceof Error && caught.message ? known[caught.message] ?? caught.message : m.exceptions.failed);
   async function latest(): Promise<string | null> {
     try { const fresh = await api<Transaction>(`/transactions/${receipt.id}`, token); return typeof fresh?.updated_at === "string" ? fresh.updated_at : null; } catch { return null; }
   }

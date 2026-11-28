@@ -125,6 +125,14 @@ class ProcessingRepository(Protocol):
         *,
         exclude_candidate_id: UUID | None = None,
     ) -> UUID | None: ...
+    async def settled_reference(
+        self,
+        device_id: UUID,
+        receipt_type: str,
+        normalized_reference: str,
+        *,
+        exclude_candidate_id: UUID,
+    ) -> UUID | None: ...
     async def untrusted_reference_collision(
         self,
         device_id: UUID,
