@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { usePersisted } from "./filters";
 import { Link } from "react-router-dom";
 import { query } from "./api";
@@ -22,10 +23,12 @@ export function BankSms({ token }: { token: string }) {
   const phones = useApi<Page<Record<string, Json>>>("/operations/devices?limit=100", token, true).data?.items ?? [];
   // SMS phones check in every 15 minutes: two missed check-ins (30 minutes) count as not connected.
   const smsPhones = phones.filter((item) => { const settings = item.configuration; return typeof settings === "object" && settings !== null && !Array.isArray(settings) && (settings as Record<string, Json>).sms_enabled === true; });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
   const connection = (seen: Json | undefined) => {
     const at = typeof seen === "string" ? Date.parse(seen) : NaN;
     if (Number.isNaN(at)) return { on: false, text: b.neverSeen };
-    if (Date.now() - at < 30 * 60 * 1000) return { on: true, text: b.connected };
+    if (now - at < 30 * 60 * 1000) return { on: true, text: b.connected };
     return { on: false, text: formatMessage(b.disconnected, { time: new Date(at).toLocaleString(locale === "ar" ? "ar-EG" : "en", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Cairo" }) }) };
   };
   const labels: Record<string, string> = { MATCHED: b.matched, UNUSED: b.unused, NO_AMOUNT: b.noAmount };
