@@ -603,6 +603,10 @@ td { font-variant-numeric: tabular-nums; }
 .shift-card { display: grid; gap: .15rem; flex: none; scroll-snap-align: start; text-align: start; padding: .5rem .9rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; transition: border-color .18s ease, background-color .18s ease, transform .18s ease; }
 .shift-card:hover:not(.active) { border-color: var(--brand); transform: translateY(-1px); }
 .shift-card.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.shift-card.closed:not(.active) { background: var(--surface-soft); border-style: dashed; color: var(--ink-soft); }
+.status.toast { position: fixed; inset-block-end: 1.25rem; inset-inline-end: 1.25rem; z-index: 50; margin: 0; padding: .7rem 1rem; border-radius: var(--radius-sm); background: var(--brand); color: #fff; box-shadow: 0 6px 20px rgb(0 0 0 / .18); font-weight: 700; animation: toast-in .2s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(.5rem); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .status.toast { animation: none; } }
 .shift-card .shift-name { display: inline-flex; align-items: center; gap: .4rem; font-weight: 800; }
 .shift-card small { font-size: .8rem; color: var(--ink-soft); white-space: nowrap; }
 .shift-card.active small { color: inherit; opacity: .85; }

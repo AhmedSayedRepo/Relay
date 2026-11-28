@@ -1622,11 +1622,13 @@ async def auto_confirm(
             continue
         if not isinstance(resolution, dict):
             continue
-        if "auto_confirmed" in resolution:
-            from relay.infrastructure.set_aside import KEPT
+        from relay.infrastructure.set_aside import KEPT
 
-            if resolution.get(KEPT) is not None:
-                continue  # a person sent it back to Review
+        if resolution.get(KEPT) is not None:
+            # A person brought it back to Review: only a person decides it now
+            # (no automatic confirmation, no automatic rejection as a copy).
+            continue
+        if "auto_confirmed" in resolution:
             # A confirmation that stopped half way (its bank SMS was linked
             # but saving the fields failed): go through it again. The SMS link
             # is replaced, not doubled.

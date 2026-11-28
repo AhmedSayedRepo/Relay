@@ -62,7 +62,7 @@ class OperatorAuditRow(Base):
 
 class ShiftRow(Base):
     """A cashier shift: open until someone closes it; closing opens the next.
-    Numbered per day (Shift 1, 2, 3 ...) by the day it opened."""
+    Numbers run on across days (Shift 1, 2, 3 ...); ``day`` is the day it opened."""
 
     __tablename__ = "shifts"
     __table_args__ = (

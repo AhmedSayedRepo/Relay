@@ -1,6 +1,6 @@
 """Cashier shifts. One shift is open at a time and stays open until someone
-closes it; closing opens the next one. Shifts are numbered per day by the day
-they opened (Shift 1, 2, 3 ...). Times are kept to the minute, so a closing
+closes it; closing opens the next one. Shift numbers run on and never start
+again at 1 on a new day (Shift 1, 2, 3 ...). Times are kept to the minute, so a closing
 minute ends one shift and starts the next with no overlap."""
 
 from __future__ import annotations
@@ -44,10 +44,8 @@ def as_dict(row: ShiftRow) -> dict[str, Any]:
 
 async def _open(session: AsyncSession, moment: datetime, zone: ZoneInfo) -> ShiftRow:
     day = moment.astimezone(zone).date()
-    count = await session.scalar(
-        select(func.count()).select_from(ShiftRow).where(ShiftRow.day == day)
-    )
-    row = ShiftRow(id=uuid4(), day=day, number=int(count or 0) + 1, opened_at=moment)
+    last = await session.scalar(select(func.max(ShiftRow.number)))
+    row = ShiftRow(id=uuid4(), day=day, number=int(last or 0) + 1, opened_at=moment)
     session.add(row)
     await session.flush()
     return row
@@ -72,7 +70,7 @@ async def current(session: AsyncSession, zone: ZoneInfo) -> ShiftRow:
 async def of_day(session: AsyncSession, day: date, zone: ZoneInfo) -> list[ShiftRow]:
     await current(session, zone)
     rows = await session.scalars(
-        select(ShiftRow).where(ShiftRow.day == day).order_by(ShiftRow.number)
+        select(ShiftRow).where(ShiftRow.day == day).order_by(ShiftRow.opened_at)
     )
     return list(rows)
 

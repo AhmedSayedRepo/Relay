@@ -77,3 +77,20 @@ async def test_the_shift_closes_by_itself_at_the_set_time(app):
         assert following.number == closed.number + 1
         # Once closed for today, the next pass leaves the new shift alone.
         assert await close_when_due(session, zone, at, late) is None
+
+
+async def test_shift_numbers_run_on_into_the_next_day(app):
+    from datetime import UTC, timedelta
+    from zoneinfo import ZoneInfo
+
+    from relay.infrastructure.shifts import close, current
+
+    zone = ZoneInfo(app.state.settings.receipt_timezone)
+    async with app.state.database.session() as session:
+        first = await current(session, zone)  # opens at midnight today
+        tomorrow = first.opened_at.astimezone(zone) + timedelta(days=1, hours=9)
+        closed, following = await close(
+            session, None, None, zone, at=tomorrow.astimezone(UTC)
+        )
+        assert following.day != closed.day
+        assert following.number == closed.number + 1
