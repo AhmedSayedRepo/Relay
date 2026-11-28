@@ -1,6 +1,7 @@
 export const en = {
   meta: { name: "English", direction: "ltr" },
   common: {
+    confirm: "Confirm", cancel: "Cancel", confirmTitle: "Are you sure?",
     appName: "Relay", operator: "Operator", workspace: "Operator workspace", help: "Help", close: "Close",
     signOut: "Sign out", yes: "Yes", no: "No", all: "All", none: "None", unknown: "Unknown",
     previous: "Previous", next: "Next", page: "Page", records: "records", of: "of", open: "Open",
@@ -140,7 +141,7 @@ export const en = {
     } as Record<string, string>,
   },
   exceptions: {
-    confirmAll: "Confirm receipt", unusedSmsWarning: "A bank SMS for {amount} at {time} is still unused. Is this its receipt? Press OK to reject anyway, or Cancel to keep it.", rejectReceipt: "Reject receipt", confirmAllNeeds: "Pick or enter a value first: {fields}", markedUnavailable: "Marked unavailable: not shown on this receipt.", enterValue: "Enter a value instead", title: "Resolve blocking fields", candidates: "Suggested evidence", confirm: "Confirm", unavailable: "Unavailable", corrected: "Corrected", save: "Save correction", region: "Show evidence region", resolved: "Resolved fields — no action needed", complete: "No unresolved fields remain.", missing: "Explicit evidence is missing.", failed: "The decision could not be recorded safely. Refresh if the receipt changed, or retry the same decision.", noNext: "No other receipt is available in this queue.", count: "{count} blocking fields", safety: "Finalization resolves data only. It does not verify bank settlement, transfer success, or receipt authenticity.",
+    confirmAll: "Confirm receipt", unusedSmsWarning: "A bank SMS for {amount} at {time} is still unused. Is this its receipt?", rejectReceipt: "Reject receipt", confirmAllNeeds: "Pick or enter a value first: {fields}", markedUnavailable: "Marked unavailable: not shown on this receipt.", enterValue: "Enter a value instead", title: "Resolve blocking fields", candidates: "Suggested evidence", confirm: "Confirm", unavailable: "Unavailable", corrected: "Corrected", save: "Save correction", region: "Show evidence region", resolved: "Resolved fields — no action needed", complete: "No unresolved fields remain.", missing: "Explicit evidence is missing.", failed: "The decision could not be recorded safely. Refresh if the receipt changed, or retry the same decision.", noNext: "No other receipt is available in this queue.", count: "{count} blocking fields", safety: "Finalization resolves data only. It does not verify bank settlement, transfer success, or receipt authenticity.",
     fields: { reference_number: "Reference", amount: "Amount", currency: "Currency", date: "Date", time: "Time", classification: "Receipt classification", layout: "Receipt layout", sender_name: "Sender", sender_handle: "Sender handle", recipient_name: "Recipient", recipient_identifier: "Recipient identifier", transfer_status: "Explicit transfer status" },
   },
   review: { openDuplicates: "Compare duplicate groups side by side", categories: { label: "Review categories", all: "All", ready: "Ready to confirm", missing: "Missing details", duplicate: "Possible duplicate", done: "Done (details missing)", in_progress: "In progress", hints: { done: "Every field left was marked unavailable. These still count as training examples; they stay out of final reports because a critical detail is missing.", ready: "Every field has one suggested value: check it against the image and Confirm.", missing: "Some fields have no suggestion, usually because the receipt hides its details. Mark those Unavailable or type the value.", duplicate: "Another waiting receipt suggests the same reference. Check whether it is the same transfer before confirming.", in_progress: "Some fields are already decided; finish the rest." } },  needsReview: "Needs review", oldestHint: "Start with the oldest item and compare the receipt with the extracted values." },
@@ -273,6 +274,9 @@ export const en = {
   failures: {
     OCR_TIMEOUT: "OCR took longer than the safe limit.", OCR_FAILED: "OCR could not read the image.", INTERNAL_ERROR: "Processing stopped because of an internal error.",
     RESOURCE_LIMIT: "The image exceeded a safe processing limit.", default: "Processing stopped with a safe failure category.",
+  },
+  feedback: {
+    delete: "Delete", reject: "Reject", rejectAnyway: "Reject anyway", keepIt: "Keep it", setPassword: "Set password", newPassword: "New password", saved: "Saved.", copyRejected: "Rejected as a copy.", notCopy: "Kept: not a copy.", smsUsed: "Bank SMS linked to this receipt.", smsRechecked: "Checked again for a bank SMS.", smsCleared: "SMS link removed.", deviceDeleted: "Device deleted.", deviceDisabled: "Device disabled.", deviceEnabled: "Device turned back on.", confirmed: "Receipt confirmed.", rejected: "Receipt rejected.",
   },
 } as const;
 

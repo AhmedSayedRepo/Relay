@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AgentScreen(switchLanguage: () -> Unit, model: AgentViewModel = viewModel()) {
     val status by model.status.collectAsStateWithLifecycle()
+    val notice by model.notice.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val power = context.getSystemService(PowerManager::class.java)
     var batteryRestricted by remember { mutableStateOf(false) }
@@ -137,6 +138,7 @@ private fun AgentScreen(switchLanguage: () -> Unit, model: AgentViewModel = view
     }
     AgentContent(
         status = status,
+        notice = notice,
         appVersion = BuildConfig.VERSION_NAME,
         switchLanguage = switchLanguage,
         batteryRestricted = batteryRestricted,

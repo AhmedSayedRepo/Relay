@@ -3,6 +3,7 @@ import type { Messages } from "./en";
 export const ar = {
   meta: { name: "العربية", direction: "rtl" },
   common: {
+    confirm: "تأكيد", cancel: "إلغاء", confirmTitle: "متأكد؟",
     appName: "Relay", operator: "المشغّل", workspace: "مساحة عمل المشغّل", help: "المساعدة", close: "إغلاق",
     signOut: "تسجيل الخروج", yes: "نعم", no: "لا", all: "الكل", none: "لا شيء", unknown: "غير معروف",
     previous: "السابق", next: "التالي", page: "الصفحة", records: "سجلات", of: "من", open: "فتح",
@@ -142,7 +143,7 @@ export const ar = {
     } as Record<string, string>,
   },
   exceptions: {
-    confirmAll: "تأكيد الإيصال", unusedSmsWarning: "فيه رسالة بنك بمبلغ {amount} الساعة {time} لسه ماستخدمتش. ده الإيصال بتاعها؟ دوس OK علشان ترفضه برضه، أو Cancel علشان تسيبه.", rejectReceipt: "رفض الإيصال", confirmAllNeeds: "اختر أو أدخل قيمة أولاً: {fields}", markedUnavailable: "تم تعليمه كغير متاح: غير ظاهر في هذا الإيصال.", enterValue: "إدخال قيمة بدلاً من ذلك", title: "حسم الحقول المعلّقة", candidates: "الأدلة المقترحة", confirm: "تأكيد", unavailable: "غير متاح", corrected: "القيمة المصححة", save: "حفظ التصحيح", region: "عرض منطقة الدليل", resolved: "حقول محسومة — لا تحتاج إلى إجراء", complete: "لم تعد توجد حقول غير محسومة.", missing: "الدليل الصريح غير متوفر.", failed: "تعذر تسجيل القرار بأمان. حدّث الصفحة إذا تغير الإيصال، أو أعد محاولة القرار نفسه.", noNext: "لا يوجد إيصال آخر في هذه القائمة.", count: "{count} حقول معلّقة", safety: "حسم البيانات لا يتحقق من التسوية البنكية أو نجاح التحويل أو أصالة الإيصال.",
+    confirmAll: "تأكيد الإيصال", unusedSmsWarning: "فيه رسالة بنك بمبلغ {amount} الساعة {time} لسه ماستخدمتش. ده الإيصال بتاعها؟", rejectReceipt: "رفض الإيصال", confirmAllNeeds: "اختر أو أدخل قيمة أولاً: {fields}", markedUnavailable: "تم تعليمه كغير متاح: غير ظاهر في هذا الإيصال.", enterValue: "إدخال قيمة بدلاً من ذلك", title: "حسم الحقول المعلّقة", candidates: "الأدلة المقترحة", confirm: "تأكيد", unavailable: "غير متاح", corrected: "القيمة المصححة", save: "حفظ التصحيح", region: "عرض منطقة الدليل", resolved: "حقول محسومة — لا تحتاج إلى إجراء", complete: "لم تعد توجد حقول غير محسومة.", missing: "الدليل الصريح غير متوفر.", failed: "تعذر تسجيل القرار بأمان. حدّث الصفحة إذا تغير الإيصال، أو أعد محاولة القرار نفسه.", noNext: "لا يوجد إيصال آخر في هذه القائمة.", count: "{count} حقول معلّقة", safety: "حسم البيانات لا يتحقق من التسوية البنكية أو نجاح التحويل أو أصالة الإيصال.",
     fields: { reference_number: "المرجع", amount: "المبلغ", currency: "العملة", date: "التاريخ", time: "الوقت", classification: "تصنيف الإيصال", layout: "تخطيط الإيصال", sender_name: "المرسل", sender_handle: "معرّف المرسل", recipient_name: "المستلم", recipient_identifier: "معرّف المستلم", transfer_status: "حالة التحويل الصريحة" },
   },
   review: { openDuplicates: "قارن مجموعات التكرار جنباً إلى جنب", categories: { label: "فئات المراجعة", all: "الكل", ready: "جاهزة للتأكيد", missing: "بيانات ناقصة", duplicate: "تكرار محتمل", done: "منتهية (بيانات ناقصة)", in_progress: "قيد المراجعة", hints: { done: "كل الحقول المتبقية مُعلّمة كغير متاحة. ما زالت تُستخدم في التدريب، لكنها لا تظهر في التقارير النهائية لنقص بيان أساسي.", ready: "لكل حقل قيمة مقترحة واحدة: طابقها مع الصورة ثم أكّد.", missing: "بعض الحقول بلا اقتراح، غالبًا لأن الإيصال يخفي التفاصيل. علّمها غير متاحة أو اكتب القيمة.", duplicate: "إيصال آخر في الانتظار يقترح نفس المرجع. تحقق أنه نفس التحويل قبل التأكيد.", in_progress: "بعض الحقول تم البت فيها؛ أكمل الباقي." } },  needsReview: "تحتاج إلى مراجعة", oldestHint: "ابدأ بأقدم عنصر وقارن الإيصال بالقيم المستخرجة." },
@@ -275,5 +276,8 @@ export const ar = {
   failures: {
     OCR_TIMEOUT: "استغرقت قراءة OCR أكثر من الحد الآمن.", OCR_FAILED: "تعذر على OCR قراءة الصورة.", INTERNAL_ERROR: "توقفت المعالجة بسبب خطأ داخلي.",
     RESOURCE_LIMIT: "تجاوزت الصورة حد المعالجة الآمن.", default: "توقفت المعالجة بسبب فئة إخفاق آمنة.",
+  },
+  feedback: {
+    delete: "احذف", reject: "ارفض", rejectAnyway: "ارفضه برضه", keepIt: "سيبه", setPassword: "احفظ كلمة المرور", newPassword: "كلمة المرور الجديدة", saved: "اتحفظ.", copyRejected: "اترفض على إنه نسخة.", notCopy: "اتساب: مش نسخة.", smsUsed: "رسالة البنك اتربطت بالإيصال.", smsRechecked: "اتدوّر تاني على رسالة البنك.", smsCleared: "اتشال ربط الرسالة.", deviceDeleted: "الجهاز اتمسح.", deviceDisabled: "الجهاز اتوقف.", deviceEnabled: "الجهاز اشتغل تاني.", confirmed: "الإيصال اتأكد.", rejected: "الإيصال اترفض.",
   },
 } as const satisfies Messages;

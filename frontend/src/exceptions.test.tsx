@@ -104,6 +104,23 @@ describe("Exception-only evidence review", () => {
     const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json(init?.method === "POST" ? {} : receipt));
     mount(); fireEvent.click(await screen.findByRole("button", { name: "Reject" })); await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true)); const payload = JSON.parse(String(fetcher.mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body)); expect(payload.action).toBe("REJECT"); expect(payload.field).toBeUndefined(); expect(payload.value).toBeNull();
   });
+  it("asks in a window, not the browser, before rejecting a receipt whose bank SMS is still unused", async () => {
+    const native = vi.spyOn(window, "confirm");
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      if (String(request) === "/image") return Promise.resolve(new Response(new Blob(["image"])));
+      if (String(request).includes("/unused-sms")) return json({ items: [{ amount: "790", currency: "EGP", at: "2026-11-28T10:00:00Z" }] });
+      return json(init?.method === "POST" ? {} : receipt);
+    });
+    const posted = () => fetcher.mock.calls.some(([, init]) => init?.method === "POST");
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(/still unused/);
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull()); expect(posted()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reject anyway" }));
+    await waitFor(() => expect(posted()).toBe(true));
+    expect(native).not.toHaveBeenCalled();
+  });
   it("confirms the whole receipt in one click, field by field with fresh versions", async () => {
     const two = { ...evidence, blocking_fields: ["amount", "sender_name"], fields: { ...evidence.fields, sender_name: { ...field, field: "sender_name", value: "Ali", candidates: [{ ...candidate, value: "Ali", normalized_value: "Ali" }] } } };
     let version = 1; const next = { ...receipt, id: "receipt-2" };
