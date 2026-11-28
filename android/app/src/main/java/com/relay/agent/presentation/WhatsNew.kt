@@ -25,6 +25,16 @@ data class ReleaseNote(val en: List<String>, val ar: List<String>)
 /** What changed in each app version. Add an entry before each Android release. */
 object ReleaseNotes {
     val byVersion: Map<String, ReleaseNote> = mapOf(
+        "0.9.0" to ReleaseNote(
+            en = listOf(
+                "Every button now answers with a short message, even when you " +
+                    "press it twice, such as Sync or removing a folder."
+            ),
+            ar = listOf(
+                "كل زرار دلوقتي بيرد برسالة صغيرة، حتى لو دوست عليه مرتين، " +
+                    "زي المزامنة أو شيل فولدر."
+            )
+        ),
         "0.8.9" to ReleaseNote(
             en = listOf(
                 "Photos in subfolders of the chosen folders are sent too, such as " +
