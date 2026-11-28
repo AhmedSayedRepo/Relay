@@ -202,7 +202,7 @@ export const en = {
   },
   bankSms: {
     matched: "Used for a receipt", unused: "Not used yet", noAmount: "No amount", unusedMoney: "Unused SMS money", phone: "Phone", allPhones: "All phones",
-    status: "Status", allStatuses: "All", time: "Received", sender: "Sender", source: "Source", amount: "Amount", receipt: "Receipt", reasons: { waiting: "A receipt with this amount waits in Review", rejected: "A receipt with this amount was rejected", hidden: "A photo with this amount was hidden (copy or not a receipt)", receipt_used: "Its receipt was already confirmed by another SMS", no_receipt: "No receipt that day shows this amount (not sent, or the amount was misread)" }, openReceipt: "Open receipt",
+    status: "Status", allStatuses: "All", connected: "Connected", disconnected: "Not connected since {time}", neverSeen: "Never connected", connectionHint: "An SMS phone checks in every 15 minutes; after 30 minutes without a check-in it counts as not connected.", time: "Received", sender: "Sender", source: "Source", amount: "Amount", receipt: "Receipt", reasons: { waiting: "A receipt with this amount waits in Review", rejected: "A receipt with this amount was rejected", hidden: "A photo with this amount was hidden (copy or not a receipt)", receipt_used: "Its receipt was already confirmed by another SMS", no_receipt: "No receipt that day shows this amount (not sent, or the amount was misread)" }, openReceipt: "Open receipt",
     empty: "No bank SMS in this range.", hint: "Times are when the SMS reached the phone (Cairo time). Message text stays private.",
   },
   sms: { source: "Proved by", sources: { bank: "Bank SMS", instapay: "InstaPay notification only", both: "Bank SMS + InstaPay" } as Record<string, string>, 

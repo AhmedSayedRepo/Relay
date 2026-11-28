@@ -5,7 +5,7 @@ import { DateFields, PageHeading, Pager, Status } from "./components/Layout";
 import { Bidi } from "./components/Product";
 import { contextHelp } from "./help/topics";
 import { cairoDate, useApi } from "./hooks";
-import { useI18n } from "./i18n";
+import { formatMessage, useI18n } from "./i18n";
 import type { Json, Page } from "./types";
 
 type BankSmsRow = { event_id: string; device_id: string; device_name: string; sender: string | null; source?: "bank" | "instapay" | "both"; occurred_at: string; amount: string | null; currency: string | null; status: "MATCHED" | "UNUSED" | "NO_AMOUNT"; candidate_id: string | null; reason?: "waiting" | "rejected" | "hidden" | "receipt_used" | "no_receipt" | null; reason_candidate_id?: string | null };
@@ -19,7 +19,15 @@ export function BankSms({ token }: { token: string }) {
   const [device, setDevice] = usePersisted("sms.device", ""); const [status, setStatus] = usePersisted("sms.status", ""); const [offset, setOffset] = usePersisted("sms.offset", 0); const limit = 50;
   const filters = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined, device_id: device || undefined };
   const { data, error, loading } = useApi<BankSmsPage>("/bank-sms" + query({ ...filters, status: status || undefined, limit, offset }), token, true);
-  const phones = useApi<Page<Record<string, Json>>>("/operations/devices?limit=100", token).data?.items ?? [];
+  const phones = useApi<Page<Record<string, Json>>>("/operations/devices?limit=100", token, true).data?.items ?? [];
+  // SMS phones check in every 15 minutes: two missed check-ins (30 minutes) count as not connected.
+  const smsPhones = phones.filter((item) => { const settings = item.configuration; return typeof settings === "object" && settings !== null && !Array.isArray(settings) && (settings as Record<string, Json>).sms_enabled === true; });
+  const connection = (seen: Json | undefined) => {
+    const at = typeof seen === "string" ? Date.parse(seen) : NaN;
+    if (Number.isNaN(at)) return { on: false, text: b.neverSeen };
+    if (Date.now() - at < 30 * 60 * 1000) return { on: true, text: b.connected };
+    return { on: false, text: formatMessage(b.disconnected, { time: new Date(at).toLocaleString(locale === "ar" ? "ar-EG" : "en", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Cairo" }) }) };
+  };
   const labels: Record<string, string> = { MATCHED: b.matched, UNUSED: b.unused, NO_AMOUNT: b.noAmount };
   const tone: Record<string, string> = { MATCHED: "success", UNUSED: "warning", NO_AMOUNT: "neutral" };
   const money = (amount: string | null, currency: string | null) => amount ? Number(amount).toLocaleString(locale === "ar" ? "ar-EG" : "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (currency || "") : "—";
@@ -30,7 +38,8 @@ export function BankSms({ token }: { token: string }) {
       <label>{m.dashboard.toTime}<input type="time" value={timeTo} onChange={(e) => reset(() => setTimeTo(e.target.value))} /></label>
       <label>{b.phone}<select value={device} onChange={(e) => reset(() => setDevice(e.target.value))}><option value="">{b.allPhones}</option>{phones.map((item) => <option key={String(item.id)} value={String(item.id)}>{String(item.name ?? "")}</option>)}</select></label>
       <label>{b.status}<select value={status} onChange={(e) => reset(() => setStatus(e.target.value))}><option value="">{b.allStatuses}</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
-      <p className="hint">{b.hint}</p></div>
+      <p className="hint">{b.hint}</p>
+      {smsPhones.length > 0 && <div className="phone-status" title={b.connectionHint}>{smsPhones.map((item) => { const state = connection(item.last_seen_at); return <span key={String(item.id)} className={"badge " + (state.on ? "success" : "danger")}>{String(item.name ?? "")}: {state.text}</span>; })}</div>}</div>
     {data && <div className="metric-grid">
       {(["MATCHED", "UNUSED", "NO_AMOUNT"] as const).map((key) => <article key={key} className="metric"><span>{labels[key]}</span><strong><Bidi>{Number(data.counts?.[key]) || 0}</Bidi></strong></article>)}
       <article className="metric money"><span>{b.unusedMoney}</span><strong><Bidi>{(data.unused_totals ?? []).map((item) => money(item.amount, item.currency)).join(" · ") || "0"}</Bidi></strong></article>

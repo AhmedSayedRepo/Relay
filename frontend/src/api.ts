@@ -28,7 +28,10 @@ export async function api<T>(
     }
     throw new ApiError(response.status, message);
   }
-  return (await response.json()) as T;
+  // 204 No Content (e.g. "send back to Review") has no body to read.
+  if (response.status === 204) return undefined as T;
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export function query(values: Record<string, string | number | undefined>): string {
