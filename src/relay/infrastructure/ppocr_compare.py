@@ -14,8 +14,8 @@ Engines compared on the same photos (whole photo, one read each):
    only when it is exactly a waiting bank-SMS amount and the recipient is
    not someone else.
 
-The ppocr container has no internet: download the v6 medium models once
-into /opt/relay-hf/rapidocr (see deploy notes in the PR), then run:
+The ppocr container has no internet: fetch the model files on the host
+into /opt/relay-hf/rapidocr (see ENGINES below), then run:
 
     ./deploy/dc.sh --profile reader run --rm -v /opt/relay-hf:/hf ppocr \\
         python -m relay.infrastructure.ppocr_compare --known 60 --failed 40
@@ -51,35 +51,35 @@ MODEL_ROOT = "/hf/rapidocr"
 Reader = Callable[[Any], dict[str, str]]
 
 
-def params(version: str, model: str, root: str = MODEL_ROOT) -> dict[str, Any]:
-    from rapidocr import ModelType, OCRVersion  # type: ignore[import-not-found]
-
-    return {
-        "Global.model_root_dir": root,
-        "Det.ocr_version": OCRVersion(version),
-        "Det.model_type": ModelType(model),
-        "Rec.ocr_version": OCRVersion(version),
-        "Rec.model_type": ModelType(model),
-    }
-
-
-# name -> (PP-OCR version, model type). All models live in MODEL_ROOT, so the
-# offline run never tries to download (the container has no internet).
-ENGINES = {
-    "v6_small": ("PP-OCRv6", "small"),
-    "v5_server": ("PP-OCRv5", "server"),
-    "v6_medium": ("PP-OCRv6", "medium"),
+# name -> (detection file, recognition file) in MODEL_ROOT; None: the
+# models already inside the image (RapidOCR's default, PP-OCRv6 small).
+# The container has no internet, so the files are fetched on the host first:
+#   base=https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx
+#   for f in PP-OCRv6/det/PP-OCRv6_det_medium.onnx \
+#     PP-OCRv6/rec/PP-OCRv6_rec_medium.onnx \
+#     PP-OCRv5/det/ch_PP-OCRv5_det_server.onnx \
+#     PP-OCRv5/rec/ch_PP-OCRv5_rec_server.onnx; do
+#     curl -fL -o /opt/relay-hf/rapidocr/$(basename $f) $base/$f; done
+ENGINES: dict[str, tuple[str, str] | None] = {
+    "v6_small": None,
+    "v5_server": ("ch_PP-OCRv5_det_server.onnx", "ch_PP-OCRv5_rec_server.onnx"),
+    "v6_medium": ("PP-OCRv6_det_medium.onnx", "PP-OCRv6_rec_medium.onnx"),
 }
 
 
-def download(root: str = MODEL_ROOT) -> None:
-    """Build every engine once with internet, so its models land in
-    ``root`` for the offline run."""
-    from rapidocr import RapidOCR
+def params(files: tuple[str, str], root: str = MODEL_ROOT) -> dict[str, Any]:
+    from rapidocr import ModelType, OCRVersion  # type: ignore[import-not-found]
 
-    for name, (version, model) in ENGINES.items():
-        RapidOCR(params=params(version, model, root))
-        print(f"{name} models are in {root}", flush=True)
+    det, rec = files
+    v6 = det.startswith("PP-OCRv6")
+    return {
+        "Det.ocr_version": OCRVersion.PPOCRV6 if v6 else OCRVersion.PPOCRV5,
+        "Det.model_type": ModelType.MEDIUM if v6 else ModelType.SERVER,
+        "Det.model_path": f"{root}/{det}",
+        "Rec.ocr_version": OCRVersion.PPOCRV6 if v6 else OCRVersion.PPOCRV5,
+        "Rec.model_type": ModelType.MEDIUM if v6 else ModelType.SERVER,
+        "Rec.model_path": f"{root}/{rec}",
+    }
 
 
 def _reader(engine: Any) -> Reader:
@@ -102,8 +102,8 @@ def readers() -> dict[str, Reader]:
     from rapidocr import RapidOCR
 
     return {
-        name: _reader(RapidOCR(params=params(version, model)))
-        for name, (version, model) in ENGINES.items()
+        name: _reader(RapidOCR() if files is None else RapidOCR(params=params(files)))
+        for name, files in ENGINES.items()
     }
 
 
@@ -253,9 +253,5 @@ if __name__ == "__main__":
     parser.add_argument("--known", type=int, default=60)
     parser.add_argument("--failed", type=int, default=40)
     parser.add_argument("--out", default="/hf/ppocr-compare.json")
-    parser.add_argument("--download", action="store_true")
     args = parser.parse_args()
-    if args.download:
-        download()
-    else:
-        asyncio.run(main(args.known, args.failed, args.out))
+    asyncio.run(main(args.known, args.failed, args.out))
