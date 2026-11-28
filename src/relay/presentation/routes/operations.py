@@ -205,13 +205,17 @@ async def close_shift(
 ) -> dict[str, JsonValue]:
     """Close the open shift now and open the next; the closed shift's report
     is emailed with its Excel list."""
+    from relay.application.errors import Conflict
     from relay.infrastructure.daily_report import send_shift_report
-    from relay.infrastructure.shifts import as_dict, close
+    from relay.infrastructure.shifts import ShiftJustOpened, as_dict, close
 
     settings = cast(Settings, request.app.state.settings)
-    closed, opened = await close(
-        uow.session, user.id, body.note, ZoneInfo(settings.receipt_timezone)
-    )
+    try:
+        closed, opened = await close(
+            uow.session, user.id, body.note, ZoneInfo(settings.receipt_timezone)
+        )
+    except ShiftJustOpened:
+        raise Conflict("shift_just_opened") from None
     report = as_dict(closed)
     background.add_task(send_shift_report, settings, report, body.language)
     return {

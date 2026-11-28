@@ -24,6 +24,12 @@ async def test_closing_a_shift_opens_the_next_one(client, auth_headers):
         (2, True),
     ]
     assert after.json()["open"]["number"] == 2
+    # A second click in the same minute does not leave an empty shift.
+    again = await client.post("/api/v1/shifts/close", headers=auth_headers, json={})
+    assert again.status_code == 409
+    assert again.json()["error"]["message"] == "shift_just_opened"
+    still = await client.get("/api/v1/shifts", headers=auth_headers)
+    assert [item["number"] for item in still.json()["items"]] == [1, 2]
 
 
 async def test_the_automatic_close_time_is_a_setting(client, auth_headers):

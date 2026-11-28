@@ -193,7 +193,7 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
   async function closeShift() {
     const open = openShift; if (!open) return; setBusy(true);
     try { await api("/shifts/close", token, { method: "POST", body: JSON.stringify({ note: null, language: locale }) }); setNotice(formatMessage(s.closed, { number: number(open.number) })); reload(); }
-    catch (caught) { setNotice(caught instanceof Error ? caught.message : s.failed); }
+    catch (caught) { setNotice(caught instanceof Error ? (caught.message === "shift_just_opened" ? s.justOpened : caught.message) : s.failed); }
     finally { setBusy(false); }
   }
   const number = (value: number) => new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-GB").format(value);
