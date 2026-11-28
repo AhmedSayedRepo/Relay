@@ -51,25 +51,35 @@ MODEL_ROOT = "/hf/rapidocr"
 Reader = Callable[[Any], dict[str, str]]
 
 
-def medium_params(root: str = MODEL_ROOT) -> dict[str, Any]:
+def params(version: str, model: str, root: str = MODEL_ROOT) -> dict[str, Any]:
     from rapidocr import ModelType, OCRVersion  # type: ignore[import-not-found]
 
     return {
         "Global.model_root_dir": root,
-        "Det.ocr_version": OCRVersion.PPOCRV6,
-        "Det.model_type": ModelType.MEDIUM,
-        "Rec.ocr_version": OCRVersion.PPOCRV6,
-        "Rec.model_type": ModelType.MEDIUM,
+        "Det.ocr_version": OCRVersion(version),
+        "Det.model_type": ModelType(model),
+        "Rec.ocr_version": OCRVersion(version),
+        "Rec.model_type": ModelType(model),
     }
 
 
+# name -> (PP-OCR version, model type). All models live in MODEL_ROOT, so the
+# offline run never tries to download (the container has no internet).
+ENGINES = {
+    "v6_small": ("PP-OCRv6", "small"),
+    "v5_server": ("PP-OCRv5", "server"),
+    "v6_medium": ("PP-OCRv6", "medium"),
+}
+
+
 def download(root: str = MODEL_ROOT) -> None:
-    """Build the v6 medium engine once with internet, so its models land in
+    """Build every engine once with internet, so its models land in
     ``root`` for the offline run."""
     from rapidocr import RapidOCR
 
-    RapidOCR(params=medium_params(root))
-    print(f"PP-OCRv6 medium models are in {root}")
+    for name, (version, model) in ENGINES.items():
+        RapidOCR(params=params(version, model, root))
+        print(f"{name} models are in {root}", flush=True)
 
 
 def _reader(engine: Any) -> Reader:
@@ -91,14 +101,10 @@ def _reader(engine: Any) -> Reader:
 def readers() -> dict[str, Reader]:
     from rapidocr import RapidOCR
 
-    from relay.infrastructure.ppocr_reader import engines, server_engine
-
-    found = {"v6_small": _reader(engines()[0])}
-    server = server_engine()
-    if server is not None:
-        found["v5_server"] = _reader(server)
-    found["v6_medium"] = _reader(RapidOCR(params=medium_params()))
-    return found
+    return {
+        name: _reader(RapidOCR(params=params(version, model)))
+        for name, (version, model) in ENGINES.items()
+    }
 
 
 async def _rows(database: Database, where: Any, limit: int) -> list[Any]:
