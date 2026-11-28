@@ -572,10 +572,9 @@ class SqlProcessingRepository:
         *,
         exclude_candidate_id: UUID,
     ) -> UUID | None:
-        """The receipt that already holds this reference but will not come
-        back to Review: confirmed without a person (a bank SMS, the reader),
-        rejected, or hidden. Only one receipt may hold a reference, so the one
-        being reviewed is its copy instead of being stuck behind it."""
+        """The receipt already confirmed without a person (a bank SMS, the
+        reader) that holds this reference: the one being reviewed is its copy,
+        not a second payment."""
         return cast(
             UUID | None,
             await self.db.scalar(
@@ -586,15 +585,48 @@ class SqlProcessingRepository:
                     ReceiptCandidateRow.reference_normalized == normalized_reference,
                     ReceiptCandidateRow.duplicate_of_candidate_id.is_(None),
                     ReceiptCandidateRow.id != exclude_candidate_id,
-                    or_(
-                        ReceiptCandidateRow.review_status != "NEEDS_REVIEW",
-                        ReceiptCandidateRow.hidden_reason.is_not(None),
-                    ),
+                    ReceiptCandidateRow.review_status == "AUTO_ACCEPTED",
+                    ReceiptCandidateRow.hidden_reason.is_(None),
                 )
                 .order_by(ReceiptCandidateRow.created_at, ReceiptCandidateRow.id)
                 .limit(1)
             ),
         )
+
+    async def hand_over_reference(
+        self,
+        device_id: UUID,
+        receipt_type: str,
+        normalized_reference: str,
+        *,
+        to_candidate_id: UUID,
+    ) -> bool:
+        """A rejected or hidden receipt holding this reference (only one may)
+        becomes the copy of the receipt being confirmed, so that payment is
+        counted once instead of never."""
+        result = cast(
+            CursorResult[tuple[()]],
+            await self.db.execute(
+                update(ReceiptCandidateRow)
+                .where(
+                    ReceiptCandidateRow.device_id == device_id,
+                    ReceiptCandidateRow.receipt_type == receipt_type,
+                    ReceiptCandidateRow.reference_normalized == normalized_reference,
+                    ReceiptCandidateRow.duplicate_of_candidate_id.is_(None),
+                    ReceiptCandidateRow.id != to_candidate_id,
+                    or_(
+                        ReceiptCandidateRow.review_status == "REJECTED",
+                        ReceiptCandidateRow.hidden_reason.is_not(None),
+                    ),
+                )
+                .values(
+                    duplicate_of_candidate_id=to_candidate_id,
+                    duplicate_reason="REFERENCE_NUMBER",
+                )
+                .execution_options(synchronize_session=False)
+            ),
+        )
+        return bool(result.rowcount)
 
     async def untrusted_reference_collision(
         self,
