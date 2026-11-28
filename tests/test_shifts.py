@@ -1,14 +1,25 @@
 """Cashier shifts: open until closed; closing opens the next one."""
 
+from datetime import timedelta
+
 import pytest
+from sqlalchemy import select
+
+from relay.infrastructure.operation_models import ShiftRow
 
 
 @pytest.mark.asyncio
-async def test_closing_a_shift_opens_the_next_one(client, auth_headers):
+async def test_closing_a_shift_opens_the_next_one(client, auth_headers, app):
     first = await client.get("/api/v1/shifts", headers=auth_headers)
     assert first.status_code == 200, first.text
     items = first.json()["items"]
     assert [item["number"] for item in items] == [1] and items[0]["open"] is True
+    # Shift 1 opens at midnight; right after midnight closing it would be "the
+    # same minute" (shift_just_opened), so start it a few minutes earlier.
+    async with app.state.database.session() as session:
+        row = await session.scalar(select(ShiftRow))
+        row.opened_at = row.opened_at - timedelta(minutes=5)
+        await session.commit()
     closed = await client.post(
         "/api/v1/shifts/close", headers=auth_headers, json={"note": "evening"}
     )
