@@ -683,3 +683,5 @@ td { font-variant-numeric: tabular-nums; }
 /* Settings: an on/off switch line */
 label.checkbox { display: flex; align-items: center; gap: 0.5rem; flex-direction: row; }
 label.checkbox input { width: auto; }
+.phone-status { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: .6rem; }
+.phone-status .badge { max-width: none; white-space: nowrap; }

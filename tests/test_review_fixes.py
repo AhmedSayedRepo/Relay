@@ -66,15 +66,19 @@ async def test_two_copies_of_one_receipt_are_never_both_confirmed(
     first, _ = await run_receipt(client, auth_headers, app, "copies-a")
     second, _ = await run_receipt(client, auth_headers, app, "copies-b")
     bundle = await _link_sms(client, auth_headers, [other, first, second], "copies")
+    # All on one Cairo day: just after midnight, 30 minutes ago is yesterday.
+    base = _now()
+    if base.hour == 0 and base.minute < 31:
+        base -= timedelta(hours=1)
     async with app.state.database.session() as session:
         for minutes, candidate in ((30, other), (20, first), (10, second)):
             row = await session.get(ReceiptCandidateRow, UUID(candidate["id"]))
             event = await session.get(RawEventRow, row.raw_event_id)
-            event.occurred_at = _now() - timedelta(minutes=minutes)
+            event.occurred_at = base - timedelta(minutes=minutes)
         await session.commit()
     for minutes in (1, 2):
         await _send_sms(
-            client, bundle, SMS.format("1130.00"), _now() - timedelta(minutes=minutes)
+            client, bundle, SMS.format("1130.00"), base - timedelta(minutes=minutes)
         )
     await model_suggest(
         app.state.database,
@@ -172,7 +176,8 @@ async def test_no_instapay_notifications_alert(client, auth_headers, app, seen):
 
     candidate, _ = await run_receipt(client, auth_headers, app, f"insta-{seen}")
     bundle = await _link_sms(client, auth_headers, [candidate], f"insta-ph-{seen}")
-    morning = _now().replace(hour=10, minute=0, second=0)
+    # Yesterday morning: today's 10:00 is still in the future before 10:00.
+    morning = (_now() - timedelta(days=1)).replace(hour=10, minute=0, second=0)
     await _send_sms(client, bundle, SMS.format("500.00"), morning)
     if seen:
         from sqlalchemy import select

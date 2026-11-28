@@ -1,5 +1,5 @@
 from dataclasses import asdict, replace
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -29,8 +29,12 @@ from relay.presentation.operations_schemas import (
 router = APIRouter(tags=["Operator product"], dependencies=[Depends(current_user)])
 
 
-def _dates(date_from: date | None, date_to: date | None) -> tuple[date, date]:
-    today = datetime.now(UTC).date()
+def _dates(
+    date_from: date | None, date_to: date | None, zone: tzinfo = UTC
+) -> tuple[date, date]:
+    """Default range: the last 30 days, ending today in ``zone`` (the zone the
+    window is built in, so the first hours of a Cairo day are not left out)."""
+    today = datetime.now(zone).date()
     return date_from or today - timedelta(days=29), date_to or today
 
 
@@ -507,12 +511,13 @@ def _folder_window(
 ) -> DateWindow:
     """Reports filter by when the image reached the phone's receipts folder,
     in the receipts' local time zone."""
-    start, end = _dates(date_from, date_to)
     settings = cast(Settings, request.app.state.settings)
+    zone = ZoneInfo(settings.receipt_timezone)
+    start, end = _dates(date_from, date_to, zone)
     return date_window(
         start,
         end,
-        zone=ZoneInfo(settings.receipt_timezone),
+        zone=zone,
         time_from=time_from,
         time_to=time_to,
         folder_time=True,

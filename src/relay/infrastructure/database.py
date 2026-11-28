@@ -1,7 +1,10 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import MetaData, text
+from sqlalchemy import DateTime, MetaData, text
+from sqlalchemy.dialects.sqlite import DATETIME as SQLITE_DATETIME
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -20,11 +23,29 @@ class Base(DeclarativeBase):
     )
 
 
+class _SqliteUtcDateTime(SQLITE_DATETIME):
+    """SQLite keeps no time zone: it stores a datetime's wall-clock time. Store
+    aware values in UTC, as PostgreSQL compares them, so a Cairo-time bound
+    (such as Cairo midnight) is not read as UTC and shifted by two hours."""
+
+    def bind_processor(self, dialect: Any) -> Callable[[Any], Any] | None:
+        process = super().bind_processor(dialect)
+
+        def convert(value: Any) -> Any:
+            if isinstance(value, datetime) and value.tzinfo is not None:
+                value = value.astimezone(UTC)
+            return process(value) if process else value
+
+        return convert
+
+
 class Database:
     def __init__(self, settings: Settings) -> None:
         url = settings.database_url.get_secret_value()
         if url.startswith("sqlite"):
             self.engine = create_async_engine(url, echo=False, hide_parameters=True)
+            dialect = self.engine.dialect
+            dialect.colspecs = {**dialect.colspecs, DateTime: _SqliteUtcDateTime}
         else:
             self.engine = create_async_engine(
                 url,
