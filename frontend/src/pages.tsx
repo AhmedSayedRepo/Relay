@@ -6,6 +6,7 @@ import { Bidi, ReceiptJourney, StatusBadge } from "./components/Product";
 import { AddDevice, DeviceActions } from "./components/DeviceAdmin";
 import { Icon } from "./components/Brand";
 import { ExceptionReview, ExceptionSummary } from "./components/ExceptionReview";
+import { useConfirm, useToast } from "./components/Feedback";
 import { evidenceFirst } from "./evidence";
 import { contextHelp, getHelpTopics } from "./help/topics";
 import { cairoDate, defaultDates, useApi } from "./hooks";
@@ -175,7 +176,7 @@ function cairoParts(moment: Date): [string, string] {
 function ShiftChips({ token, day, current, apply, allowClose = false, onActive }: { token: string; day: string; current: [string, string, string, string]; apply: (from: string, to: string, timeFrom: string, timeTo: string) => void; allowClose?: boolean; onActive?: (shift: number | null) => void }) {
   const { locale, messages: m } = useI18n(); const s = m.shifts; const role = useRole();
   const { data, reload } = useApi<{ items: Shift[]; open: Shift }>("/shifts" + query({ day }), token, true);
-  const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
+  const toast = useToast(); const [busy, setBusy] = useState(false);
   const valid = (shift: unknown): shift is Shift => typeof shift === "object" && shift !== null && typeof (shift as Shift).opened_at === "string" && !Number.isNaN(Date.parse((shift as Shift).opened_at)) && ((shift as Shift).closed_at === null || !Number.isNaN(Date.parse(String((shift as Shift).closed_at))));
   const items: Shift[] = data && Array.isArray(data.items) ? data.items.filter(valid) : []; const openShift: Shift | null = data && valid(data.open) ? data.open : null;
   // The open shift belongs to the day it started; it also shows on today's view while it is still open.
@@ -190,12 +191,11 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
   // When the open shift started on another day, say which day so "Close shift 1" is not ambiguous.
   // A time on another day than the one being viewed carries its weekday: "Sat 12:00 AM – Sun 08:57 AM".
   const when = (iso: string) => { const [day0] = cairoParts(new Date(iso)); return day0 === day ? cairoClock(iso, locale) : `${new Date(day0 + "T12:00:00Z").toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { weekday: "short", timeZone: "UTC" })} ${cairoClock(iso, locale)}`; };
-  useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(""), 6000); return () => window.clearTimeout(timer); }, [notice]);
   async function closeShift() {
     const open = openShift; if (!open) return; setBusy(true);
     // The new shift is selected straight away; a toast says the old one closed.
-    try { const result = await api<{ opened?: Shift }>("/shifts/close", token, { method: "POST", body: JSON.stringify({ note: null, language: locale }) }); setNotice(formatMessage(s.closed, { number: number(open.number) })); if (result?.opened && valid(result.opened)) apply(...bounds(result.opened)); reload(); }
-    catch (caught) { setNotice(caught instanceof Error ? (caught.message === "shift_just_opened" ? s.justOpened : caught.message) : s.failed); }
+    try { const result = await api<{ opened?: Shift }>("/shifts/close", token, { method: "POST", body: JSON.stringify({ note: null, language: locale }) }); toast(formatMessage(s.closed, { number: number(open.number) })); if (result?.opened && valid(result.opened)) apply(...bounds(result.opened)); reload(); }
+    catch (caught) { toast(caught instanceof Error ? (caught.message === "shift_just_opened" ? s.justOpened : caught.message) : s.failed, true); }
     finally { setBusy(false); }
   }
   const number = (value: number) => new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-GB").format(value);
@@ -204,7 +204,7 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
   const matching = listed.find((shift) => { const b = bounds(shift); return b.every((value, index) => value === current[index]); });
   const activeNumber = matching ? matching.number : null;
   useEffect(() => { onActive?.(activeNumber); }, [activeNumber, onActive]);
-  if (listed.length === 0 && !notice) return null;
+  if (listed.length === 0) return null;
   return <><div className="shift-strip" role="group" aria-label={s.title}>
     {listed.map((shift) => {
       // A shift that covers the whole day is the same as "Today": only "Today" lights up.
@@ -214,8 +214,7 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
         <small>{when(shift.opened_at)} – {shift.closed_at ? when(shift.closed_at) : s.now}</small></button>;
     })}
   </div>
-    {allowClose && can(role, "action.close_shift") && openShift && openHere && <button type="button" className="close-shift" disabled={busy} onClick={() => { setNotice(""); void closeShift(); }}>{busy ? s.closing : formatMessage(s.close, { number: number(openShift.number) })}</button>}
-    {notice && <p className="status toast" role="status">{notice}</p>}</>;
+    {allowClose && can(role, "action.close_shift") && openShift && openHere && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}>{busy ? s.closing : formatMessage(s.close, { number: number(openShift.number) })}</button>}</>;
 }
 
 function useDayRange() {
@@ -346,8 +345,9 @@ export function SetAside({ token }: { token: string }) {
     catch (caught) { setMessage(caught instanceof Error ? caught.message : r.failed); }
     finally { setBusy(""); }
   }
+  const { confirm, dialog } = useConfirm();
   async function remove(ids: string[]) {
-    if (ids.length === 0 || !window.confirm(formatMessage(r.deleteConfirm, { count: ids.length }))) return;
+    if (ids.length === 0 || !(await confirm({ message: formatMessage(r.deleteConfirm, { count: ids.length }), confirm: m.feedback.delete, danger: true }))) return;
     setBusy("delete"); setMessage("");
     try {
       const result = await api<{ deleted: number; skipped: number }>("/receipts/delete", token, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
@@ -369,7 +369,7 @@ export function SetAside({ token }: { token: string }) {
       <td data-label={r.action}><div className="row-actions">{can(role, "action.bring_back") ? <button type="button" className="quiet-button" disabled={busy === item.id} onClick={() => void bringBack(item.id)}>{r.bringBack}</button> : null}{admin && <button type="button" className="danger-link" disabled={busy === "delete"} onClick={() => void remove([item.id])}>{r.delete}</button>}{!canReview(role) && !admin && dash}</div></td>
     </tr>)}</tbody></table></div>}
     {data && <Pager total={data.total} limit={limit} offset={offset} setOffset={(next) => { setOffset(next); setPicked([]); }} />}
-  </section>;
+  {dialog}</section>;
 }
 
 /** A possible copy beside the receipt it may copy: both photos and details,
@@ -381,9 +381,10 @@ export function CompareReceipts({ token }: { token: string }) {
   const { data: fetched } = useApi<Transaction>("/transactions/" + encodeURIComponent(otherId || id), token);
   const other = otherId && fetched?.id === otherId ? fetched : null;
   const [message, setMessage] = useState("");
+  const toast = useToast();
   async function act(path: string, body?: object) {
     setMessage("");
-    try { await api(path, token, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) }); navigate("/review?category=duplicate"); }
+    try { await api(path, token, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) }); toast(body ? m.feedback.copyRejected : m.feedback.notCopy); navigate("/review?category=duplicate"); }
     catch (caught) { setMessage(caught instanceof Error ? caught.message : c.failed); }
   }
   const rows: [string, (item: Transaction) => Json | undefined][] = [
@@ -411,8 +412,9 @@ export function TransactionDetail({ token }: { token: string }) {
   const [region, setRegion] = useState<{ receiptId: string; polygon: number[][] } | null>(null); const evidence = data ? evidenceFirst(data) : null;
   // A confirmed receipt someone doubts goes back to Review; its bank SMS is freed.
   const [sending, setSending] = useState(false); const [sent, setSent] = useState("");
+  const { confirm, dialog } = useConfirm();
   async function sendBack() {
-    if (!window.confirm(m.detail.sendBackConfirm)) return;
+    if (!(await confirm({ message: m.detail.sendBackConfirm, confirm: m.detail.sendBack }))) return;
     setSending(true);
     try { await api("/receipts/" + encodeURIComponent(id) + "/reopen", token, { method: "POST" }); setSent(m.detail.sentBack); reload(); }
     catch (caught) { setSent(caught instanceof Error ? caught.message : m.detail.sendBackFailed); }
@@ -425,7 +427,7 @@ export function TransactionDetail({ token }: { token: string }) {
     {evidence && !canReview(role) ? <article className="panel wide"><h2>{m.exceptions.title}</h2><p className="hint">{m.users.readOnly}</p><ExceptionSummary receipt={data} /></article> : evidence ? <ExceptionReview key={data.id + String(data.updated_at)} receipt={data} evidence={evidence} token={token} reload={reload} focus={(polygon) => setRegion({ receiptId: data.id, polygon })} /> : <p className="panel wide status error" role="alert">{m.exceptions.failed}</p>}
     <SmsVerificationPanel key={"sms-" + data.id + String(data.updated_at)} id={data.id} token={token} />
     <details className="panel wide evidence-details"><summary>{m.detail.showEvidence}</summary><h2>{m.detail.machine}</h2><p className="hint">{m.detail.machineHint}</p><h3>{m.detail.provenance}</h3><pre dir="ltr">{display(data.ocr)}</pre><h3>{m.detail.history}</h3><pre dir="ltr">{display({ review_history: data.review_history, duplicate_resolution_history: data.duplicate_resolution_history })}</pre></details>
-  </div></>}</section>;
+  </div></>}{dialog}</section>;
 }
 
 export function Duplicates({ token }: { token: string }) {
@@ -453,14 +455,15 @@ export function ReviewQueue({ token }: { token: string }) {
   const total = counts ? Object.entries(counts).reduce((sum, [key, value]) => key === "done" ? sum : sum + (Number(value) || 0), 0) : undefined;
   const role = useRole(); const [picked, setPicked] = useState<string[]>([]); const [notice, setNotice] = useState("");
   const copies = category === "duplicate" && can(role, "action.reject_copies");
+  const { confirm, dialog } = useConfirm();
   async function rejectCopies() {
-    if (picked.length === 0 || !window.confirm(formatMessage(m.compare.rejectSelectedConfirm, { count: picked.length }))) return;
+    if (picked.length === 0 || !(await confirm({ message: formatMessage(m.compare.rejectSelectedConfirm, { count: picked.length }), confirm: m.feedback.reject, danger: true }))) return;
     try { const result = await api<{ rejected: number }>("/receipts/reject-copies", token, { method: "POST", body: JSON.stringify({ ids: picked }) }); setNotice(formatMessage(m.compare.rejected, { count: result.rejected })); setPicked([]); reload(); }
     catch (caught) { setNotice(caught instanceof Error ? caught.message : m.compare.failed); }
   }
   return <section><PageHeading title={m.pages.review[0]} description={m.pages.review[1]} help={contextHelp.review} /><p className="queue-guidance">{m.review.oldestHint}</p>
     <div className="category-tabs" role="tablist" aria-label={m.review.categories.label}>{tabs.map(([key, label]) => { const count = key ? counts?.[key] : total; return <button key={key || "all"} type="button" role="tab" aria-selected={category === key} className={category === key ? "active" : ""} onClick={() => { setCategory(key); setOffset(0); }}>{label}{count !== undefined && <span className="count">{count}</span>}</button>; })}</div>
-    {category && <p className="hint">{(m.review.categories.hints as Record<string, string>)[category]}{category === "duplicate" && <> <Link to="/duplicates">{m.review.openDuplicates}</Link></>}</p>}<div className="filter-bar"><label className="grow">{m.filters.search}<input value={search} maxLength={64} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} /></label><DayRange range={range} changed={() => setOffset(0)} /><label>{m.filters.order}<select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">{m.filters.newest}</option><option value="asc">{m.filters.oldest}</option></select></label></div>{copies && data && data.total > 0 && <div className="bulk-bar"><label className="check-all"><input type="checkbox" checked={data.items.length > 0 && data.items.every((item) => picked.includes(item.id))} onChange={(event) => setPicked(event.target.checked ? data.items.map((item) => item.id) : [])} /> {m.compare.selectAll}</label><button type="button" className="danger-button" disabled={picked.length === 0} onClick={() => void rejectCopies()}>{formatMessage(m.compare.rejectSelected, { count: picked.length })}</button></div>}{notice && <p className="status" role="status">{notice}</p>}<Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={m.state.noReview} />{data && data.total > 0 && <div className="card-list">{repeatGroups(data.items).map(([item, ...rest]) => { const ids = [item, ...rest].filter((one) => one.similar_to).map((one) => one.id); const mine = ids.length ? ids : [item.id]; const on = mine.every((one) => picked.includes(one)); return <article className="record-card review-row clickable" key={item.id}>{copies && <input type="checkbox" className="card-check" aria-label={m.compare.select} checked={on} onChange={() => setPicked((now) => on ? now.filter((one) => !mine.includes(one)) : [...new Set([...now, ...mine])])} />}<div><h2><Link className="card-link" to={"/transactions/" + item.id}><Bidi>{item.reference_original || suggested(item, "reference_number") || m.review.needsReview}</Bidi></Link></h2><p className="subhead">{m.transactions.arrived} <Timestamp value={item.folder_at ?? item.created_at} locale={locale} /> · {item.device_name}</p><p><Amount amount={item.amount ?? suggested(item, "amount")} currency={item.currency ?? suggested(item, "currency") ?? "EGP"} locale={locale} />{!item.amount && suggested(item, "amount") && <span className="muted"> · {m.transactions.suggestedValue}</span>} <ReceiptFlags item={item} />{rest.length > 0 && <> <span className="badge warning">{formatMessage(m.transactions.groupCount, { count: rest.length + 1 })}</span>{!item.similar_to && <Link className="similar-link" to={"/compare/" + rest[0].id}>{m.transactions.compareSimilar}</Link>}</>}</p></div><ExceptionSummary receipt={item} /></article>; })}</div>}{data && <Pager total={data.total} limit={limit} offset={offset} setOffset={setOffset} />}</section>;
+    {category && <p className="hint">{(m.review.categories.hints as Record<string, string>)[category]}{category === "duplicate" && <> <Link to="/duplicates">{m.review.openDuplicates}</Link></>}</p>}<div className="filter-bar"><label className="grow">{m.filters.search}<input value={search} maxLength={64} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} /></label><DayRange range={range} changed={() => setOffset(0)} /><label>{m.filters.order}<select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">{m.filters.newest}</option><option value="asc">{m.filters.oldest}</option></select></label></div>{copies && data && data.total > 0 && <div className="bulk-bar"><label className="check-all"><input type="checkbox" checked={data.items.length > 0 && data.items.every((item) => picked.includes(item.id))} onChange={(event) => setPicked(event.target.checked ? data.items.map((item) => item.id) : [])} /> {m.compare.selectAll}</label><button type="button" className="danger-button" disabled={picked.length === 0} onClick={() => void rejectCopies()}>{formatMessage(m.compare.rejectSelected, { count: picked.length })}</button></div>}{notice && <p className="status" role="status">{notice}</p>}<Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={m.state.noReview} />{data && data.total > 0 && <div className="card-list">{repeatGroups(data.items).map(([item, ...rest]) => { const ids = [item, ...rest].filter((one) => one.similar_to).map((one) => one.id); const mine = ids.length ? ids : [item.id]; const on = mine.every((one) => picked.includes(one)); return <article className="record-card review-row clickable" key={item.id}>{copies && <input type="checkbox" className="card-check" aria-label={m.compare.select} checked={on} onChange={() => setPicked((now) => on ? now.filter((one) => !mine.includes(one)) : [...new Set([...now, ...mine])])} />}<div><h2><Link className="card-link" to={"/transactions/" + item.id}><Bidi>{item.reference_original || suggested(item, "reference_number") || m.review.needsReview}</Bidi></Link></h2><p className="subhead">{m.transactions.arrived} <Timestamp value={item.folder_at ?? item.created_at} locale={locale} /> · {item.device_name}</p><p><Amount amount={item.amount ?? suggested(item, "amount")} currency={item.currency ?? suggested(item, "currency") ?? "EGP"} locale={locale} />{!item.amount && suggested(item, "amount") && <span className="muted"> · {m.transactions.suggestedValue}</span>} <ReceiptFlags item={item} />{rest.length > 0 && <> <span className="badge warning">{formatMessage(m.transactions.groupCount, { count: rest.length + 1 })}</span>{!item.similar_to && <Link className="similar-link" to={"/compare/" + rest[0].id}>{m.transactions.compareSimilar}</Link>}</>}</p></div><ExceptionSummary receipt={item} /></article>; })}</div>}{data && <Pager total={data.total} limit={limit} offset={offset} setOffset={setOffset} />}{dialog}</section>;
 }
 
 export function ProcessingQueue({ token }: { token: string }) {
@@ -494,9 +497,11 @@ export function SmsVerificationPanel({ id, token }: { id: string; token: string 
   const { data, error, loading, reload } = useApi<SmsVerification>(path, token);
   const [view, setView] = useState<SmsVerification | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
   const current = view ?? data; const options = Array.isArray(current?.options) ? current.options : [];
+  const toast = useToast();
   async function act(init: RequestInit, target = path) {
     setBusy(true); setFailed(false);
-    try { if (target === path) setView(await api<SmsVerification>(path, token, init)); else { await api(target, token, init); setView(null); reload(); } }
+    const done = target !== path ? m.feedback.smsRechecked : init.method === "DELETE" ? m.feedback.smsCleared : m.feedback.smsUsed;
+    try { if (target === path) setView(await api<SmsVerification>(path, token, init)); else { await api(target, token, init); setView(null); reload(); } toast(done); }
     catch { setFailed(true); }
     finally { setBusy(false); }
   }
@@ -515,12 +520,12 @@ export function SmsSources({ deviceId, token, devices }: { deviceId: string; tok
   const { messages: m } = useI18n(); const path = "/devices/" + encodeURIComponent(deviceId) + "/sms-sources";
   type Sources = { sms_device_ids: string[]; direction: string };
   const { data, error, loading } = useApi<Sources>(path, token);
-  const [saved, setSaved] = useState<Sources | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState<Sources | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false); const toast = useToast();
   const current = saved?.sms_device_ids ?? (Array.isArray(data?.sms_device_ids) ? data.sms_device_ids : []);
   const direction = saved?.direction ?? (data?.direction === "OUT" ? "OUT" : "IN"); const others = devices.filter((device) => device.id !== deviceId);
   async function save(next: string[], nextDirection: string) {
     setBusy(true); setFailed(false);
-    try { setSaved(await api<Sources>(path, token, { method: "PUT", body: JSON.stringify({ sms_device_ids: next, direction: nextDirection }) })); }
+    try { setSaved(await api<Sources>(path, token, { method: "PUT", body: JSON.stringify({ sms_device_ids: next, direction: nextDirection }) })); toast(m.feedback.saved); }
     catch { setFailed(true); }
     finally { setBusy(false); }
   }
@@ -570,11 +575,11 @@ export function CollectionSettings({ deviceId, token }: { deviceId: string; toke
 function TrainingConsent({ deviceId, token }: { deviceId: string; token: string }) {
   const { messages: m } = useI18n(); const path = "/devices/" + encodeURIComponent(deviceId) + "/training-consent";
   const { data, error, loading } = useApi<{ enabled: boolean }>(path, token);
-  const [enabled, setEnabled] = useState<boolean | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
+  const [enabled, setEnabled] = useState<boolean | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false); const toast = useToast();
   const current = enabled ?? data?.enabled ?? false;
   async function toggle(next: boolean) {
     setBusy(true); setFailed(false);
-    try { const result = await api<{ enabled: boolean }>(path, token, { method: "PUT", body: JSON.stringify({ enabled: next }) }); setEnabled(result.enabled); }
+    try { const result = await api<{ enabled: boolean }>(path, token, { method: "PUT", body: JSON.stringify({ enabled: next }) }); setEnabled(result.enabled); toast(m.feedback.saved); }
     catch { setFailed(true); }
     finally { setBusy(false); }
   }

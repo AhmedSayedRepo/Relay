@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
 import { PageHeading, Status } from "./components/Layout";
+import { useConfirm } from "./components/Feedback";
 import { StatusBadge } from "./components/Product";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
@@ -28,12 +29,13 @@ export function Users({ token }: { token: string }) {
     form.reset();
   }
   const update = (user: UserRow, body: Record<string, unknown>) => run(() => api("/users/" + user.id, token, { method: "PATCH", body: JSON.stringify(body) }), m.users.saved);
-  function resetPassword(user: UserRow) {
-    const password = window.prompt(m.users.newPasswordFor.replace("{email}", user.email));
+  const { confirm, prompt, dialog } = useConfirm();
+  async function resetPassword(user: UserRow) {
+    const password = await prompt({ title: m.feedback.setPassword, message: m.users.newPasswordFor.replace("{email}", user.email), confirm: m.feedback.setPassword, input: { label: m.feedback.newPassword, type: "password", minLength: 12, maxLength: 1024 } });
     if (password) void update(user, { password });
   }
-  function remove(user: UserRow) {
-    if (window.confirm(m.users.confirmDelete.replace("{email}", user.email))) void run(() => api("/users/" + user.id, token, { method: "DELETE" }), m.users.deleted);
+  async function remove(user: UserRow) {
+    if (await confirm({ message: m.users.confirmDelete.replace("{email}", user.email), confirm: m.feedback.delete, danger: true })) void run(() => api("/users/" + user.id, token, { method: "DELETE" }), m.users.deleted);
   }
   return <section><PageHeading title={m.pages.users[0]} description={m.pages.users[1]} help={contextHelp.help} />
     <article className="panel"><h2>{m.users.add}</h2><form className="filter-bar" onSubmit={(event) => void add(event)}>
@@ -56,7 +58,7 @@ export function Users({ token }: { token: string }) {
         <button className="user-action danger" type="button" disabled={user.id === me} title={user.id === me ? m.users.selfDelete : undefined} onClick={() => remove(user)}>{m.users.delete}</button>
       </div></td>
     </tr>)}</tbody></table></div>}
-  </section>;
+  {dialog}</section>;
 }
 
 /** Tick the pages and actions one user may use; only the differences from the role defaults are stored. */

@@ -68,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -185,6 +186,7 @@ private val knownMessages = mapOf(
     "Image source approved for new images only." to R.string.msg_folder_approved,
     "Image source access removed locally." to R.string.msg_folder_removed,
     "Queued events discarded locally." to R.string.msg_events_discarded,
+    AgentViewModel.IMAGES_DISCARDED to R.string.msg_images_discarded,
     "Enrollment is required. Contact your administrator." to R.string.msg_enrollment_required
 )
 
@@ -211,16 +213,26 @@ private fun absolute(value: String?): String? = value?.let {
 fun AgentContent(
     status: AgentStatus,
     actions: AgentActions,
+    notice: Notice? = null,
     now: Instant = Instant.now(),
     appVersion: String = "",
     switchLanguage: (() -> Unit)? = null,
     batteryRestricted: Boolean = false
 ) {
     val snackbar = remember { SnackbarHostState() }
-    val message = status.message?.let { raw ->
+    // One snackbar per tap (see AgentViewModel.Notice), the same text again included.
+    val message = notice?.text?.let { raw ->
         knownMessages[raw]?.let { stringResource(it) } ?: raw
     }
-    LaunchedEffect(message) { if (message != null) snackbar.showSnackbar(message) }
+    // Not again after the screen turns: the shown id outlives the recomposition.
+    var shown by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(notice?.id) {
+        val id = notice?.id ?: return@LaunchedEffect
+        if (message != null && id != shown) {
+            shown = id
+            snackbar.showSnackbar(message)
+        }
+    }
     val enrolled = status.enrollment == EnrollmentState.ENROLLED
     val syncing = status.connection == ConnectionState.SYNCING
     Scaffold(

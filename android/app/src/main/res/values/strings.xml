@@ -96,6 +96,7 @@
     <string name="msg_folder_approved">Folder approved. Only new images will be collected.</string>
     <string name="msg_folder_removed">Folder access removed.</string>
     <string name="msg_events_discarded">Waiting SMS discarded.</string>
+    <string name="msg_images_discarded">Waiting images discarded.</string>
     <string name="msg_enrollment_required">This phone needs to be connected again. Contact your administrator.</string>
     <string name="scan_qr">Scan QR code</string>
     <string name="or_type_code">Or type the code from the Relay website</string>

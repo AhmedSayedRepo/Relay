@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { ApiError, send } from "../api";
 import { useI18n } from "../i18n";
 import { Icon } from "./Brand";
+import { useConfirm, useToast } from "./Feedback";
 import { LinkPhoneDialog } from "./LinkPhone";
 
 function suggestedId() {
@@ -37,33 +38,34 @@ export function DeviceActions({ id, name, status, token, changed, linkOpen, setL
   id: string; name: string; status: string; token: string; changed: () => void; linkOpen: boolean; setLinkOpen: (open: boolean) => void;
 }) {
   const { messages: m } = useI18n();
-  const [confirming, setConfirming] = useState(false); const [deleting, setDeleting] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const { confirm, dialog } = useConfirm(); const toast = useToast();
   async function remove() {
+    if (!(await confirm({ title: m.link.delete, message: m.link.deleteConfirm, confirm: m.link.confirmDelete, cancel: m.link.cancel, danger: true }))) return;
     setBusy(true); setError("");
-    try { await send(`/devices/${id}`, undefined, { token, method: "DELETE" }); setDeleting(false); changed(); }
+    try { await send(`/devices/${id}`, undefined, { token, method: "DELETE" }); toast(m.feedback.deviceDeleted); changed(); }
     catch { setError(m.link.actionFailed); } finally { setBusy(false); }
   }
   async function setStatus(next: "DISABLED" | "PENDING") {
+    if (next === "DISABLED" && !(await confirm({ title: m.link.disable, message: m.link.disableConfirm, confirm: m.link.confirmDisable, cancel: m.link.cancel, danger: true }))) return;
     setBusy(true); setError("");
-    try { await send(`/devices/${id}`, { status: next }, { token, method: "PATCH" }); setConfirming(false); changed(); }
+    try { await send(`/devices/${id}`, { status: next }, { token, method: "PATCH" }); toast(next === "DISABLED" ? m.feedback.deviceDisabled : m.feedback.deviceEnabled); changed(); }
     catch (err) { setError(err instanceof ApiError && err.status === 409 ? m.link.nameInUse : m.link.actionFailed); } finally { setBusy(false); }
   }
-  const deleteControl = deleting
-    ? <div className="confirm-row" role="group" aria-label={m.link.delete}><span>{m.link.deleteConfirm}</span><button className="danger-button" type="button" disabled={busy} onClick={() => void remove()}>{m.link.confirmDelete}</button><button className="quiet-button" type="button" onClick={() => setDeleting(false)}>{m.link.cancel}</button></div>
-    : <button className="text-button danger" type="button" onClick={() => setDeleting(true)}>{m.link.delete}</button>;
+  const deleteControl = <button className="text-button danger" type="button" disabled={busy} onClick={() => void remove()}>{m.link.delete}</button>;
   if (status === "DISABLED") return <div className="device-actions">
     <p className="hint">{m.link.disabledNote}</p>
     <button className="quiet-button" type="button" disabled={busy} onClick={() => void setStatus("PENDING")}>{m.link.enable}</button>
     {deleteControl}
     {error && <p className="status error" role="alert">{error}</p>}
+    {dialog}
   </div>;
   return <div className="device-actions">
     <button type="button" className="with-icon" onClick={() => setLinkOpen(true)}><Icon name="link" size={18} />{m.link.linkPhone}</button>
-    {confirming
-      ? <div className="confirm-row" role="group" aria-label={m.link.disable}><span>{m.link.disableConfirm}</span><button className="danger-button" type="button" disabled={busy} onClick={() => void setStatus("DISABLED")}>{m.link.confirmDisable}</button><button className="quiet-button" type="button" onClick={() => setConfirming(false)}>{m.link.cancel}</button></div>
-      : <button className="text-button danger" type="button" onClick={() => setConfirming(true)}>{m.link.disable}</button>}
+    <button className="text-button danger" type="button" disabled={busy} onClick={() => void setStatus("DISABLED")}>{m.link.disable}</button>
     {status === "PENDING" && deleteControl}
     {error && <p className="status error" role="alert">{error}</p>}
+    {dialog}
     <LinkPhoneDialog deviceId={id} name={name} token={token} open={linkOpen} onOpenChange={(open) => { setLinkOpen(open); if (!open) changed(); }} />
   </div>;
 }

@@ -5,6 +5,7 @@ import type { EvidenceFirst, FieldResolution } from "../evidence";
 import { evidenceFirst } from "../evidence";
 import { useI18n } from "../i18n";
 import type { Page, Transaction } from "../types";
+import { useConfirm, useToast } from "./Feedback";
 import { Bidi, StatusBadge } from "./Product";
 
 export function ExceptionSummary({ receipt }: { receipt: Transaction }) {
@@ -56,6 +57,7 @@ async function nextInQueue(token: string, current: string): Promise<string | nul
 export function ExceptionReview({ receipt, evidence, token, reload, focus }: { receipt: Transaction; evidence: EvidenceFirst; token: string; reload: () => void; focus: (polygon: number[][]) => void }) {
   const { messages: m, locale } = useI18n(); const navigate = useNavigate(); const [busy, setBusy] = useState(false); const [message, setMessage] = useState("");
   const pending = useRef<{ signature: string; id: string } | null>(null); const inFlight = useRef(false);
+  const { confirm, dialog } = useConfirm(); const toast = useToast();
   // A real receipt rejected by mistake leaves its bank SMS unused: ask first.
   async function rejectAnyway() {
     let items: { amount: string; currency: string; at: string }[] = [];
@@ -64,7 +66,7 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     const sms = items[0]; const tag = locale === "ar" ? "ar-EG" : "en-GB";
     const amount = Number(sms.amount).toLocaleString(tag, { minimumFractionDigits: 2 }) + " " + sms.currency;
     const time = new Date(sms.at).toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" });
-    return window.confirm(m.exceptions.unusedSmsWarning.replace("{amount}", amount).replace("{time}", time));
+    return confirm({ message: m.exceptions.unusedSmsWarning.replace("{amount}", amount).replace("{time}", time), confirm: m.feedback.rejectAnyway, cancel: m.feedback.keepIt, danger: true });
   }
   // Readers may touch a receipt a moment after it comes back to Review: fetch
   // its latest revision once and try again instead of asking for a refresh.
@@ -80,7 +82,7 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     const payload = { expected_updated_at: receipt.updated_at, field, action, value }; const signature = JSON.stringify(payload);
     if (pending.current?.signature !== signature) pending.current = { signature, id: crypto.randomUUID() };
     const send = (id: string, expected: string) => api<Transaction>(`/receipts/${receipt.id}/exceptions`, token, { method: "POST", body: JSON.stringify({ command_id: id, ...payload, expected_updated_at: expected }) });
-    try { let saved: Transaction; try { saved = await send(pending.current.id, receipt.updated_at); } catch (caught) { const fresh = changed(caught) ? await latest() : null; if (!fresh) throw caught; saved = await send(crypto.randomUUID(), fresh); } pending.current = null; const after = evidenceFirst(saved); if (after?.state === "REVIEW_FINALIZED" || action === "REJECT" || allDecided(after)) { const nextId = await nextInQueue(token, String(receipt.id)); if (nextId) navigate(`/transactions/${nextId}`); else { reload(); setMessage(m.exceptions.noNext); } } else reload(); }
+    try { let saved: Transaction; try { saved = await send(pending.current.id, receipt.updated_at); } catch (caught) { const fresh = changed(caught) ? await latest() : null; if (!fresh) throw caught; saved = await send(crypto.randomUUID(), fresh); } pending.current = null; const after = evidenceFirst(saved); const finished = after?.state === "REVIEW_FINALIZED" || action === "REJECT" || allDecided(after); toast(action === "REJECT" ? m.feedback.rejected : finished ? m.feedback.confirmed : m.feedback.saved); if (finished) { const nextId = await nextInQueue(token, String(receipt.id)); if (nextId) navigate(`/transactions/${nextId}`); else { reload(); setMessage(m.exceptions.noNext); } } else reload(); }
     catch (caught) { inFlight.current = false; setBusy(false); setMessage(reason(caught)); }
   }
   // Confirm every open field with its suggested value in one click.
@@ -98,7 +100,7 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
         catch (caught) { const fresh = changed(caught) ? await latest() : null; if (!fresh) throw caught; saved = await api<Transaction>(`/receipts/${receipt.id}/exceptions`, token, { method: "POST", body: body(fresh) }); }
         updated = saved?.updated_at;
       }
-      const after = evidenceFirst(saved as Transaction);
+      const after = evidenceFirst(saved as Transaction); toast(m.feedback.confirmed);
       if (after?.state === "REVIEW_FINALIZED" || allDecided(after)) { const nextId = await nextInQueue(token, String(receipt.id)); if (nextId) navigate(`/transactions/${nextId}`); else { reload(); setMessage(m.exceptions.noNext); } } else reload();
     } catch (caught) { inFlight.current = false; setBusy(false); setMessage(reason(caught)); }
   }
@@ -114,5 +116,5 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     {evidence.blocking_fields.length ? evidence.blocking_fields.map((field) => <FieldCard key={field} field={field} resolution={evidence.fields[field]} busy={busy || typeof receipt.updated_at !== "string"} submit={(name, action, value) => void submit(name, action, value)} focus={focus} />) : <p role="status">{m.exceptions.complete}</p>}
     <details><summary>{m.exceptions.resolved}</summary><dl className="fact-list">{resolved.map(([name, field]) => <div key={name}><dt>{(m.exceptions.fields as Record<string, string>)[name] || name}</dt><dd><Bidi>{field.value || "—"}</Bidi></dd></div>)}</dl></details>
     <div className="exception-actions"><button type="button" disabled={busy || typeof receipt.updated_at !== "string"} onClick={() => void submit(undefined, "REJECT", null)}>{m.detail.reject}</button><button type="button" disabled={busy} onClick={() => void next()}>{m.common.next}</button></div>
-  </article>;
+  {dialog}</article>;
 }
