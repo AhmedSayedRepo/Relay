@@ -14,7 +14,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.FileProvider
-import androidx.core.content.edit
 import androidx.core.net.toUri
 import java.io.File
 import java.net.HttpURLConnection
@@ -136,18 +135,17 @@ object UpdateCheck {
     private fun appIcon(activity: Activity) =
         activity.applicationInfo.loadIcon(activity.packageManager)
 
-    private const val PREFS = "relay_update"
-    private const val INSTALLS_LATER = "installs_later_version"
+    /** "Later" on the install question, for this launch only. */
+    private var installsLater = false
 
     /**
      * No update waiting and Android won't let Relay Operator install one: ask
      * now, so the next update installs in one tap. "Later" holds until the
-     * next version.
+     * app is next launched.
      */
     private fun askInstalls(activity: Activity) {
         if (activity.packageManager.canRequestPackageInstalls()) return
-        val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
-        if (prefs.getString(INSTALLS_LATER, null) == BuildConfig.VERSION_NAME) return
+        if (installsLater) return
         RelayDialog.show(
             activity,
             icon = appIcon(activity),
@@ -160,7 +158,7 @@ object UpdateCheck {
                 openInstallSettings(activity)
             },
             onSecondary = {
-                prefs.edit { putString(INSTALLS_LATER, BuildConfig.VERSION_NAME) }
+                installsLater = true
                 it.dismiss()
             }
         ).also { shown(it) }

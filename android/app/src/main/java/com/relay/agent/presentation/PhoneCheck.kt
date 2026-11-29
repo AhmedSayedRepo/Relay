@@ -51,7 +51,7 @@ enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
 }
 
 /** "Later" on these holds until the next update, not just until the next open. */
-private val UNTIL_UPDATE = setOf(PhoneProblem.INSTAPAY_OFF, PhoneProblem.INSTALLS_OFF)
+private val UNTIL_UPDATE = setOf(PhoneProblem.INSTAPAY_OFF)
 
 /** What the app's own state says is missing: SMS permission, a lost folder. */
 fun statusProblems(status: AgentStatus): List<PhoneProblem> {
@@ -85,11 +85,7 @@ fun phoneProblems(context: Context): List<PhoneProblem> {
     val dataBlocked = ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     if (network.restrictBackgroundStatus == dataBlocked) problems += PhoneProblem.BACKGROUND_DATA
     // Updates install from inside the app: ask before one is waiting.
-    if (!context.packageManager.canRequestPackageInstalls() &&
-        !putOffThisVersion(context, PhoneProblem.INSTALLS_OFF)
-    ) {
-        problems += PhoneProblem.INSTALLS_OFF
-    }
+    if (!context.packageManager.canRequestPackageInstalls()) problems += PhoneProblem.INSTALLS_OFF
     return problems
 }
 
