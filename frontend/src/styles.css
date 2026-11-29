@@ -882,11 +882,14 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
   .panel.toolbar .range-summary { font-size: .8rem; }
   .panel.toolbar .category-tabs { flex-wrap: nowrap; overflow-x: auto; margin: 0 -.7rem; padding: .1rem .7rem .2rem; scroll-padding-inline: .7rem; scrollbar-width: none; scroll-snap-type: x proximity; }
   .panel.toolbar .category-tabs::-webkit-scrollbar { display: none; }
-  /* A fade on the side that still hides categories: swipe for more. */
-  .panel.toolbar .category-tabs { --fade-end: #000; --fade-start: #000; mask-image: linear-gradient(to var(--toward-end), var(--fade-start) 0, #000 2.2rem, #000 calc(100% - 3rem), var(--fade-end) 100%); --toward-end: right; }
-  [dir="rtl"] .panel.toolbar .category-tabs { --toward-end: left; }
-  .panel.toolbar .category-tabs.more-end { --fade-end: transparent; }
-  .panel.toolbar .category-tabs.more-start { --fade-start: transparent; }
+
   .panel.toolbar .category-tabs button { flex: none; padding: .4rem .75rem; font-size: .9rem; white-space: nowrap; scroll-snap-align: start; }
   .panel.toolbar > .hint { font-size: .82rem; }
 }
+
+/* Any row that scrolls sideways fades on the side that still hides more
+   (SwipeFades sets more-start / more-end), so a swipe is never a secret. */
+:is(.category-tabs, .shift-strip, .table-wrap, .journey):is(.more-start, .more-end) { --toward-end: right; --fade-start: #000; --fade-end: #000; mask-image: linear-gradient(to var(--toward-end), var(--fade-start) 0, #000 2.5rem, #000 calc(100% - 3rem), var(--fade-end) 100%); }
+[dir="rtl"] :is(.category-tabs, .shift-strip, .table-wrap, .journey):is(.more-start, .more-end) { --toward-end: left; }
+:is(.category-tabs, .shift-strip, .table-wrap, .journey).more-end { --fade-end: transparent; }
+:is(.category-tabs, .shift-strip, .table-wrap, .journey).more-start { --fade-start: transparent; }
