@@ -34,6 +34,12 @@ describe("opening the console when signed in last time", () => {
     expect(localStorage.getItem("relay.signedIn")).toBeNull();
   });
 
+  it("remembers a session that came back by itself, so the next start shows no login form", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request).endsWith("/auth/session") ? json({ access_token: "t" }) : json({ error: { message: "not here" } }, 404));
+    renderRelay();
+    await waitFor(() => expect(localStorage.getItem("relay.signedIn")).toBe("1"));
+  });
+
   it("goes straight to the login form when not signed in before", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(() => json({}, 401));
     renderRelay();

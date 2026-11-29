@@ -24,7 +24,10 @@ export default function App() {
     let live = true;
     void resumeSession().then((value) => {
       if (!live) return;
-      if (value) setToken((current) => current || value); else rememberSignedIn(false);
+      // Signed in again by the session cookie (every app start) counts too:
+      // without this the flag was only set by typing the password, so the
+      // phone app kept showing the login form for a moment on every start.
+      if (value) { rememberSignedIn(true); setToken((current) => current || value); } else rememberSignedIn(false);
       setResuming(false);
     });
     return () => { live = false; };
