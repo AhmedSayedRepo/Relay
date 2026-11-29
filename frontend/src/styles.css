@@ -610,6 +610,11 @@ td { font-variant-numeric: tabular-nums; }
 .shift-card:hover:not(.active) { border-color: var(--brand); transform: translateY(-1px); }
 .shift-card.active { background: var(--brand); border-color: var(--brand); color: #fff; }
 .shift-card.closed:not(.active) { background: var(--surface-soft); border-style: dashed; color: var(--ink-soft); }
+/* A closed shift carries a slanted "Closed" stamp at its end, beside the text. */
+.shift-card.closed { position: relative; padding-inline-end: 5.2rem; }
+.shift-stamp { position: absolute; inset-block-start: 50%; inset-inline-end: .6rem; transform: translateY(-50%) rotate(-12deg); padding: .1rem .45rem; border: 2px solid var(--danger); border-radius: .3rem; color: var(--danger); font-size: .72rem; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; opacity: .85; pointer-events: none; }
+[dir="rtl"] .shift-stamp { transform: translateY(-50%) rotate(12deg); letter-spacing: 0; font-size: .8rem; }
+.shift-card.active .shift-stamp { border-color: #fff; color: #fff; opacity: .9; }
 .status.toast { position: fixed; inset-block-end: 1.25rem; inset-inline-end: 1.25rem; z-index: 50; margin: 0; padding: .7rem 1rem; border-radius: var(--radius-sm); background: var(--brand); color: #fff; box-shadow: 0 6px 20px rgb(0 0 0 / .18); font-weight: 700; animation: toast-in .2s ease-out; }
 /* Toasts stack in one corner and outlive the page that raised them. */
 .toast-stack { position: fixed; inset-block-end: 1.25rem; inset-inline-end: 1.25rem; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; max-width: min(26rem, calc(100vw - 2.5rem)); pointer-events: none; }

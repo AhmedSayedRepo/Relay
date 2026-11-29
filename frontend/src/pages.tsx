@@ -211,7 +211,7 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
       const b = bounds(shift); const on = b.every((value, index) => value === current[index]) && !(b[2] === "00:00" && b[3] === "23:59");
       return <button key={shift.id} type="button" className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : "")} aria-pressed={on} title={shift.note ?? undefined} onClick={() => apply(...b)}>
         <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}</span>
-        <small>{when(shift.opened_at)} – {shift.closed_at ? when(shift.closed_at) : s.now}</small></button>;
+        <small>{when(shift.opened_at)} – {shift.closed_at ? when(shift.closed_at) : s.now}</small>{shift.closed_at && <span className="shift-stamp">{s.stamp}</span>}</button>;
     })}
   </div>
     {allowClose && can(role, "action.close_shift") && openShift && openHere && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}>{busy ? s.closing : formatMessage(s.close, { number: number(openShift.number) })}</button>}</>;
