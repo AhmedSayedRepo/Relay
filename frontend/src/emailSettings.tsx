@@ -63,18 +63,18 @@ export function EmailSettingsPage({ token }: { token: string }) {
   }
   return <section><PageHeading title={m.pages.emailSettings[0]} description={m.pages.emailSettings[1]} help={contextHelp.help} />
     <Status loading={loading && !current} error={error} />
-    {current && <div className="two-column"><form className="panel form-panel" onSubmit={(event) => void submit(event)}>
+    <div className="settings-grid">{current && <form className="panel form-panel settings-mail" onSubmit={(event) => void submit(event)}>
       <p className={"badge " + (current.source === "none" ? "warning" : "success")}>{e.source[current.source]}</p>
-      <label>{e.senderName}<input value={form.sender_name} maxLength={120} required disabled={busy} placeholder="Relay - Ahmed" onChange={(event) => change({ sender_name: event.target.value })} /></label>
-      <label>{e.senderEmail}<input type="email" dir="ltr" value={form.sender_email} maxLength={254} required disabled={busy} placeholder="name@gmail.com" onChange={(event) => change({ sender_email: event.target.value })} /></label>
-      <label>{e.appPassword}<input type="password" dir="ltr" autoComplete="new-password" value={form.app_password} maxLength={200} disabled={busy} placeholder={current.password_set ? e.passwordKept : "xxxx xxxx xxxx xxxx"} onChange={(event) => change({ app_password: event.target.value })} /></label>
-      <EmailChips label={e.reportEmail} value={form.report_email} disabled={busy} remove={e.removeEmail} hint={e.reportHint} onChange={(report_email) => change({ report_email })} />
+      <div className="form-row"><label>{e.senderName}<input value={form.sender_name} maxLength={120} required disabled={busy} placeholder="Relay - Ahmed" onChange={(event) => change({ sender_name: event.target.value })} /></label>
+      <label>{e.senderEmail}<input type="email" dir="ltr" value={form.sender_email} maxLength={254} required disabled={busy} placeholder="name@gmail.com" onChange={(event) => change({ sender_email: event.target.value })} /></label></div>
+      <div className="form-row"><label>{e.appPassword}<input type="password" dir="ltr" autoComplete="new-password" value={form.app_password} maxLength={200} disabled={busy} placeholder={current.password_set ? e.passwordKept : "xxxx xxxx xxxx xxxx"} onChange={(event) => change({ app_password: event.target.value })} /></label>
+      <EmailChips label={e.reportEmail} value={form.report_email} disabled={busy} remove={e.removeEmail} hint={e.reportHint} onChange={(report_email) => change({ report_email })} /></div>
       <div className="form-actions"><button type="submit" disabled={busy}>{e.save}</button><button type="button" className="quiet-button" disabled={busy} onClick={() => void test()}>{e.test}</button></div>
       {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
-    </form>
-    <article className="panel"><h2>{e.howTitle}</h2><ol className="steps">{e.how.map((step) => <li key={step}>{step}</li>)}</ol><p className="hint">{e.privacy}</p></article></div>}
-    <RecipientCard token={token} />
-    <ShiftCloseCard token={token} />
+      <details className="how-to"><summary>{e.howTitle}</summary><ol className="steps">{e.how.map((step) => <li key={step}>{step}</li>)}</ol><p className="hint">{e.privacy}</p></details>
+    </form>}
+    <div className="settings-side"><RecipientCard token={token} />
+    <ShiftCloseCard token={token} /></div></div>
   </section>;
 }
 
@@ -100,8 +100,8 @@ function RecipientCard({ token }: { token: string }) {
     } finally { setBusy(false); }
   }
   return <form className="panel form-panel" onSubmit={(event) => void submit(event)}><h2>{r.title}</h2><p className="hint">{r.hint}</p>
-    <label>{r.name}<input dir="ltr" value={form.name} maxLength={60} disabled={busy} placeholder="YOUSSEF" onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
-    <label>{r.phone}<input dir="ltr" inputMode="numeric" value={form.phone ?? ""} maxLength={11} disabled={busy} placeholder="01xxxxxxxxx" onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
+    <div className="form-row"><label>{r.name}<input dir="ltr" value={form.name} maxLength={60} disabled={busy} placeholder="YOUSSEF" onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+    <label>{r.phone}<input dir="ltr" inputMode="numeric" value={form.phone ?? ""} maxLength={11} disabled={busy} placeholder="01xxxxxxxxx" onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label></div>
     <div className="form-actions"><button type="submit" disabled={busy}>{r.save}</button></div>
     {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
   </form>;
