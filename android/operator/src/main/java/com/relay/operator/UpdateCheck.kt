@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -49,18 +50,42 @@ private data class Release(val version: String, val url: String)
  * server can't be reached, instead of staying silent.
  */
 object UpdateCheck {
-    fun run(activity: Activity) {
+    // Back from the background (the app was not closed): check again, at
+    // most this often, so a new version shows without swiping the app away.
+    private const val AGAIN_MS = 10 * 60 * 1000L
+    private var checkedAt = 0L
+
+    // One window from these checks at a time.
+    private var showing = false
+
+    fun run(activity: Activity, quiet: Boolean = false) {
+        if (showing) return
+        checkedAt = SystemClock.elapsedRealtime()
         Thread {
             val result = runCatching { newest() }
             activity.runOnUiThread {
-                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (activity.isFinishing || activity.isDestroyed || showing) return@runOnUiThread
                 result
                     .onSuccess { release ->
-                        if (release != null) offer(activity, release) else askInstalls(activity)
+                        when {
+                            release != null -> offer(activity, release)
+                            !quiet -> askInstalls(activity)
+                        }
                     }
-                    .onFailure { checkFailed(activity) }
+                    // A quiet check (on returning to the app) says nothing when offline.
+                    .onFailure { if (!quiet) checkFailed(activity) }
             }
         }.start()
+    }
+
+    /** On returning to the app: check again if the last check is old. */
+    fun runAgain(activity: Activity) {
+        if (SystemClock.elapsedRealtime() - checkedAt >= AGAIN_MS) run(activity, quiet = true)
+    }
+
+    private fun shown(window: RelayDialog) {
+        showing = true
+        window.dialog.setOnDismissListener { showing = false }
     }
 
     private fun newest(): Release? {
@@ -102,9 +127,10 @@ object UpdateCheck {
             secondary = activity.getString(R.string.update_later),
             onPrimary = {
                 it.dismiss()
+                showing = false // the dismiss listener runs later
                 run(activity)
             }
-        )
+        ).also { shown(it) }
     }
 
     private fun appIcon(activity: Activity) =
@@ -137,7 +163,7 @@ object UpdateCheck {
                 prefs.edit { putString(INSTALLS_LATER, BuildConfig.VERSION_NAME) }
                 it.dismiss()
             }
-        )
+        ).also { shown(it) }
     }
 
     private fun openInstallSettings(activity: Activity) = open(
@@ -265,7 +291,7 @@ object UpdateCheck {
                     }
                 }.start()
             }
-        )
+        ).also { shown(it) }
     }
 
     private fun megabytes(bytes: Long): String =

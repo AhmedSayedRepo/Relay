@@ -100,6 +100,11 @@ class MainActivity : FragmentActivity() {
         web.saveState(outState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        UpdateCheck.runAgain(this)
+    }
+
     override fun onPause() {
         super.onPause()
         CookieManager.getInstance().flush()
