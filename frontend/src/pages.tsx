@@ -604,12 +604,17 @@ function TrainingConsent({ deviceId, token }: { deviceId: string; token: string 
 function SmsPhoneForAll({ token, devices, done }: { token: string; devices: { id: string; name: string }[]; done: () => void }) {
   const { messages: m } = useI18n(); const [chosen, setChosen] = useState(""); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const smsPhone = devices.find((device) => device.id === chosen);
+  // Which bank-SMS phones each receipt phone uses now, as the server has it.
+  const [linked, setLinked] = useState<Record<string, string[]> | null>(null);
+  const others = devices.filter((device) => device.id !== chosen);
+  const inUse = smsPhone !== undefined && linked !== null && others.every((device) => linked[device.id]?.includes(smsPhone.id));
   // Show the phone already in use: the one most receipt phones are linked to.
   const ids = devices.map((device) => device.id).join(",");
   useEffect(() => {
     let current = true;
     void Promise.all(devices.map((device) => api<{ sms_device_ids?: string[] }>("/devices/" + encodeURIComponent(device.id) + "/sms-sources", token).then((linked) => linked.sms_device_ids ?? [], () => [] as string[])))
       .then((lists) => {
+        if (current) setLinked(Object.fromEntries(devices.map((device, index) => [device.id, lists[index]])));
         const counts = new Map<string, number>();
         for (const id of lists.flat()) counts.set(id, (counts.get(id) ?? 0) + 1);
         const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -626,13 +631,14 @@ function SmsPhoneForAll({ token, devices, done }: { token: string; devices: { id
         const current = await api<{ sms_device_ids: string[]; direction: string }>(path, token);
         const ids = Array.isArray(current.sms_device_ids) ? current.sms_device_ids : [];
         if (!ids.includes(smsPhone.id)) await api(path, token, { method: "PUT", body: JSON.stringify({ sms_device_ids: [...ids, smsPhone.id], direction: current.direction === "OUT" ? "OUT" : "IN" }) });
+        setLinked((value) => ({ ...value, [device.id]: ids.includes(smsPhone.id) ? ids : [...ids, smsPhone.id] }));
         updated += 1;
       } catch { failed = true; }
     }
     setBusy(false); setNotice(failed ? { text: m.devices.bulkFailed, error: true } : { text: formatMessage(m.devices.bulkDone, { count: updated, name: smsPhone.name }), error: false }); done();
   }
   // On the search line: "Bank SMS phone: [phone] [Use for every receipt phone]".
-  if (devices.length > 1) return <div className="sms-phone-inline" title={m.devices.bulkHint}><label>{m.devices.bulkTitle}<select value={chosen} disabled={busy} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}><option value="">—</option>{devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label><button type="button" disabled={busy || !smsPhone} onClick={() => void apply()}>{m.devices.bulkApply}</button>{notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}</div>;
+  if (devices.length > 1) return <div className="sms-phone-inline" title={m.devices.bulkHint}><label>{m.devices.bulkTitle}<select value={chosen} disabled={busy} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}><option value="">—</option>{devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label><button type="button" disabled={busy || !smsPhone || linked === null || inUse} title={inUse ? m.devices.bulkInUse : undefined} onClick={() => void apply()}>{m.devices.bulkApply}</button>{notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}</div>;
   return <span className="muted sms-phone-inline">{m.devices.bulkNone}</span>;
 }
 

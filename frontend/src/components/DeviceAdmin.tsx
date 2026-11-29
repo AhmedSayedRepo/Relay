@@ -61,7 +61,9 @@ export function DeviceActions({ id, name, status, token, changed, linkOpen, setL
     {dialog}
   </div>;
   return <div className="device-actions">
-    <button type="button" className="with-icon" onClick={() => setLinkOpen(true)}><Icon name="link" size={18} />{m.link.linkPhone}</button>
+    {/* Linked already: changing the phone is the rare case, so it stays quiet. */}
+    {status === "ACTIVE" ? <button type="button" className="quiet-button with-icon" title={m.link.replaceHint} onClick={() => setLinkOpen(true)}><Icon name="link" size={18} />{m.link.replacePhone}</button>
+      : <button type="button" className="with-icon" onClick={() => setLinkOpen(true)}><Icon name="link" size={18} />{m.link.linkPhone}</button>}
     <button className="text-button danger" type="button" disabled={busy} onClick={() => void setStatus("DISABLED")}>{m.link.disable}</button>
     {status === "PENDING" && deleteControl}
     {error && <p className="status error" role="alert">{error}</p>}
