@@ -476,7 +476,7 @@ export function ReviewQueue({ token }: { token: string }) {
   }
   // One strip: search, period and order on a line, the categories under them.
   return <section><PageHeading title={m.pages.review[0]} description={m.review.oldestHint} help={contextHelp.review} />
-    <div className="panel toolbar"><DayRange range={range} changed={() => setOffset(0)} search={<SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} />} extra={<label>{m.filters.order}<select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">{m.filters.newest}</option><option value="asc">{m.filters.oldest}</option></select></label>} />
+    <div className="panel toolbar"><DayRange range={range} changed={() => setOffset(0)} search={<SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} />} extra={<label className="order-box"><span className="order-label">{m.filters.order}</span><select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">{m.filters.newest}</option><option value="asc">{m.filters.oldest}</option></select></label>} />
     <div className="category-tabs" role="tablist" aria-label={m.review.categories.label}>{tabs.map(([key, label]) => { const count = key ? counts?.[key] : total; return <button key={key || "all"} type="button" role="tab" aria-selected={category === key} className={category === key ? "active" : ""} onClick={() => { setCategory(key); setOffset(0); }}>{label}{count !== undefined && <span className="count">{count}</span>}</button>; })}</div>
     {category && <p className="hint">{(m.review.categories.hints as Record<string, string>)[category]}{category === "duplicate" && <> <Link to="/duplicates">{m.review.openDuplicates}</Link></>}</p>}</div>{copies && data && data.total > 0 && <div className="bulk-bar"><label className="check-all"><input type="checkbox" checked={data.items.length > 0 && data.items.every((item) => picked.includes(item.id))} onChange={(event) => setPicked(event.target.checked ? data.items.map((item) => item.id) : [])} /> {m.compare.selectAll}</label><button type="button" className="danger-button" disabled={picked.length === 0} onClick={() => void rejectCopies()}>{formatMessage(m.compare.rejectSelected, { count: picked.length })}</button></div>}{notice && <p className="status" role="status">{notice}</p>}<Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={m.state.noReview} />{data && data.total > 0 && <div className="card-list">{repeatGroups(data.items).map(([item, ...rest]) => { const ids = [item, ...rest].filter((one) => one.similar_to).map((one) => one.id); const mine = ids.length ? ids : [item.id]; const on = mine.every((one) => picked.includes(one)); return <article className="record-card review-row clickable" key={item.id}>{copies && <input type="checkbox" className="card-check" aria-label={m.compare.select} checked={on} onChange={() => setPicked((now) => on ? now.filter((one) => !mine.includes(one)) : [...new Set([...now, ...mine])])} />}<div><h2><Link className="card-link" to={"/transactions/" + item.id}><Bidi>{item.reference_original || suggested(item, "reference_number") || m.review.needsReview}</Bidi></Link></h2><p className="subhead">{m.transactions.arrived} <Timestamp value={item.folder_at ?? item.created_at} locale={locale} /> · {item.device_name}</p><p><Amount amount={item.amount ?? suggested(item, "amount")} currency={item.currency ?? suggested(item, "currency") ?? "EGP"} locale={locale} />{!item.amount && suggested(item, "amount") && <span className="muted"> · {m.transactions.suggestedValue}</span>} <ReceiptFlags item={item} />{rest.length > 0 && <> <span className="badge warning">{formatMessage(m.transactions.groupCount, { count: rest.length + 1 })}</span>{!item.similar_to && <Link className="similar-link" to={"/compare/" + rest[0].id}>{m.transactions.compareSimilar}</Link>}</>}</p></div><ExceptionSummary receipt={item} /></article>; })}</div>}{data && <Pager total={data.total} limit={limit} offset={offset} setOffset={setOffset} />}{dialog}</section>;
 }
@@ -604,12 +604,17 @@ function TrainingConsent({ deviceId, token }: { deviceId: string; token: string 
 function SmsPhoneForAll({ token, devices, done }: { token: string; devices: { id: string; name: string }[]; done: () => void }) {
   const { messages: m } = useI18n(); const [chosen, setChosen] = useState(""); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const smsPhone = devices.find((device) => device.id === chosen);
+  // Which bank-SMS phones each receipt phone uses now, as the server has it.
+  const [linked, setLinked] = useState<Record<string, string[]> | null>(null);
+  const others = devices.filter((device) => device.id !== chosen);
+  const inUse = smsPhone !== undefined && linked !== null && others.every((device) => linked[device.id]?.includes(smsPhone.id));
   // Show the phone already in use: the one most receipt phones are linked to.
   const ids = devices.map((device) => device.id).join(",");
   useEffect(() => {
     let current = true;
     void Promise.all(devices.map((device) => api<{ sms_device_ids?: string[] }>("/devices/" + encodeURIComponent(device.id) + "/sms-sources", token).then((linked) => linked.sms_device_ids ?? [], () => [] as string[])))
       .then((lists) => {
+        if (current) setLinked(Object.fromEntries(devices.map((device, index) => [device.id, lists[index]])));
         const counts = new Map<string, number>();
         for (const id of lists.flat()) counts.set(id, (counts.get(id) ?? 0) + 1);
         const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -626,13 +631,14 @@ function SmsPhoneForAll({ token, devices, done }: { token: string; devices: { id
         const current = await api<{ sms_device_ids: string[]; direction: string }>(path, token);
         const ids = Array.isArray(current.sms_device_ids) ? current.sms_device_ids : [];
         if (!ids.includes(smsPhone.id)) await api(path, token, { method: "PUT", body: JSON.stringify({ sms_device_ids: [...ids, smsPhone.id], direction: current.direction === "OUT" ? "OUT" : "IN" }) });
+        setLinked((value) => ({ ...value, [device.id]: ids.includes(smsPhone.id) ? ids : [...ids, smsPhone.id] }));
         updated += 1;
       } catch { failed = true; }
     }
     setBusy(false); setNotice(failed ? { text: m.devices.bulkFailed, error: true } : { text: formatMessage(m.devices.bulkDone, { count: updated, name: smsPhone.name }), error: false }); done();
   }
   // On the search line: "Bank SMS phone: [phone] [Use for every receipt phone]".
-  if (devices.length > 1) return <div className="sms-phone-inline" title={m.devices.bulkHint}><label>{m.devices.bulkTitle}<select value={chosen} disabled={busy} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}><option value="">—</option>{devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label><button type="button" disabled={busy || !smsPhone} onClick={() => void apply()}>{m.devices.bulkApply}</button>{notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}</div>;
+  if (devices.length > 1) return <div className="sms-phone-inline" title={m.devices.bulkHint}><label>{m.devices.bulkTitle}<select value={chosen} disabled={busy} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}><option value="">—</option>{devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label><button type="button" disabled={busy || !smsPhone || linked === null || inUse} title={inUse ? m.devices.bulkInUse : undefined} onClick={() => void apply()}>{m.devices.bulkApply}</button>{notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}</div>;
   return <span className="muted sms-phone-inline">{m.devices.bulkNone}</span>;
 }
 

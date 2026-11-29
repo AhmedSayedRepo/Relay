@@ -36,4 +36,27 @@ describe("device delete", () => {
     expect(await screen.findByRole("heading", { name: "Counter" })).toBeInTheDocument();
     expect(await screen.findAllByRole("checkbox", { name: "Use this device’s reviewed receipts for model training" })).toHaveLength(1);
   });
+  it("shows Change phone, not Link phone, on a phone that is linked already", () => {
+    mount("ACTIVE");
+    expect(screen.getByRole("button", { name: "Change phone" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Link phone" })).toBeNull();
+  });
+
+  it("keeps Use for all receipt phones off until a different phone is picked", async () => {
+    const device = (id: string, name: string) => ({ id, name, status: "ACTIVE", last_seen_at: null, external_device_id: id, app_version: "0.9.3", configuration_version: 1, transaction_count: 0, duplicate_count: 0, needs_review_count: 0, configuration: {} });
+    const items = [device("sms", "Bank phone"), device("rx", "Counter"), device("rx2", "Front desk")];
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => {
+      const url = String(request);
+      if (url.includes("/operations/devices")) return json({ items, total: 3, limit: 100, offset: 0 });
+      if (url.includes("/sms-sources")) return json({ sms_device_ids: url.includes("/devices/sms/") ? [] : ["sms"], direction: "IN" });
+      return json({ device_id: "x", enabled: false });
+    });
+    render(<ThemeProvider><I18nProvider><Devices token="t" /></I18nProvider></ThemeProvider>);
+    const phone = await screen.findByRole("combobox", { name: "Bank SMS phone" });
+    await waitFor(() => expect(phone).toHaveValue("sms"));
+    const apply = screen.getByRole("button", { name: "Use for all receipt phones" });
+    expect(apply).toBeDisabled();
+    fireEvent.change(phone, { target: { value: "rx" } });
+    expect(apply).toBeEnabled();
+  });
 });
