@@ -138,6 +138,9 @@
     <string name="check_battery_body">The phone may put Relay to sleep. Choose “Allow” (no restrictions) so receipts keep arriving.</string>
     <string name="check_background_title">Relay can’t run in the background</string>
     <string name="check_background_body">In the app’s battery settings, choose “Unrestricted” and allow background activity.</string>
+    <string name="check_instapay_title">Relay can’t read InstaPay notifications</string>
+    <string name="check_instapay_body">Turn on notification access for Relay Bank SMS so it reads InstaPay’s “money received” notifications. If the switch is greyed out: open App info, tap ⋮, choose “Allow restricted settings”, then try again.</string>
+    <string name="check_instapay_app_info">App info</string>
     <string name="check_data_title">Background data is blocked for Relay</string>
     <string name="check_data_body">Relay can’t send receipts while it isn’t on screen. Allow background data for Relay.</string>
 </resources>

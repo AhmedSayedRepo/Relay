@@ -28,14 +28,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.relay.agent.BuildConfig
 import com.relay.agent.R
+import com.relay.agent.data.InstaPayNotificationListener
 import com.relay.agent.data.KeepConnectedService
 
 /** A phone setting that stops Relay syncing in the background, worst first. */
 enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
     NOTIFICATIONS_OFF(R.string.check_notifications_title, R.string.check_notifications_body),
+    INSTAPAY_OFF(R.string.check_instapay_title, R.string.check_instapay_body),
     POWER_SAVE(R.string.check_power_save_title, R.string.check_power_save_body),
     BATTERY_RESTRICTED(R.string.check_battery_title, R.string.check_battery_body),
     BACKGROUND_RESTRICTED(R.string.check_background_title, R.string.check_background_body),
@@ -46,6 +50,7 @@ enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
 fun phoneProblems(context: Context): List<PhoneProblem> {
     val problems = mutableListOf<PhoneProblem>()
     if (!notificationsAllowed(context)) problems += PhoneProblem.NOTIFICATIONS_OFF
+    if (instaPayToAsk(context)) problems += PhoneProblem.INSTAPAY_OFF
     val power = context.getSystemService(PowerManager::class.java)
     if (power.isPowerSaveMode) problems += PhoneProblem.POWER_SAVE
     if (!power.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -59,6 +64,26 @@ fun phoneProblems(context: Context): List<PhoneProblem> {
     val dataBlocked = ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     if (network.restrictBackgroundStatus == dataBlocked) problems += PhoneProblem.BACKGROUND_DATA
     return problems
+}
+
+private const val PREFS = "relay_phone_check"
+private const val INSTAPAY_LATER = "instapay_later_version"
+
+/**
+ * Relay Bank SMS without InstaPay notification access: asked on every open
+ * until allowed, and again after each update when "Later" was chosen (an
+ * update can leave the access off).
+ */
+private fun instaPayToAsk(context: Context): Boolean {
+    if (!BuildConfig.SMS_CAPTURE || InstaPayNotificationListener.allowed(context)) return false
+    val later = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getString(INSTAPAY_LATER, null)
+    return later != BuildConfig.VERSION_NAME
+}
+
+private fun instaPayLater(context: Context) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .edit { putString(INSTAPAY_LATER, BuildConfig.VERSION_NAME) }
 }
 
 /** Notifications on for the app, and the "Relay is connected" channel not muted. */
@@ -82,6 +107,7 @@ fun PhoneCheckPrompt() {
     var later by remember { mutableStateOf(emptySet<PhoneProblem>()) }
     LifecycleResumeEffect(Unit) {
         problems = phoneProblems(context)
+        InstaPayNotificationListener.rebind(context)
         onPauseOrDispose {}
     }
     val askNotifications = rememberLauncherForActivityResult(
@@ -91,8 +117,12 @@ fun PhoneCheckPrompt() {
         problems = phoneProblems(context)
     }
     val shown = problems.firstOrNull { it !in later } ?: return
+    val putOff = {
+        if (shown == PhoneProblem.INSTAPAY_OFF) instaPayLater(context)
+        later = later + shown
+    }
     AlertDialog(
-        onDismissRequest = { later = later + shown },
+        onDismissRequest = putOff,
         title = { Text(stringResource(shown.title)) },
         text = { Text(stringResource(shown.body)) },
         confirmButton = {
@@ -105,7 +135,13 @@ fun PhoneCheckPrompt() {
             }) { Text(stringResource(R.string.check_fix)) }
         },
         dismissButton = {
-            TextButton(onClick = { later = later + shown }) {
+            if (shown == PhoneProblem.INSTAPAY_OFF) {
+                // A greyed-out switch needs "Allow restricted settings" here first.
+                TextButton(onClick = { fix(context, shown, appInfo = true) }) {
+                    Text(stringResource(R.string.check_instapay_app_info))
+                }
+            }
+            TextButton(onClick = putOff) {
                 Text(stringResource(R.string.update_later))
             }
         }
@@ -123,10 +159,16 @@ private fun canAsk(context: Context): Boolean {
     return state != PackageManager.PERMISSION_GRANTED
 }
 
-private fun fix(context: Context, problem: PhoneProblem) {
+private fun fix(context: Context, problem: PhoneProblem, appInfo: Boolean = false) {
     val app = "package:${context.packageName}".toUri()
     when (problem) {
         PhoneProblem.NOTIFICATIONS_OFF -> openNotificationSettings(context)
+        PhoneProblem.INSTAPAY_OFF ->
+            if (appInfo) {
+                open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+            } else {
+                openInstaPayAccess(context)
+            }
         PhoneProblem.POWER_SAVE -> open(context, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
         PhoneProblem.BATTERY_RESTRICTED -> askToRunInBackground(context)
         PhoneProblem.BACKGROUND_RESTRICTED ->
@@ -162,4 +204,22 @@ private fun open(context: Context, intent: Intent) {
             Unit
         }
     }
+}
+
+/** Android 11+ opens Relay's own notification-access switch; older, the list. */
+fun openInstaPayAccess(context: Context) {
+    val list = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+            Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+            InstaPayNotificationListener.component(context).flattenToString()
+        )
+        try {
+            context.startActivity(detail)
+            return
+        } catch (_: ActivityNotFoundException) {
+            Unit // some phones lack the detail screen: fall back to the list
+        }
+    }
+    open(context, list)
 }
