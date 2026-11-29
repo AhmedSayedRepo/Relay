@@ -4,7 +4,7 @@ import { getHelpTopic, getHelpTopics } from "../help/topics";
 import { useI18n } from "../i18n";
 import { Icon } from "./Brand";
 
-export function HelpDialog({ topicId = "dashboard-overview" }: { topicId?: string }) {
+export function HelpDialog({ topicId = "dashboard-overview", iconOnly = false }: { topicId?: string; iconOnly?: boolean }) {
   const { locale, messages: m } = useI18n();
   const [selected, setSelected] = useState(topicId);
   const [search, setSearch] = useState("");
@@ -15,7 +15,9 @@ export function HelpDialog({ topicId = "dashboard-overview" }: { topicId?: strin
     return needle ? topics.filter((item) => (item.title + " " + item.summary).toLocaleLowerCase(locale).includes(needle)) : topics;
   }, [locale, search, topics]);
   return <Dialog.Root onOpenChange={(open) => { if (open) setSelected(topicId); }}>
-    <Dialog.Trigger asChild><button className="quiet-button help-trigger" type="button"><Icon name="help" size={18} />{m.common.help}</button></Dialog.Trigger>
+    <Dialog.Trigger asChild>{iconOnly
+      ? <button className="round-icon help-trigger" type="button" aria-label={m.common.help} title={m.common.help}><Icon name="help" size={19} /></button>
+      : <button className="quiet-button help-trigger" type="button"><Icon name="help" size={18} />{m.common.help}</button>}</Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay" />
       <Dialog.Content className="dialog" aria-describedby="help-summary">

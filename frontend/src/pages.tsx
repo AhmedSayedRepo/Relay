@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError, downloadExport, query } from "./api";
 import { DateFields, LANDING, PageHeading, Pager, Status } from "./components/Layout";
@@ -173,7 +173,7 @@ function cairoParts(moment: Date): [string, string] {
 }
 
 /** The day's shifts as quick filters; on the dashboard also "Close shift". */
-function ShiftChips({ token, day, current, apply, allowClose = false, onActive }: { token: string; day: string; current: [string, string, string, string]; apply: (from: string, to: string, timeFrom: string, timeTo: string) => void; allowClose?: boolean; onActive?: (shift: number | null) => void }) {
+function ShiftChips({ token, day, current, apply, allowClose = false, onActive, onDay }: { token: string; day: string; current: [string, string, string, string]; apply: (from: string, to: string, timeFrom: string, timeTo: string) => void; allowClose?: boolean; onActive?: (shift: number | null) => void; onDay?: (day: string | null) => void }) {
   const { locale, messages: m } = useI18n(); const s = m.shifts; const role = useRole();
   const { data, reload } = useApi<{ items: Shift[]; open: Shift }>("/shifts" + query({ day }), token, true);
   const toast = useToast(); const [busy, setBusy] = useState(false);
@@ -188,9 +188,6 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
     const [to, timeTo] = cairoParts(new Date(new Date(shift.closed_at).getTime() - 60000));
     return [from, to, timeFrom, timeTo];
   };
-  // When the open shift started on another day, say which day so "Close shift 1" is not ambiguous.
-  // A time on another day than the one being viewed carries its weekday: "Sat 12:00 AM – Sun 08:57 AM".
-  const when = (iso: string) => { const [day0] = cairoParts(new Date(iso)); return day0 === day ? cairoClock(iso, locale) : `${new Date(day0 + "T12:00:00Z").toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { weekday: "short", timeZone: "UTC" })} ${cairoClock(iso, locale)}`; };
   async function closeShift() {
     const open = openShift; if (!open) return; setBusy(true);
     // The new shift is selected straight away; a toast says the old one closed.
@@ -204,17 +201,25 @@ function ShiftChips({ token, day, current, apply, allowClose = false, onActive }
   const matching = listed.find((shift) => { const b = bounds(shift); return b.every((value, index) => value === current[index]); });
   const activeNumber = matching ? matching.number : null;
   useEffect(() => { onActive?.(activeNumber); }, [activeNumber, onActive]);
+  const activeDay = matching && !(bounds(matching)[2] === "00:00" && bounds(matching)[3] === "23:59") ? matching.day : null;
+  useEffect(() => { onDay?.(activeDay); }, [activeDay, onDay]);
+  // Keep the chosen shift (else the open one) in view when the strip scrolls.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => { strip.current?.querySelector<HTMLElement>(".shift-card.active, .shift-card:not(.closed)")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [listed.length, activeNumber]);
+  // "Sun 29 Nov, 09:00 PM": the day each shift started and ended, not only the time.
+  const stamp = (iso: string) => { const [day0] = cairoParts(new Date(iso)); return new Date(day0 + "T12:00:00Z").toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }).replace("،", "") + (locale === "ar" ? "، " : ", ") + cairoClock(iso, locale); };
   if (listed.length === 0) return null;
-  return <><div className="shift-strip" role="group" aria-label={s.title}>
-    {listed.map((shift) => {
+  return <div className="range-part shifts-part"><span className="range-label" aria-hidden="true">{s.title}</span><div className="shift-line"><div className="shift-strip" role="group" aria-label={s.title} ref={strip}>
+    {listed.map((shift, index) => {
       // A shift that covers the whole day is the same as "Today": only "Today" lights up.
       const b = bounds(shift); const on = b.every((value, index) => value === current[index]) && !(b[2] === "00:00" && b[3] === "23:59");
-      return <button key={shift.id} type="button" className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : "")} aria-pressed={on} title={shift.note ?? undefined} onClick={() => apply(...b)}>
+      // Phones show the newest (the open one) first: --order reverses the strip there.
+      return <button key={shift.id} type="button" style={{ "--order": listed.length - index } as CSSProperties} className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : "")} aria-pressed={on} title={shift.note ?? undefined} onClick={() => apply(...b)}>
         <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}</span>
-        <small>{when(shift.opened_at)} – {shift.closed_at ? when(shift.closed_at) : s.now}</small>{shift.closed_at && <span className="shift-stamp">{s.stamp}</span>}</button>;
+        <small className="shift-when"><span>{s.started} {stamp(shift.opened_at)}</span><span>{shift.closed_at ? <>{s.ended} {stamp(shift.closed_at)}</> : s.stillOpen}</span></small>{shift.closed_at && <span className="shift-stamp">{s.stamp}</span>}</button>;
     })}
   </div>
-    {allowClose && can(role, "action.close_shift") && openShift && openHere && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}>{busy ? s.closing : formatMessage(s.close, { number: number(openShift.number) })}</button>}</>;
+    {allowClose && can(role, "action.close_shift") && openShift && openHere && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}><Icon name="logout" size={16} />{busy ? s.closing : formatMessage(s.close, { number: number(openShift.number) })}</button>}</div></div>;
 }
 
 function useDayRange() {
@@ -229,19 +234,24 @@ function RangePicker({ value, set, token, allowClose = false, extra, hint, onShi
   const presets: [string, string][] = [[d.today, cairoDate()], [d.yesterday, cairoDate(1)]];
   const preset = presets.find(([, day]) => from === day && to === day && timeFrom === "00:00" && timeTo === "23:59");
   const [custom, setCustom] = useState(false);
+  // The day the chosen shift belongs to: marked (not selected) in Today / Yesterday / its date.
+  const [shiftDay, setShiftDay] = useState<string | null>(null);
   const tag = locale === "ar" ? "ar-EG" : "en-GB";
   const day = (iso: string) => iso ? new Date(iso + "T12:00:00Z").toLocaleDateString(tag, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
   const clock = (hhmm: string) => hhmm ? new Date("2000-01-01T" + hhmm + ":00Z").toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) : "";
   const summary = from === to ? `${day(from)} · ${clock(timeFrom)} – ${clock(timeTo)}` : `${day(from)} ${clock(timeFrom)} – ${day(to)} ${clock(timeTo)}`;
+  // One row: Period → Shifts (with "Close shift" beside the open one) → the
+  // page's own button (Excel) at the end. Phones stack it in the same order.
   return <div className="range-picker">
-    <div className="range-top">
-      <div className="segmented" role="group" aria-label={d.rangeLabel}>
-        {presets.map(([label, iso]) => { const on = !custom && preset?.[1] === iso; return <button key={label} type="button" aria-pressed={on} className={on ? "active" : ""} onClick={() => { setCustom(false); set(iso, iso, "00:00", "23:59"); }}>{label}</button>; })}
-        <button type="button" aria-pressed={custom} aria-expanded={custom} className={custom ? "active" : ""} onClick={() => setCustom(!custom)}>{d.custom}</button>
-      </div>
-      {extra}
+    <div className="range-row">
+      <div className="range-part"><span className="range-label" aria-hidden="true">{d.period}</span>
+        <div className="segmented" role="group" aria-label={d.rangeLabel}>
+          {presets.map(([label, iso]) => { const on = !custom && preset?.[1] === iso; const of = !on && shiftDay === iso; return <button key={label} type="button" aria-pressed={on} className={on ? "active" : of ? "shift-day" : ""} title={of ? d.shiftDayHint : undefined} onClick={() => { setCustom(false); set(iso, iso, "00:00", "23:59"); }}>{label}</button>; })}
+          {(() => { const other = shiftDay !== null && !presets.some(([, iso]) => iso === shiftDay); return <button type="button" aria-pressed={custom} aria-expanded={custom} className={custom ? "active" : other ? "shift-day" : ""} title={other ? d.shiftDayHint : undefined} onClick={() => setCustom(!custom)}>{other && !custom ? day(shiftDay) : d.custom}</button>; })()}
+        </div></div>
+      {token && <ShiftChips token={token} day={from} current={value} apply={(a, b, c, e) => { setCustom(false); set(a, b, c, e); }} allowClose={allowClose} onActive={onShift} onDay={setShiftDay} />}
+      {extra && <div className="range-extra">{extra}</div>}
     </div>
-    {token && <ShiftChips token={token} day={from} current={value} apply={(a, b, c, e) => { setCustom(false); set(a, b, c, e); }} allowClose={allowClose} onActive={onShift} />}
     <p className="range-summary"><Icon name="calendar" size={16} /><Bidi>{summary}</Bidi></p>
     {custom && <div className="range-fields">
       <DateFields dateFrom={from} dateTo={to} setDateFrom={(v) => set(v, to, timeFrom, timeTo)} setDateTo={(v) => set(from, v, timeFrom, timeTo)} />

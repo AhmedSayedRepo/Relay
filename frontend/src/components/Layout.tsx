@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useI18n, type Locale } from "../i18n";
 import { can, useRole } from "../role";
@@ -30,9 +30,12 @@ export function AppsLink() {
 
 export function PreferenceControls({ compact = false }: { compact?: boolean }) {
   const { locale, setLocale, messages: m } = useI18n(); const { theme, setTheme } = useTheme();
+  // One tap each, instead of two dropdown lists.
+  const languages: [Locale, string, string][] = [["ar", "ع", "العربية"], ["en", "EN", "English"]];
+  const themes: [Theme, string][] = [["light", m.preferences.light], ["dark", m.preferences.dark], ["system", m.preferences.system]];
   return <div className={"preferences" + (compact ? " compact" : "")}>
-    <label><span>{m.preferences.language}</span><select aria-label={m.preferences.switchLanguage} value={locale} onChange={(e) => setLocale(e.target.value as Locale)}><option value="en">English</option><option value="ar">العربية</option></select></label>
-    <label><span>{m.preferences.theme}</span><select aria-label={m.preferences.switchTheme} value={theme} onChange={(e) => setTheme(e.target.value as Theme)}><option value="system">{m.preferences.system}</option><option value="light">{m.preferences.light}</option><option value="dark">{m.preferences.dark}</option></select></label>
+    <div className="pref-toggle" role="group" aria-label={m.preferences.switchLanguage}>{languages.map(([value, short, name]) => <button key={value} type="button" lang={value} aria-label={name} title={name} aria-pressed={locale === value} className={locale === value ? "on" : ""} onClick={() => setLocale(value)}>{short}</button>)}</div>
+    <div className="pref-toggle" role="group" aria-label={m.preferences.switchTheme}>{themes.map(([value, name]) => <button key={value} type="button" aria-label={name} title={value === "system" ? m.preferences.systemHint : name} aria-pressed={theme === value} className={theme === value ? "on" : ""} onClick={() => setTheme(value)}>{value === "system" ? name : <Icon name={value === "light" ? "sun" : "moon"} size={16} />}</button>)}</div>
   </div>;
 }
 
@@ -58,23 +61,56 @@ function useNarrow(query = "(max-width: 850px)") {
   return narrow;
 }
 
+/** The page's help topic: the one help button in the top bar opens it. */
+const HelpTopic = createContext<(id: string) => void>(() => undefined);
+
+const initial = (email?: string) => (email?.trim()[0] ?? "R").toUpperCase();
+
+/** "My account": password, the phone apps, and signing out, in one menu. */
+function AccountMenu({ email, signOut }: { email?: string; signOut: () => void }) {
+  const { locale, messages: m } = useI18n(); const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => { if (box.current && !box.current.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  return <div className="account-menu" ref={box}>
+    <button type="button" className="account-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}><span className="avatar small" aria-hidden="true">{initial(email)}</span><span className="account-label">{m.navigation.account}</span><Icon name="chevron" size={16} /></button>
+    {open && <div className="account-popover" role="menu">
+      {email && <p className="account-email"><bdi>{email}</bdi></p>}
+      <NavLink role="menuitem" to="/account" onClick={() => setOpen(false)}><Icon name="account" size={18} />{m.navigation.account}</NavLink>
+      <a role="menuitem" href={locale === "en" ? LANDING + "en/" : LANDING} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}><Icon name="devices" size={18} />{m.common.getApps}</a>
+      <div className="account-prefs"><PreferenceControls compact /></div>
+      <hr />
+      <button role="menuitem" type="button" className="sign-out" onClick={() => { setOpen(false); signOut(); }}><Icon name="logout" size={18} />{m.common.signOut}</button>
+    </div>}
+  </div>;
+}
+
 export function Layout({ signOut }: { signOut: () => void }) {
-  const { messages: m } = useI18n(); const [open, setOpen] = useState(false); const access = useRole(); const role = access.role; const { pathname } = useLocation(); const narrow = useNarrow();
+  const { messages: m } = useI18n(); const [open, setOpen] = useState(false); const [topic, setTopic] = useState("dashboard-overview"); const access = useRole(); const role = access.role; const { pathname } = useLocation(); const narrow = useNarrow();
   const visible = (key: string) => can(access, pageKey[key]);
   const current = routes.find((key, index) => index > 0 && (pathname === paths[index] || pathname.startsWith(paths[index] + "/")));
   const blocked = current !== undefined && !visible(current);
   return <div className="app-shell"><a className="skip-link" href="#main-content">{m.common.skip}</a>
-    <aside className={"side-rail" + (open ? " open" : "")}><NavLink className="brand" to="/" aria-label={m.common.appName + " " + m.navigation.dashboard} onClick={() => setOpen(false)}><RelayMark /><b>{m.common.appName}</b></NavLink><p className="rail-caption">{m.common.secureEvidence}</p><nav className="primary-nav" aria-label={m.common.workspace}>{routes.map((key, index) => visible(key) && <NavLink end={index === 0} key={key} to={paths[index]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}</nav>{narrow && <div className="rail-preferences"><PreferenceControls compact /></div>}<AppsLink /><RailArt /><div className="signal-mark"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /><small className="app-version" dir="ltr">v{__APP_VERSION__}</small>{operatorApp && <small className="version-tag operator-version" dir="ltr" title="Relay Operator">{"Operator v" + operatorApp}</small>}</div></aside>
-    <header className="topbar"><button className="menu-button" type="button" aria-label={m.common.menu} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /></button><div className="top-context"><strong>{m.common.workspace}</strong><span>{m.common.operator}</span><span className="role-chip">{m.users.roles[role]}</span></div><div className="top-actions"><PreferenceControls /><HelpDialog /><NavLink className="icon-link" to="/account" aria-label={m.navigation.account} title={m.navigation.account}><Icon name="account" /></NavLink><button className="quiet-button" onClick={signOut} type="button">{m.common.signOut}</button></div></header>
+    <aside className={"side-rail" + (open ? " open" : "")}><NavLink className="brand" to="/" aria-label={m.common.appName + " " + m.navigation.dashboard} onClick={() => setOpen(false)}><RelayMark /><b>{m.common.appName}</b></NavLink><p className="rail-caption">{m.common.secureEvidence}</p><nav className="primary-nav" aria-label={m.common.workspace}>{routes.map((key, index) => visible(key) && <NavLink end={index === 0} key={key} to={paths[index]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}</nav><AppsLink /><RailArt /><div className="signal-mark"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /><small className="app-version" dir="ltr">v{__APP_VERSION__}</small>{operatorApp && <small className="version-tag operator-version" dir="ltr" title="Relay Operator">{"Operator v" + operatorApp}</small>}</div></aside>
+    <header className="topbar"><button className="menu-button" type="button" aria-label={m.common.menu} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /></button>
+      <div className="top-context"><span className="avatar" aria-hidden="true">{initial(access.email)}</span><div><strong>{m.common.workspace}</strong><span className="who-line"><bdi>{access.email ?? m.common.operator}</bdi><span className="role-chip">{m.users.roles[role]}</span></span></div></div>
+      <div className="top-actions"><PreferenceControls /><span className="top-sep" aria-hidden="true" /><HelpDialog key={topic} topicId={topic} iconOnly /><AccountMenu email={access.email} signOut={signOut} /></div></header>
     {open && <button className="rail-scrim" aria-label={m.common.close} onClick={() => setOpen(false)} />}
-    <main id="main-content"><div className="page-enter" key={pathname}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></main><WhatsNew />
+    <main id="main-content"><HelpTopic.Provider value={setTopic}><div className="page-enter" key={pathname}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main><WhatsNew />
     {/* Phones: the main places sit under the thumb; "More" opens the full menu. */}
     {narrow && <nav className="tab-bar" aria-label={m.common.mainPages}>{tabs.filter(visible).map((key) => <NavLink end={key === "dashboard"} key={key} to={paths[routes.indexOf(key)]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}<button type="button" className={open ? "active" : ""} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /><span>{m.common.more}</span></button></nav>}
   </div>;
 }
 
+/** The page title. Its help opens from the top bar's help button (one per screen). */
 export function PageHeading({ title, description, help }: { title: string; description: string; help: string }) {
-  return <div className="page-heading"><div><h1>{title}</h1><p>{description}</p></div><HelpDialog topicId={help} /></div>;
+  const setTopic = useContext(HelpTopic);
+  useEffect(() => { setTopic(help); }, [help, setTopic]);
+  return <div className="page-heading"><div><h1>{title}</h1><p>{description}</p></div></div>;
 }
 
 export function Status({ loading, error, empty = false, emptyMessage }: { loading: boolean; error: string; empty?: boolean; emptyMessage?: string }) {
