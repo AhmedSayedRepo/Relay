@@ -1,6 +1,5 @@
 package com.relay.operator
 
-import android.app.AlertDialog
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -40,12 +39,18 @@ class FingerprintLogin(private val activity: FragmentActivity, private val web: 
     fun offerSave(email: String, password: String) {
         if (!available() || email.length > 254 || password.length > 1024) return
         activity.runOnUiThread {
-            AlertDialog.Builder(activity)
-                .setTitle(R.string.fingerprint_offer_title)
-                .setMessage(R.string.fingerprint_offer_body)
-                .setPositiveButton(R.string.fingerprint_offer_yes) { _, _ -> save(email, password) }
-                .setNegativeButton(R.string.not_now, null)
-                .show()
+            RelayDialog.show(
+                activity,
+                icon = ContextCompat.getDrawable(activity, R.drawable.ic_fingerprint),
+                title = activity.getString(R.string.fingerprint_offer_title),
+                body = activity.getString(R.string.fingerprint_offer_body),
+                primary = activity.getString(R.string.fingerprint_offer_yes),
+                secondary = activity.getString(R.string.not_now),
+                onPrimary = {
+                    it.dismiss()
+                    save(email, password)
+                }
+            )
         }
     }
 

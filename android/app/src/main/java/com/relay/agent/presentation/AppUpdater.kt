@@ -8,11 +8,17 @@ import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,10 +29,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
@@ -246,8 +259,9 @@ sealed interface UpdateState {
     data object Failed : UpdateState
 }
 
-/** One update window for every Relay app: its icon, the versions, then the
- *  download with percent and megabytes, then "Opening the installer". */
+/** One update window for every Relay app: its icon and name, the old and new
+ *  version side by side, then the download (percent and megabytes) and
+ *  "Opening the installer". Problems sit in a tinted box, not as plain text. */
 @Composable
 private fun UpdateDialog(
     appName: String,
@@ -266,60 +280,73 @@ private fun UpdateDialog(
     }
     AlertDialog(
         onDismissRequest = { if (!busy) later() },
-        icon = { Image(icon, contentDescription = null, modifier = Modifier.size(56.dp)) },
-        title = { Text(stringResource(R.string.update_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        icon = {
+            Image(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))
+            )
+        },
+        title = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.update_title), textAlign = TextAlign.Center)
                 Text(
-                    stringResource(
-                        R.string.update_body,
-                        appName,
-                        found.version,
-                        currentVersion.substringBefore("-")
-                    )
+                    appName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                VersionRow(currentVersion.substringBefore("-"), found.version)
                 when (state) {
-                    is UpdateState.Downloading -> {
-                        val fraction =
-                            if (state.total > 0) state.done.toFloat() / state.total else 0f
-                        if (state.total > 0) {
-                            LinearProgressIndicator(
-                                progress = { fraction },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        }
-                        Text(
-                            stringResource(
-                                R.string.update_downloading,
-                                (fraction * 100).toInt(),
-                                megabytes(state.done),
-                                megabytes(maxOf(state.total, state.done))
-                            ),
-                            style = MaterialTheme.typography.bodySmall
+                    is UpdateState.Downloading -> DownloadProgress(state)
+                    UpdateState.Installing -> Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LinearProgressIndicator(
+                            Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
                         )
-                    }
-                    UpdateState.Installing -> {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(
                             stringResource(R.string.update_installing),
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodyMedium
                         )
                     }
-                    UpdateState.Failed -> Text(
+                    UpdateState.Failed -> Notice(
                         stringResource(R.string.update_failed),
-                        color = MaterialTheme.colorScheme.error
+                        MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.colorScheme.onErrorContainer
                     )
                     UpdateState.Ready -> if (!canInstall) {
-                        Text(stringResource(R.string.update_allow_installs))
+                        Notice(
+                            stringResource(R.string.update_allow_installs),
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    } else {
+                        Text(
+                            stringResource(R.string.update_body_short),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = update) {
-                Text(stringResource(R.string.update_now))
+            if (state !is UpdateState.Installing) {
+                Button(enabled = !busy, onClick = update) {
+                    Text(
+                        stringResource(
+                            when {
+                                state == UpdateState.Failed -> R.string.update_retry
+                                !canInstall -> R.string.update_allow_button
+                                else -> R.string.update_now
+                            }
+                        )
+                    )
+                }
             }
         },
         dismissButton = {
@@ -334,6 +361,98 @@ private fun UpdateDialog(
             }
         }
     )
+}
+
+/** "0.9.1 → 0.9.2": the version on the phone, then the new one, in a band. */
+@Composable
+private fun VersionRow(current: String, next: String) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
+        ) {
+            VersionLabel(stringResource(R.string.update_version_now), current, false)
+            // Points from the old version to the new one in both directions.
+            Text(
+                if (LocalLayoutDirection.current == LayoutDirection.Rtl) "←" else "→",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            VersionLabel(stringResource(R.string.update_version_new), next, true)
+        }
+    }
+}
+
+@Composable
+private fun VersionLabel(label: String, version: String, new: Boolean) {
+    val tint = if (new) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            version,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (new) FontWeight.Bold else FontWeight.Normal,
+            color = tint
+        )
+    }
+}
+
+/** The download: a thick bar, the percent large, the megabytes beside it. */
+@Composable
+private fun DownloadProgress(state: UpdateState.Downloading) {
+    val fraction = if (state.total > 0) state.done.toFloat() / state.total else 0f
+    val bar = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.total > 0) {
+            LinearProgressIndicator(progress = { fraction }, modifier = bar)
+        } else {
+            LinearProgressIndicator(bar)
+        }
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (state.total > 0) "${(fraction * 100).toInt()}%" else "…",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                stringResource(
+                    R.string.update_megabytes,
+                    megabytes(state.done),
+                    megabytes(maxOf(state.total, state.done))
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String, background: Color, content: Color) {
+    Surface(shape = RoundedCornerShape(12.dp), color = background, contentColor = content) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().padding(12.dp)
+        )
+    }
 }
 
 private fun megabytes(bytes: Long): String =

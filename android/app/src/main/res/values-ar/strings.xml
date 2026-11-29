@@ -98,17 +98,20 @@
     <string name="scan_unavailable">ماسح الكاميرا غير متاح على هذا الهاتف. اكتب الرمز بدلاً من ذلك.</string>
     <string name="other_language">English</string>
     <string name="update_title">فيه تحديث جديد</string>
-    <string name="update_body">%1$s %2$s جاهز (انت على %3$s).</string>
+    <string name="update_body_short">فيه نسخة أحدث جاهزة. التحديث بيحافظ على إعداداتك والإيصالات اللي مستنية.</string>
+    <string name="update_allow_button">اسمح بالتثبيت</string>
+    <string name="update_version_now">على الموبايل</string>
+    <string name="update_version_new">الجديدة</string>
+    <string name="update_megabytes">%1$s من %2$s م.ب</string>
     <string name="update_now">حدّث دلوقتي</string>
     <string name="update_check_failed_title">مقدرناش نشوف التحديثات</string>
     <string name="update_check_failed_body">Relay مقدرش يوصل لسيرفر التحديثات. اتأكد من النت وجرّب تاني: النسخة القديمة ممكن توقف مزامنة الموبايل ده.</string>
     <string name="update_retry">جرّب تاني</string>
-    <string name="update_downloading">بيتنزّل… %1$d%% · %2$s من %3$s م.ب</string>
     <string name="update_installing">بيفتح التثبيت…</string>
     <string name="update_cancel">إلغاء</string>
     <string name="update_later">بعدين</string>
-    <string name="update_failed">لم يكتمل التنزيل. تأكد من الاتصال وحاول مرة أخرى.</string>
-    <string name="update_allow_installs">للتحديث، اسمح لـ Relay بتثبيت التطبيقات: اضغط حدّث الآن، وفعّل «السماح من هذا المصدر»، ثم ارجع.</string>
+    <string name="update_failed">التنزيل ماكملش. اتأكد من النت وجرّب تاني.</string>
+    <string name="update_allow_installs">علشان تحدّث، اسمح لـ Relay يثبّت التطبيقات: دوس «اسمح بالتثبيت»، شغّل «السماح من هذا المصدر»، وارجع.</string>
     <string name="update_channel">تحديثات التطبيق</string>
     <string name="update_installed">تم تحديث Relay</string>
     <string name="update_tap_to_open">اضغط لفتح الإصدار الجديد.</string>
@@ -136,6 +139,12 @@
     <string name="check_instapay_title">Relay مش قادر يقرا إشعارات انستاباي</string>
     <string name="check_instapay_body">فعّل الوصول للإشعارات لـ Relay Bank SMS علشان يقرا إشعارات انستاباي بتاعة «استلام فلوس». لو المفتاح رمادي ومش بيتفعّل: افتح معلومات التطبيق، دوس على ⋮، واختار «السماح بالإعدادات المقيدة»، وبعدين جرّب تاني.</string>
     <string name="check_instapay_app_info">معلومات التطبيق</string>
+    <string name="check_sms_title">Relay مش قادر يقرا رسايل البنك</string>
+    <string name="check_sms_body">اسمح لـ Relay Bank SMS يستقبل ويقرا الرسايل علشان يشوف رسايل البنك. لو أندرويد ماسألش: افتح معلومات التطبيق ← الأذونات ← الرسائل ← سماح.</string>
+    <string name="check_folder_title">Relay فقد الوصول لفولدر الإيصالات</string>
+    <string name="check_folder_body">صور الإيصالات الجديدة مش بتتبعت. اختار فولدر الإيصالات تاني (مثلًا WhatsApp Images) ودوس «استخدام هذا المجلد».</string>
+    <string name="check_installs_title">اسمح لـ Relay يثبّت تحديثاته</string>
+    <string name="check_installs_body">التحديثات بتتثبّت من جوه التطبيق. شغّل «السماح من هذا المصدر» لـ Relay مرة واحدة، والتحديث الجاي هيتثبّت بدوسة واحدة.</string>
     <string name="check_data_title">البيانات في الخلفية مقفولة لـ Relay</string>
     <string name="check_data_body">Relay مش هيقدر يبعت الإيصالات وهو مش مفتوح. اسمح بالبيانات في الخلفية لـ Relay.</string>
 </resources>

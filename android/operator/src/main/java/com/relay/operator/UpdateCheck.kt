@@ -1,17 +1,19 @@
 package com.relay.operator
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import java.io.File
 import java.net.HttpURLConnection
@@ -54,7 +56,7 @@ object UpdateCheck {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 result
                     .onSuccess { release ->
-                        if (release != null) offer(activity, release)
+                        if (release != null) offer(activity, release) else askInstalls(activity)
                     }
                     .onFailure { checkFailed(activity) }
             }
@@ -91,116 +93,176 @@ object UpdateCheck {
     }
 
     private fun checkFailed(activity: Activity) {
-        AlertDialog.Builder(activity)
-            .setTitle(R.string.update_check_failed_title)
-            .setMessage(R.string.update_check_failed_body)
-            .setPositiveButton(R.string.retry) { _, _ -> run(activity) }
-            .setNegativeButton(R.string.update_later, null)
-            .show()
+        RelayDialog.show(
+            activity,
+            icon = appIcon(activity),
+            title = activity.getString(R.string.update_check_failed_title),
+            body = activity.getString(R.string.update_check_failed_body),
+            primary = activity.getString(R.string.retry),
+            secondary = activity.getString(R.string.update_later),
+            onPrimary = {
+                it.dismiss()
+                run(activity)
+            }
+        )
     }
+
+    private fun appIcon(activity: Activity) =
+        activity.applicationInfo.loadIcon(activity.packageManager)
+
+    private const val PREFS = "relay_update"
+    private const val INSTALLS_LATER = "installs_later_version"
+
+    /**
+     * No update waiting and Android won't let Relay Operator install one: ask
+     * now, so the next update installs in one tap. "Later" holds until the
+     * next version.
+     */
+    private fun askInstalls(activity: Activity) {
+        if (activity.packageManager.canRequestPackageInstalls()) return
+        val prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+        if (prefs.getString(INSTALLS_LATER, null) == BuildConfig.VERSION_NAME) return
+        RelayDialog.show(
+            activity,
+            icon = appIcon(activity),
+            title = activity.getString(R.string.installs_title),
+            body = activity.getString(R.string.installs_body),
+            primary = activity.getString(R.string.installs_allow),
+            secondary = activity.getString(R.string.update_later),
+            onPrimary = {
+                it.dismiss()
+                openInstallSettings(activity)
+            },
+            onSecondary = {
+                prefs.edit { putString(INSTALLS_LATER, BuildConfig.VERSION_NAME) }
+                it.dismiss()
+            }
+        )
+    }
+
+    private fun openInstallSettings(activity: Activity) = open(
+        activity,
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${activity.packageName}".toUri())
+    )
 
     private fun offer(activity: Activity, release: Release) {
         val density = activity.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
-        val icon = ImageView(activity).apply {
-            setImageDrawable(activity.applicationInfo.loadIcon(activity.packageManager))
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(12)
-            }
-        }
-        val message = TextView(activity).apply {
+        // "0.9.1  →  0.9.2" in a soft band: what's on the phone, then the new one.
+        val versions = TextView(activity).apply {
             text = activity.getString(
-                R.string.update_body,
-                release.version,
-                BuildConfig.VERSION_NAME
+                R.string.update_versions,
+                BuildConfig.VERSION_NAME.substringBefore('-'),
+                release.version
             )
-            textSize = 15f
+            textSize = 17f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(0xFF0F3B40.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(12))
+            background = GradientDrawable().apply {
+                setColor(0xFFE3ECEA.toInt())
+                cornerRadius = dp(12).toFloat()
+            }
         }
         val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = View.GONE
+            progressTintList = ColorStateList.valueOf(0xFF0F3B40.toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                dp(10)
             ).apply { topMargin = dp(16) }
         }
         val status = TextView(activity).apply {
-            textSize = 13f
+            textSize = 14f
+            setTextColor(0xFF56676A.toInt())
+            gravity = Gravity.CENTER
             visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
         }
-        val content = LinearLayout(activity).apply {
+        val extra = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(20), dp(24), dp(4))
-            addView(icon)
-            addView(message)
+            addView(versions)
             addView(bar)
             addView(status)
         }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(R.string.update_title)
-            .setView(content)
-            .setPositiveButton(R.string.update_now, null)
-            .setNegativeButton(R.string.update_later, null)
-            .setCancelable(false)
-            .show()
         var cancelled = false
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
-            cancelled = true
-            dialog.dismiss()
-        }
-        val update = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        update.setOnClickListener {
-            if (!activity.packageManager.canRequestPackageInstalls()) {
-                message.setText(R.string.update_allow_installs)
-                open(
-                    activity,
-                    Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        "package:${activity.packageName}".toUri()
-                    )
-                )
-                return@setOnClickListener
-            }
-            update.isEnabled = false
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText(R.string.update_cancel)
-            bar.visibility = View.VISIBLE
-            bar.isIndeterminate = true
+        var downloading = false
+        fun say(text: Int, error: Boolean = false) {
             status.visibility = View.VISIBLE
-            Thread {
-                val apk = runCatching {
-                    download(activity, release) { done, total ->
-                        activity.runOnUiThread {
-                            if (total > 0) {
-                                bar.isIndeterminate = false
-                                bar.progress = (done * 100 / total).toInt()
-                            }
-                            status.text = activity.getString(
-                                R.string.update_downloading,
-                                if (total > 0) (done * 100 / total).toInt() else 0,
-                                megabytes(done),
-                                megabytes(total.coerceAtLeast(done))
-                            )
-                        }
-                        !cancelled
-                    }
-                }.getOrNull()
-                activity.runOnUiThread {
-                    if (cancelled || activity.isFinishing) return@runOnUiThread
-                    if (apk == null) {
-                        status.setText(R.string.update_failed)
-                        bar.visibility = View.GONE
-                        update.isEnabled = true
-                        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText(R.string.update_later)
-                        return@runOnUiThread
-                    }
-                    status.setText(R.string.update_installing)
-                    bar.isIndeterminate = true
-                    install(activity, apk)
-                    dialog.dismiss()
-                }
-            }.start()
+            status.setText(text)
+            status.setTextColor(if (error) 0xFFA83E32.toInt() else 0xFF56676A.toInt())
         }
+        RelayDialog.show(
+            activity,
+            icon = appIcon(activity),
+            title = activity.getString(R.string.update_title),
+            body = activity.getString(R.string.update_body_short),
+            primary = activity.getString(R.string.update_now),
+            secondary = activity.getString(R.string.update_later),
+            extra = extra,
+            cancelable = false,
+            onSecondary = {
+                cancelled = true
+                it.dismiss()
+            },
+            onPrimary = { window ->
+                if (downloading) return@show
+                if (!activity.packageManager.canRequestPackageInstalls()) {
+                    say(R.string.update_allow_installs)
+                    openInstallSettings(activity)
+                    return@show
+                }
+                downloading = true
+                window.primary.isEnabled = false
+                window.primary.alpha = 0.5f
+                window.secondary?.setText(R.string.update_cancel)
+                bar.visibility = View.VISIBLE
+                bar.isIndeterminate = true
+                status.visibility = View.VISIBLE
+                Thread {
+                    val apk = runCatching {
+                        download(activity, release) { done, total ->
+                            activity.runOnUiThread {
+                                if (total > 0) {
+                                    bar.isIndeterminate = false
+                                    bar.progress = (done * 100 / total).toInt()
+                                }
+                                status.setTextColor(0xFF56676A.toInt())
+                                status.text = activity.getString(
+                                    R.string.update_downloading,
+                                    if (total > 0) (done * 100 / total).toInt() else 0,
+                                    megabytes(done),
+                                    megabytes(total.coerceAtLeast(done))
+                                )
+                            }
+                            !cancelled
+                        }
+                    }.getOrNull()
+                    activity.runOnUiThread {
+                        if (cancelled || activity.isFinishing) return@runOnUiThread
+                        downloading = false
+                        if (apk == null) {
+                            say(R.string.update_failed, error = true)
+                            bar.visibility = View.GONE
+                            window.primary.isEnabled = true
+                            window.primary.alpha = 1f
+                            window.primary.setText(R.string.retry)
+                            window.secondary?.setText(R.string.update_later)
+                            return@runOnUiThread
+                        }
+                        say(R.string.update_installing)
+                        bar.isIndeterminate = true
+                        install(activity, apk)
+                        window.dismiss()
+                    }
+                }.start()
+            }
+        )
     }
 
     private fun megabytes(bytes: Long): String =
