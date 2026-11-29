@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -16,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.drawable.toDrawable
 
 /**
  * The Operator app's own window, in place of Android's plain one: a rounded
@@ -153,7 +153,7 @@ class RelayDialog private constructor(
                 requestWindowFeature(Window.FEATURE_NO_TITLE)
                 setContentView(card)
                 setCancelable(cancelable)
-                window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             }
             val handle = RelayDialog(dialog, message, main, quiet)
             main.setOnClickListener { onPrimary(handle) }

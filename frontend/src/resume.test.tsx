@@ -16,7 +16,7 @@ describe("opening the console when signed in last time", () => {
     let finish: (value: Response) => void = () => undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation((request) => {
       if (String(request).endsWith("/auth/session")) return new Promise<Response>((resolve) => { finish = resolve; });
-      return json({});
+      return json({ error: { message: "not here" } }, 404);
     });
     renderRelay();
     expect(document.querySelector(".resume-splash")).not.toBeNull();
