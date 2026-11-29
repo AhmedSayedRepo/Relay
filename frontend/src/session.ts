@@ -18,16 +18,33 @@ function claim(token: string, name: "exp" | "iat"): number {
 const RENEW_BEFORE_SECONDS = 5 * 60;
 const IDLE_LIMIT_MS = 12 * 60 * 60 * 1000;
 
+const SIGNED_IN = "relay.signedIn";
+const RESUME_TIMEOUT_MS = 8000;
+
+/** Whether this browser was signed in last time: only a flag, never the token.
+ * While the session is being resumed it shows a loading screen, not the login
+ * form for a second (the phone app opened on the login page, then jumped). */
+export function wasSignedIn(): boolean {
+  try { return localStorage.getItem(SIGNED_IN) === "1"; } catch { return false; }
+}
+
+export function rememberSignedIn(on: boolean): void {
+  try { if (on) localStorage.setItem(SIGNED_IN, "1"); else localStorage.removeItem(SIGNED_IN); } catch { /* storage off */ }
+}
+
 /** Ask the server for a fresh access token from the httpOnly session cookie.
- * Returns "" when there is no live session. */
+ * Returns "" when there is no live session, or the server is too slow. */
 export async function resumeSession(): Promise<string> {
+  const stop = new AbortController(); const timer = window.setTimeout(() => stop.abort(), RESUME_TIMEOUT_MS);
   try {
-    const response = await fetch("/api/v1/auth/session", { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" } });
+    const response = await fetch("/api/v1/auth/session", { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, signal: stop.signal });
     if (!response.ok) return "";
     const body = (await response.json()) as { access_token?: unknown };
     return typeof body.access_token === "string" ? body.access_token : "";
   } catch {
     return "";
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

@@ -54,26 +54,28 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             RelayTheme {
+                // One window at a time: the update first, then the rest.
+                var updating by remember { mutableStateOf(false) }
                 AgentScreen(
                     switchLanguage = {
                         AppLanguage.toggle(this)
                         recreate()
-                    }
+                    },
+                    checks = !updating
                 )
-                // One window at a time: the update first, then the rest.
-                var updating by remember { mutableStateOf(false) }
                 UpdatePrompt(BuildConfig.VERSION_NAME) { updating = it }
-                if (!updating) {
-                    PhoneCheckPrompt()
-                    WhatsNewPrompt(BuildConfig.VERSION_NAME)
-                }
+                if (!updating) WhatsNewPrompt(BuildConfig.VERSION_NAME)
             }
         }
     }
 }
 
 @Composable
-private fun AgentScreen(switchLanguage: () -> Unit, model: AgentViewModel = viewModel()) {
+private fun AgentScreen(
+    switchLanguage: () -> Unit,
+    checks: Boolean,
+    model: AgentViewModel = viewModel()
+) {
     val status by model.status.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -199,6 +201,13 @@ private fun AgentScreen(switchLanguage: () -> Unit, model: AgentViewModel = view
             }
         )
     )
+    if (checks) {
+        PhoneCheckPrompt(
+            status = status,
+            chooseFolder = { folderLauncher.launch(null) },
+            permissionChanged = model::permissionChanged
+        )
+    }
 }
 
 /**

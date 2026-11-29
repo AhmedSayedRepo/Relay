@@ -35,22 +35,43 @@ import com.relay.agent.BuildConfig
 import com.relay.agent.R
 import com.relay.agent.data.InstaPayNotificationListener
 import com.relay.agent.data.KeepConnectedService
+import com.relay.agent.domain.AgentStatus
 
 /** A phone setting that stops Relay syncing in the background, worst first. */
 enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
     NOTIFICATIONS_OFF(R.string.check_notifications_title, R.string.check_notifications_body),
+    SMS_OFF(R.string.check_sms_title, R.string.check_sms_body),
     INSTAPAY_OFF(R.string.check_instapay_title, R.string.check_instapay_body),
+    FOLDER_LOST(R.string.check_folder_title, R.string.check_folder_body),
     POWER_SAVE(R.string.check_power_save_title, R.string.check_power_save_body),
     BATTERY_RESTRICTED(R.string.check_battery_title, R.string.check_battery_body),
     BACKGROUND_RESTRICTED(R.string.check_background_title, R.string.check_background_body),
-    BACKGROUND_DATA(R.string.check_data_title, R.string.check_data_body)
+    BACKGROUND_DATA(R.string.check_data_title, R.string.check_data_body),
+    INSTALLS_OFF(R.string.check_installs_title, R.string.check_installs_body)
+}
+
+/** "Later" on these holds until the next update, not just until the next open. */
+private val UNTIL_UPDATE = setOf(PhoneProblem.INSTAPAY_OFF, PhoneProblem.INSTALLS_OFF)
+
+/** What the app's own state says is missing: SMS permission, a lost folder. */
+fun statusProblems(status: AgentStatus): List<PhoneProblem> {
+    val problems = mutableListOf<PhoneProblem>()
+    if (BuildConfig.SMS_CAPTURE && status.localSmsConsent && !status.smsPermissionGranted) {
+        problems += PhoneProblem.SMS_OFF
+    }
+    if (imageBlocker(status) == Blocker.FOLDER_LOST) problems += PhoneProblem.FOLDER_LOST
+    return problems
 }
 
 /** What is wrong right now; empty when the phone lets Relay run. */
 fun phoneProblems(context: Context): List<PhoneProblem> {
     val problems = mutableListOf<PhoneProblem>()
     if (!notificationsAllowed(context)) problems += PhoneProblem.NOTIFICATIONS_OFF
-    if (instaPayToAsk(context)) problems += PhoneProblem.INSTAPAY_OFF
+    if (!InstaPayNotificationListener.allowed(context) && BuildConfig.SMS_CAPTURE &&
+        !putOffThisVersion(context, PhoneProblem.INSTAPAY_OFF)
+    ) {
+        problems += PhoneProblem.INSTAPAY_OFF
+    }
     val power = context.getSystemService(PowerManager::class.java)
     if (power.isPowerSaveMode) problems += PhoneProblem.POWER_SAVE
     if (!power.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -63,27 +84,29 @@ fun phoneProblems(context: Context): List<PhoneProblem> {
     val network = context.getSystemService(ConnectivityManager::class.java)
     val dataBlocked = ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     if (network.restrictBackgroundStatus == dataBlocked) problems += PhoneProblem.BACKGROUND_DATA
+    // Updates install from inside the app: ask before one is waiting.
+    if (!context.packageManager.canRequestPackageInstalls() &&
+        !putOffThisVersion(context, PhoneProblem.INSTALLS_OFF)
+    ) {
+        problems += PhoneProblem.INSTALLS_OFF
+    }
     return problems
 }
 
 private const val PREFS = "relay_phone_check"
-private const val INSTAPAY_LATER = "instapay_later_version"
 
-/**
- * Relay Bank SMS without InstaPay notification access: asked on every open
- * until allowed, and again after each update when "Later" was chosen (an
- * update can leave the access off).
- */
-private fun instaPayToAsk(context: Context): Boolean {
-    if (!BuildConfig.SMS_CAPTURE || InstaPayNotificationListener.allowed(context)) return false
-    val later = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getString(INSTAPAY_LATER, null)
-    return later != BuildConfig.VERSION_NAME
-}
+// InstaPay access kept its key from 0.9.2, so a "Later" there still holds.
+private fun laterKey(problem: PhoneProblem) =
+    if (problem == PhoneProblem.INSTAPAY_OFF) "instapay_later_version" else "later_${problem.name}"
 
-private fun instaPayLater(context: Context) {
+/** "Later" was chosen in this version: asked again after the next update. */
+private fun putOffThisVersion(context: Context, problem: PhoneProblem): Boolean =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .edit { putString(INSTAPAY_LATER, BuildConfig.VERSION_NAME) }
+        .getString(laterKey(problem), null) == BuildConfig.VERSION_NAME
+
+private fun putOffUntilUpdate(context: Context, problem: PhoneProblem) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .edit { putString(laterKey(problem), BuildConfig.VERSION_NAME) }
 }
 
 /** Notifications on for the app, and the "Relay is connected" channel not muted. */
@@ -96,17 +119,24 @@ fun notificationsAllowed(context: Context): Boolean {
 }
 
 /**
- * On every return to the app, the first phone setting that would stop Relay
- * syncing, with a button to the exact screen that fixes it. "Later" hides
- * that one until the app is opened again.
+ * On every return to the app (and so after every update), the first phone
+ * setting or permission that would stop Relay, with a button to the exact
+ * screen or question that fixes it. "Later" hides that one until the app is
+ * opened again, or until the next update for [UNTIL_UPDATE].
  */
 @Composable
-fun PhoneCheckPrompt() {
+fun PhoneCheckPrompt(
+    status: AgentStatus? = null,
+    chooseFolder: () -> Unit = {},
+    permissionChanged: () -> Unit = {}
+) {
     val context = LocalContext.current
-    var problems by remember { mutableStateOf(emptyList<PhoneProblem>()) }
+    var phone by remember { mutableStateOf(emptyList<PhoneProblem>()) }
+    val problems = (phone + (status?.let(::statusProblems) ?: emptyList()))
+        .sortedBy { it.ordinal }
     var later by remember { mutableStateOf(emptySet<PhoneProblem>()) }
     LifecycleResumeEffect(Unit) {
-        problems = phoneProblems(context)
+        phone = phoneProblems(context)
         InstaPayNotificationListener.rebind(context)
         onPauseOrDispose {}
     }
@@ -114,11 +144,18 @@ fun PhoneCheckPrompt() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) KeepConnectedService.start(context) else openNotificationSettings(context)
-        problems = phoneProblems(context)
+        phone = phoneProblems(context)
+    }
+    val askSms = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        // Refused for good ("don't ask again"): only App info can turn it on.
+        if (granted.values.any { !it }) fix(context, PhoneProblem.SMS_OFF, appInfo = true)
+        permissionChanged()
     }
     val shown = problems.firstOrNull { it !in later } ?: return
     val putOff = {
-        if (shown == PhoneProblem.INSTAPAY_OFF) instaPayLater(context)
+        if (shown in UNTIL_UPDATE) putOffUntilUpdate(context, shown)
         later = later + shown
     }
     AlertDialog(
@@ -127,10 +164,12 @@ fun PhoneCheckPrompt() {
         text = { Text(stringResource(shown.body)) },
         confirmButton = {
             TextButton(onClick = {
-                if (shown == PhoneProblem.NOTIFICATIONS_OFF && canAsk(context)) {
-                    askNotifications.launch(NOTIFY)
-                } else {
-                    fix(context, shown)
+                when {
+                    shown == PhoneProblem.NOTIFICATIONS_OFF && canAsk(context) ->
+                        askNotifications.launch(NOTIFY)
+                    shown == PhoneProblem.SMS_OFF -> askSms.launch(SMS)
+                    shown == PhoneProblem.FOLDER_LOST -> chooseFolder()
+                    else -> fix(context, shown)
                 }
             }) { Text(stringResource(R.string.check_fix)) }
         },
@@ -151,6 +190,7 @@ fun PhoneCheckPrompt() {
 // Manifest.permission.POST_NOTIFICATIONS, spelled out: the field is API 33+
 // and only used after the version check below.
 private const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
+private val SMS = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
 
 /** Android 13+ asks for the notification permission in the app itself. */
 private fun canAsk(context: Context): Boolean {
@@ -163,6 +203,10 @@ private fun fix(context: Context, problem: PhoneProblem, appInfo: Boolean = fals
     val app = "package:${context.packageName}".toUri()
     when (problem) {
         PhoneProblem.NOTIFICATIONS_OFF -> openNotificationSettings(context)
+        PhoneProblem.SMS_OFF, PhoneProblem.FOLDER_LOST ->
+            open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+        PhoneProblem.INSTALLS_OFF ->
+            open(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, app))
         PhoneProblem.INSTAPAY_OFF ->
             if (appInfo) {
                 open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))

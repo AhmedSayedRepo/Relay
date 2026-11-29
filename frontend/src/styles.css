@@ -290,6 +290,12 @@ pre { max-height: 24rem; overflow: auto; padding: 1rem; color: #dcebea; backgrou
 .related-links { display: flex; flex-wrap: wrap; gap: .45rem; }.related-links button { color: var(--ink); background: var(--surface-soft); border-color: var(--line); }
 .help-search { max-width: 38rem; margin-block-end: 1rem; }.help-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
 .help-card { line-height: 1.6; }.help-card ol { padding-inline-start: 1.4rem; }
+/* Signed in last time: the brand colour (as the phone app shows while loading)
+   until the session is back, instead of the login form for a second. */
+.resume-splash { min-height: 100vh; display: grid; place-items: center; background: var(--panel-brand); color: #e7f2ef; }
+.resume-splash svg { animation: resume-pulse 1.4s ease-in-out infinite; }
+@keyframes resume-pulse { 50% { opacity: .55; transform: scale(.94); } }
+@media (prefers-reduced-motion: reduce) { .resume-splash svg { animation: none; } }
 .login-page { min-height: 100vh; display: grid; grid-template-columns: minmax(18rem, 5fr) minmax(0, 7fr); max-width: none; margin: 0; padding: 0; background: var(--canvas); }
 .login-brand { display: flex; flex-direction: column; justify-content: flex-end; gap: 1.25rem; padding: clamp(2rem, 6vw, 5rem); color: #e7f2ef; background: var(--panel-brand); }
 .login-brand p { max-width: 22rem; margin: 0; color: #aac2bf; font-size: 1.35rem; line-height: 1.35; letter-spacing: -.01em; }
