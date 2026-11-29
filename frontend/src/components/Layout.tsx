@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useI18n, type Locale } from "../i18n";
 import { can, useRole } from "../role";
@@ -107,10 +107,11 @@ export function Layout({ signOut }: { signOut: () => void }) {
 }
 
 /** The page title. Its help opens from the top bar's help button (one per screen). */
-export function PageHeading({ title, description, help }: { title: string; description: string; help: string }) {
+export function PageHeading({ title, description, help, actions }: { title: string; description: string; help: string; actions?: ReactNode }) {
   const setTopic = useContext(HelpTopic);
   useEffect(() => { setTopic(help); }, [help, setTopic]);
-  return <div className="page-heading"><div><h1>{title}</h1><p>{description}</p></div></div>;
+  // The page's own buttons (Add, Export, Delete selected) sit beside its title.
+  return <div className="page-heading"><div><h1>{title}</h1><p>{description}</p></div>{actions && <div className="heading-actions">{actions}</div>}</div>;
 }
 
 export function Status({ loading, error, empty = false, emptyMessage }: { loading: boolean; error: string; empty?: boolean; emptyMessage?: string }) {
@@ -119,6 +120,14 @@ export function Status({ loading, error, empty = false, emptyMessage }: { loadin
   if (error) { const message = error === "AUTH" ? m.state.authExpired : error === "UNAVAILABLE" ? m.state.unavailable : m.state.genericError; return <div className="status error" role="alert"><strong>{m.state.loadError}</strong><p>{message}</p></div>; }
   if (empty) return <div className="status empty"><strong>{emptyMessage || m.state.noResults}</strong><p>{m.state.noResultsAction}</p></div>;
   return null;
+}
+
+/** From / To as one box each (date and time together), for the compact filter row. */
+export function DateTimeFields({ dateFrom, dateTo, timeFrom, timeTo, set }: { dateFrom: string; dateTo: string; timeFrom: string; timeTo: string; set: (dateFrom: string, dateTo: string, timeFrom: string, timeTo: string) => void }) {
+  const { messages: m } = useI18n();
+  const split = (value: string): [string, string] => { const [day, time = ""] = value.split("T"); return [day, time.slice(0, 5)]; };
+  return <><label>{m.filters.from}<input type="datetime-local" value={dateFrom ? `${dateFrom}T${timeFrom || "00:00"}` : ""} onChange={(event) => { const [day, time] = split(event.target.value); set(day, dateTo, day ? time || "00:00" : "", timeTo); }} /></label>
+    <label>{m.filters.to}<input type="datetime-local" value={dateTo ? `${dateTo}T${timeTo || "23:59"}` : ""} onChange={(event) => { const [day, time] = split(event.target.value); set(dateFrom, day, timeFrom, day ? time || "23:59" : ""); }} /></label></>;
 }
 
 export function DateFields({ dateFrom, dateTo, setDateFrom, setDateTo }: { dateFrom: string; dateTo: string; setDateFrom: (v: string) => void; setDateTo: (v: string) => void }) {

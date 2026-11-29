@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { downloadExport, query } from "./api";
-import { DateFields, PageHeading, Pager, Status } from "./components/Layout";
+import { DateTimeFields, PageHeading, Pager, Status } from "./components/Layout";
 import { SearchBar, type SearchField } from "./components/SearchBar";
+import { Icon } from "./components/Brand";
 import { Bidi } from "./components/Product";
 import { usePersisted } from "./filters";
 import { cairoDate, useApi } from "./hooks";
@@ -31,16 +32,14 @@ export function AuditTrail({ token }: { token: string }) {
   const ruleText = (rule: string | null) => { if (!rule) return ""; const [base, retry] = rule.split(" · retry:"); return (a.rules[base] ?? base) + (retry ? " · " + a.rules.retry + ": " + retry : ""); };
   const why = (row: AuditRow) => [ruleText(row.rule), reasonText(row.reason)].filter(Boolean).join(" · ") || "—";
   async function exportExcel() { setMessage(m.reports.preparing); try { await downloadExport("/audit-trail/export.xlsx" + query({ ...filters, language: locale }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); } }
-  return <section><PageHeading title={m.pages.audit[0]} description={m.pages.audit[1]} help="audit-trail" />
-    <SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} />
-    <div className="panel dash-filters"><div className="filter-bar"><DateFields dateFrom={dateFrom} dateTo={dateTo} setDateFrom={(value) => reset(() => setDateFrom(value))} setDateTo={(value) => reset(() => setDateTo(value))} />
-      <label>{m.dashboard.fromTime}<input type="time" value={timeFrom} onChange={(e) => reset(() => setTimeFrom(e.target.value))} /></label>
-      <label>{m.dashboard.toTime}<input type="time" value={timeTo} onChange={(e) => reset(() => setTimeTo(e.target.value))} /></label>
+  // Export beside the title; search and every filter in one strip.
+  return <section><PageHeading title={m.pages.audit[0]} description={m.pages.audit[1]} help="audit-trail" actions={<button type="button" className="quiet-button with-icon" onClick={exportExcel}><Icon name="download" size={18} />{a.export}</button>} />
+    <div className="panel toolbar"><div className="filter-bar"><SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} /><DateTimeFields dateFrom={dateFrom} dateTo={dateTo} timeFrom={timeFrom} timeTo={timeTo} set={(df, dt, tf, tt) => reset(() => { setDateFrom(df); setDateTo(dt); setTimeFrom(tf); setTimeTo(tt); })} />
       <label>{a.by}<select value={actor} onChange={(e) => reset(() => setActor(e.target.value))}><option value="">{a.everyone}</option><option value="automatic">{a.automatic}</option>{(data?.actors ?? []).map((email) => <option key={email} value={email}>{email}</option>)}</select></label>
       <label>{a.action}<select value={action} onChange={(e) => reset(() => setAction(e.target.value))}><option value="">{a.allActions}</option>{Object.entries(a.actions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      <button type="button" className="quiet-button" onClick={exportExcel}>{a.export}</button></div>
+</div>
       <p className="hint">{a.hint}</p>{message && <p className="hint" role="status">{message}</p>}</div>
-    {data && <div className="metric-grid">
+    {data && <div className="metric-grid strip">
       <article className="metric"><span>{a.total}</span><strong><Bidi>{data.total}</Bidi></strong></article>
       <article className="metric"><span>{a.relay}</span><strong><Bidi>{data.counts?.automatic ?? 0}</Bidi></strong></article>
       <article className="metric"><span>{a.people}</span><strong><Bidi>{data.counts?.people ?? 0}</Bidi></strong></article>

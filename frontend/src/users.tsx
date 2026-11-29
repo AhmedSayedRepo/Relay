@@ -38,7 +38,8 @@ export function Users({ token }: { token: string }) {
     if (await confirm({ message: m.users.confirmDelete.replace("{email}", user.email), confirm: m.feedback.delete, danger: true })) void run(() => api("/users/" + user.id, token, { method: "DELETE" }), m.users.deleted);
   }
   return <section><PageHeading title={m.pages.users[0]} description={m.pages.users[1]} help={contextHelp.help} />
-    <article className="panel"><h2>{m.users.add}</h2><form className="filter-bar" onSubmit={(event) => void add(event)}>
+    {/* Adding a user is one line above the list. */}
+    <article className="panel toolbar"><form className="filter-bar" aria-label={m.users.add} onSubmit={(event) => void add(event)}>
       <label className="grow">{m.users.email}<input name="email" type="email" autoComplete="off" required maxLength={254} /></label>
       <label>{m.users.role}<select name="role" defaultValue="REVIEWER">{roles.map((role) => <option key={role} value={role}>{m.users.roles[role]}</option>)}</select></label>
       <label>{m.users.password}<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={1024} required /></label>
