@@ -142,7 +142,10 @@ object UpdateCheck {
 
     private fun openInstallSettings(activity: Activity) = open(
         activity,
-        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${activity.packageName}".toUri())
+        Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            "package:${activity.packageName}".toUri()
+        )
     )
 
     private fun offer(activity: Activity, release: Release) {
