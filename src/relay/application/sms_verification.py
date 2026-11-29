@@ -15,6 +15,7 @@ from relay.application.sms_verification_ports import (
 )
 from relay.domain.agent import JsonValue
 from relay.domain.events import INSTAPAY_SENDER
+from relay.domain.search import has_amount, has_text
 from relay.domain.sms_verification import (
     MAX_SMS_SOURCES,
     WAITING_HOURS,
@@ -137,6 +138,8 @@ class SmsVerificationService:
         *,
         device_id: UUID | None = None,
         status: str | None = None,
+        search: str | None = None,
+        search_field: str = "all",
         limit: int = 50,
         offset: int = 0,
     ) -> dict[str, JsonValue]:
@@ -162,6 +165,14 @@ class SmsVerificationService:
                     unused.get(parsed.currency, Decimal(0)) + parsed.amount
                 )
             if status and state != status:
+                continue
+            if search and not _sms_matches(
+                search,
+                search_field,
+                f"{parsed.amount:.2f}" if parsed else None,
+                sms.sender,
+                sms.device_name,
+            ):
                 continue
             why: tuple[str | None, UUID | None] = (None, None)
             if parsed is not None and state == "UNUSED":
@@ -578,3 +589,19 @@ class SmsVerificationService:
         await self.repo.delete(candidate_id)
         await self.uow.commit()
         return await self.detail(candidate_id)
+
+
+def _sms_matches(
+    search: str,
+    field: str,
+    amount: str | None,
+    sender: str | None,
+    device: str | None,
+) -> bool:
+    """Search on Bank SMS: the amount, the sender, or the phone (never the
+    message text, which stays admin-only)."""
+    return (
+        (field in ("all", "amount") and has_amount(amount, search))
+        or (field in ("all", "name") and has_text(sender, search))
+        or (field in ("all", "device") and has_text(device, search))
+    )

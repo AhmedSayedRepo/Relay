@@ -60,7 +60,7 @@ describe("Sprint 7 operator experience", () => {
 
   it("persists only allowlisted locale and sets true document direction", async () => {
     renderRelay(<App />);
-    fireEvent.change(screen.getByLabelText("Change language"), { target: { value: "ar" } });
+    fireEvent.click(screen.getByRole("button", { name: "العربية" }));
     await waitFor(() => expect(document.documentElement).toHaveAttribute("dir", "rtl"));
     expect(document.documentElement).toHaveAttribute("lang", "ar");
     expect(screen.getByRole("heading", { name: "مرحباً بك في Relay" })).toBeInTheDocument();
@@ -72,12 +72,12 @@ describe("Sprint 7 operator experience", () => {
 
   it("persists light, dark, and system theme choices without credentials", async () => {
     renderRelay(<App />);
-    fireEvent.change(screen.getByLabelText("Change color theme"), { target: { value: "dark" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(localStorage.getItem("relay.theme")).toBe("dark");
-    fireEvent.change(screen.getByLabelText("Change color theme"), { target: { value: "light" } });
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
-    fireEvent.change(screen.getByLabelText("Change color theme"), { target: { value: "system" } });
+    fireEvent.click(screen.getByRole("button", { name: "Auto" }));
     await waitFor(() => expect(localStorage.getItem("relay.theme")).toBe("system"));
     expect([...Array(localStorage.length)].map((_, index) => localStorage.key(index)).sort()).toEqual(["relay.locale", "relay.theme"]);
   });
@@ -111,12 +111,12 @@ describe("Sprint 7 operator experience", () => {
     expect(screen.getByText("IPN-123/A").closest("bdi")).toHaveAttribute("dir", "ltr");
     expect(screen.getByText(/2,501/).closest("bdi")).toHaveAttribute("dir", "ltr");
     expect(screen.getByText("أحمد علي")).toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText("Reference, sender, or recipient"), { target: { value: "IPN-123" } });
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "IPN-123" } }); fireEvent.change(screen.getByLabelText("Search in"), { target: { value: "reference" } });
     fireEvent.change(screen.getByLabelText("Review"), { target: { value: "NEEDS_REVIEW" } });
     fireEvent.change(screen.getByLabelText("Duplicate"), { target: { value: "DUPLICATE" } });
     fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "egp" } });
     fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "reference" } });
-    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/search=IPN-123.*review_status=NEEDS_REVIEW.*duplicate_status=DUPLICATE.*currency=EGP.*sort_by=reference/), expect.any(Object)));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/search=IPN-123.*search_field=reference.*review_status=NEEDS_REVIEW.*duplicate_status=DUPLICATE.*currency=EGP.*sort_by=reference/), expect.any(Object)));
   });
 
   it("shows protected evidence and fails closed without a trust projection", async () => {

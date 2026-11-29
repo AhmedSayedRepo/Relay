@@ -11,6 +11,7 @@ from relay.application.operations import date_window
 from relay.domain.agent import JsonValue
 from relay.domain.operations import DateWindow, DuplicateGroupQuery, TransactionQuery
 from relay.domain.review_categories import CATEGORIES, categorize
+from relay.domain.search import SearchField, plain
 from relay.infrastructure.config import Settings
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.presentation.dependencies import (
@@ -55,11 +56,13 @@ def _transaction_query(
     limit: int,
     offset: int,
     window: DateWindow | None = None,
+    search_field: str = "all",
 ) -> TransactionQuery:
     start, end = _dates(date_from, date_to)
     return TransactionQuery(
         window=window or date_window(start, end),
-        search=" ".join(search.split()) if search else None,
+        search=plain(search) or None if search else None,
+        search_field=search_field,
         review_status=review_status,
         duplicate_status=duplicate_status,
         receipt_type=receipt_type,
@@ -112,6 +115,7 @@ async def transactions(
     time_from: time | None = None,
     time_to: time | None = None,
     search: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    search_field: SearchField = "all",
     review_status: (
         Literal["AUTO_ACCEPTED", "NEEDS_REVIEW", "REJECTED", "SET_ASIDE"] | None
     ) = None,
@@ -376,8 +380,10 @@ def _review_query(
     sort_direction: str,
     limit: int,
     offset: int,
+    search_field: str = "all",
 ) -> TransactionQuery:
     return _transaction_query(
+        search_field=search_field,
         date_from=None,
         date_to=None,
         search=search,
@@ -419,6 +425,7 @@ async def review_queue(
     time_from: time | None = None,
     time_to: time | None = None,
     search: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    search_field: SearchField = "all",
     device_id: UUID | None = None,
     category: ReviewCategory | None = None,
     sort_by: Literal[
@@ -436,6 +443,7 @@ async def review_queue(
         sort_direction,
         limit,
         offset,
+        search_field,
     )
     if category is None:
         rows, total = await service.transactions(query)
@@ -461,6 +469,7 @@ async def review_categories(
     time_from: time | None = None,
     time_to: time | None = None,
     search: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    search_field: SearchField = "all",
     device_id: UUID | None = None,
 ) -> dict[str, JsonValue]:
     query = _review_query(
@@ -471,6 +480,7 @@ async def review_categories(
         "desc",
         100,
         0,
+        search_field,
     )
     _, categories = await _categorized(service, query)
     values = list(categories.values())

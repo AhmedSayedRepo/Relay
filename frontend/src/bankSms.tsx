@@ -3,6 +3,7 @@ import { usePersisted } from "./filters";
 import { Link } from "react-router-dom";
 import { query } from "./api";
 import { DateFields, PageHeading, Pager, Status } from "./components/Layout";
+import { SearchBar, type SearchField } from "./components/SearchBar";
 import { Bidi } from "./components/Product";
 import { contextHelp } from "./help/topics";
 import { cairoDate, useApi } from "./hooks";
@@ -18,7 +19,8 @@ export function BankSms({ token }: { token: string }) {
   const [dateFrom, setDateFrom] = usePersisted("day.dateFrom", () => cairoDate()); const [dateTo, setDateTo] = usePersisted("day.dateTo", () => cairoDate());
   const [timeFrom, setTimeFrom] = usePersisted("day.timeFrom", "00:00"); const [timeTo, setTimeTo] = usePersisted("day.timeTo", "23:59");
   const [device, setDevice] = usePersisted("sms.device", ""); const [status, setStatus] = usePersisted("sms.status", ""); const [offset, setOffset] = usePersisted("sms.offset", 0); const limit = 50;
-  const filters = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined, device_id: device || undefined };
+  const [search, setSearch] = usePersisted("sms.search", ""); const [field, setField] = usePersisted<SearchField>("sms.searchField", "all");
+  const filters = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined, device_id: device || undefined, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
   const { data, error, loading } = useApi<BankSmsPage>("/bank-sms" + query({ ...filters, status: status || undefined, limit, offset }), token, true);
   const phones = useApi<Page<Record<string, Json>>>("/operations/devices?limit=100", token, true).data?.items ?? [];
   // SMS phones check in every 15 minutes: two missed check-ins (30 minutes) count as not connected.
@@ -36,6 +38,7 @@ export function BankSms({ token }: { token: string }) {
   const money = (amount: string | null, currency: string | null) => amount ? Number(amount).toLocaleString(locale === "ar" ? "ar-EG" : "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (currency || "") : "—";
   const reset = (apply: () => void) => { apply(); setOffset(0); };
   return <section><PageHeading title={m.pages.bankSms[0]} description={m.pages.bankSms[1]} help={contextHelp.devices} />
+    <SearchBar value={search} onChange={(v) => reset(() => setSearch(v))} field={field} onField={(f) => reset(() => setField(f))} fields={["amount", "name", "device"]} />
     <div className="panel dash-filters"><div className="filter-bar"><DateFields dateFrom={dateFrom} dateTo={dateTo} setDateFrom={(value) => reset(() => setDateFrom(value))} setDateTo={(value) => reset(() => setDateTo(value))} />
       <label>{m.dashboard.fromTime}<input type="time" value={timeFrom} onChange={(e) => reset(() => setTimeFrom(e.target.value))} /></label>
       <label>{m.dashboard.toTime}<input type="time" value={timeTo} onChange={(e) => reset(() => setTimeTo(e.target.value))} /></label>

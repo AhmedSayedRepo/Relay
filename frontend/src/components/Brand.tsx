@@ -36,6 +36,11 @@ const paths: Record<string, ReactNode> = {
   plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
   link: <><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" /><path d="M9.5 9.5h5v5h-5z" /></>,
   back: <><path d="M15 5 8 12l7 7" /></>,
+  sun: <><circle cx="12" cy="12" r="3.8" /><path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5 7 7M17 17l1.5 1.5M5.5 18.5 7 17M17 7l1.5-1.5" /></>,
+  moon: <><path d="M19.5 14.2A7.8 7.8 0 1 1 9.8 4.5a6.2 6.2 0 0 0 9.7 9.7Z" /></>,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
+  logout: <><path d="M14.5 4.5H18a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-3.5" /><path d="M10 8l-4 4 4 4" /><path d="M6 12h10" /></>,
+  chevron: <><path d="m7 10 5 5 5-5" /></>,
   users: <><circle cx="9" cy="8.5" r="3.5" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><path d="M16 5.5a3.5 3.5 0 0 1 0 6.5" /><path d="M18 14.3c1.8.8 3 2.6 3 4.7" /></>,
 };
 

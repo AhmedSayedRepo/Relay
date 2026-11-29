@@ -18,6 +18,8 @@ class DateWindow:
 class TransactionQuery:
     window: DateWindow
     search: str | None = None
+    # Where to look: "all", "amount", "reference", "name" or "device".
+    search_field: str = "all"
     review_status: str | None = None
     duplicate_status: str | None = None
     receipt_type: str | None = None

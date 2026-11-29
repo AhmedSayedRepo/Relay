@@ -32,7 +32,7 @@ export default function App() {
   useEffect(() => {
     if (!token) return;
     let live = true;
-    api<{ role?: Role; granted?: string[] }>("/auth/me", token).then((user) => { if (live && user.role) setRole({ role: user.role, granted: Array.isArray(user.granted) ? user.granted : [] }); }).catch(() => undefined);
+    api<{ role?: Role; granted?: string[]; email?: string }>("/auth/me", token).then((user) => { if (live && user.role) setRole({ role: user.role, granted: Array.isArray(user.granted) ? user.granted : [], email: typeof user.email === "string" ? user.email : undefined }); }).catch(() => undefined);
     return () => { live = false; };
   }, [token]);
   if (!token && resuming) return <main className="resume-splash" aria-busy="true" aria-label="Relay"><RelayMark size={56} /></main>;

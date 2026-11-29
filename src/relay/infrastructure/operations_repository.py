@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import Text, and_, case, delete, func, or_, select
+from sqlalchemy import Text, and_, case, delete, false, func, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import aliased
 
@@ -15,6 +15,7 @@ from relay.domain.devices import DeviceStatus
 from relay.domain.operations import DateWindow, DuplicateGroupQuery, TransactionQuery
 from relay.domain.processing import JobStatus, ProcessingFailure, ProcessingJob
 from relay.domain.review_trust import initial_resolution, reviewed_value
+from relay.domain.search import amount_needle
 from relay.infrastructure.agent_models import ConfigurationRow
 from relay.infrastructure.binary_models import BinaryObjectRow
 from relay.infrastructure.datetime_utils import aware
@@ -300,6 +301,44 @@ class SqlOperationsRepository:
     def _escape_like(value: str) -> str:
         return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
+    def _search_conditions(self, search: str, field: str) -> list[Any]:
+        """Where "search in" looks: the reference, the sender's and
+        recipient's names, the amount (digits only, so "1,500" and "١٥٠٠"
+        both find 1500.00), the phone's name, or all of them."""
+        pattern = f"%{self._escape_like(search.casefold())}%"
+        conditions: list[Any] = []
+        if field in ("all", "reference"):
+            conditions.append(
+                func.lower(ReceiptCandidateRow.reference_original).like(
+                    pattern, escape="\\"
+                )
+            )
+            normalized = "".join(c for c in search.upper() if c.isalnum())
+            if normalized:
+                conditions.append(
+                    ReceiptCandidateRow.reference_normalized.like(
+                        f"%{self._escape_like(normalized)}%", escape="\\"
+                    )
+                )
+        if field in ("all", "name"):
+            conditions += [
+                func.lower(ReceiptCandidateRow.sender_name).like(pattern, escape="\\"),
+                func.lower(ReceiptCandidateRow.recipient_name).like(
+                    pattern, escape="\\"
+                ),
+            ]
+        if field in ("all", "amount"):
+            digits = amount_needle(search)
+            if digits:
+                conditions.append(
+                    sql_cast(ReceiptCandidateRow.amount, Text).like(
+                        f"%{self._escape_like(digits)}%", escape="\\"
+                    )
+                )
+        if field in ("all", "device"):
+            conditions.append(func.lower(DeviceRow.name).like(pattern, escape="\\"))
+        return conditions
+
     def _apply_transaction_filters(
         self, statement: Any, query: TransactionQuery
     ) -> Any:
@@ -311,25 +350,9 @@ class SqlOperationsRepository:
             )
         )
         if query.search:
-            escaped = self._escape_like(query.search.casefold())
-            pattern = f"%{escaped}%"
-            normalized = "".join(c for c in query.search.upper() if c.isalnum())
-            conditions = [
-                func.lower(ReceiptCandidateRow.reference_original).like(
-                    pattern, escape="\\"
-                ),
-                func.lower(ReceiptCandidateRow.sender_name).like(pattern, escape="\\"),
-                func.lower(ReceiptCandidateRow.recipient_name).like(
-                    pattern, escape="\\"
-                ),
-            ]
-            if normalized:
-                conditions.append(
-                    ReceiptCandidateRow.reference_normalized.like(
-                        f"%{self._escape_like(normalized)}%", escape="\\"
-                    )
-                )
-            statement = statement.where(or_(*conditions))
+            found = self._search_conditions(query.search, query.search_field)
+            # Nothing to look for (letters in "amount"): nothing matches.
+            statement = statement.where(or_(*found) if found else false())
         if query.review_status and query.review_status != "SET_ASIDE":
             if query.review_status == "NEEDS_REVIEW":
                 statement = statement.where(
