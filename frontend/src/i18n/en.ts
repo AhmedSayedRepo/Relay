@@ -278,6 +278,10 @@ export const en = {
   feedback: {
     delete: "Delete", reject: "Reject", rejectAnyway: "Reject anyway", keepIt: "Keep it", setPassword: "Set password", newPassword: "New password", saved: "Saved.", copyRejected: "Rejected as a copy.", notCopy: "Kept: not a copy.", smsUsed: "Bank SMS linked to this receipt.", smsRechecked: "Checked again for a bank SMS.", smsCleared: "SMS link removed.", deviceDeleted: "Device deleted.", deviceDisabled: "Device disabled.", deviceEnabled: "Device turned back on.", confirmed: "Receipt confirmed.", rejected: "Receipt rejected.",
   },
+  search: {
+    in: "Search in", placeholder: "Search… (Arabic or English digits)", clear: "Clear search",
+    fields: { all: "All fields", amount: "Amount", reference: "Reference", name: "Name", device: "Phone", person: "Person" },
+  },
 } as const;
 
 export type DeepWiden<T> = T extends string ? string : T extends readonly unknown[] ? { readonly [K in keyof T]: DeepWiden<T[K]> } : T extends object ? { readonly [K in keyof T]: DeepWiden<T[K]> } : T;

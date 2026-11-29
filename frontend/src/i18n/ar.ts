@@ -280,4 +280,8 @@ export const ar = {
   feedback: {
     delete: "احذف", reject: "ارفض", rejectAnyway: "ارفضه برضه", keepIt: "سيبه", setPassword: "احفظ كلمة المرور", newPassword: "كلمة المرور الجديدة", saved: "اتحفظ.", copyRejected: "اترفض على إنه نسخة.", notCopy: "اتساب: مش نسخة.", smsUsed: "رسالة البنك اتربطت بالإيصال.", smsRechecked: "اتدوّر تاني على رسالة البنك.", smsCleared: "اتشال ربط الرسالة.", deviceDeleted: "الجهاز اتمسح.", deviceDisabled: "الجهاز اتوقف.", deviceEnabled: "الجهاز اشتغل تاني.", confirmed: "الإيصال اتأكد.", rejected: "الإيصال اترفض.",
   },
+  search: {
+    in: "ابحث في", placeholder: "ابحث… (بالأرقام العربي أو الإنجليزي)", clear: "امسح البحث",
+    fields: { all: "كل الحقول", amount: "المبلغ", reference: "الرقم المرجعي", name: "الاسم", device: "الموبايل", person: "الشخص" },
+  },
 } as const satisfies Messages;

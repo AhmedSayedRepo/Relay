@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from relay.application.operations import date_window
+from relay.domain.search import SearchField, has_amount, has_text
 from relay.infrastructure.audit_trail import trail, workbook
 from relay.infrastructure.config import Settings
 from relay.infrastructure.repositories import SqlUnitOfWork
@@ -39,6 +40,15 @@ async def _items(
     return items, zone, first, last
 
 
+def _matches(item: dict[str, Any], search: str, field: str) -> bool:
+    """Search on the Log: the amount, the sender, or who decided."""
+    return (
+        (field in ("all", "amount") and has_amount(item.get("amount"), search))
+        or (field in ("all", "name") and has_text(item.get("sender"), search))
+        or (field in ("all", "person") and has_text(item.get("actor"), search))
+    )
+
+
 @router.get("/audit-trail")
 async def audit_trail(
     request: Request,
@@ -49,6 +59,8 @@ async def audit_trail(
     time_to: time | None = None,
     actor: Annotated[str | None, Query(max_length=254)] = None,
     action: Action | None = None,
+    search: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    search_field: SearchField = "all",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> dict[str, Any]:
@@ -60,8 +72,11 @@ async def audit_trail(
     items = [
         item
         for item in everyone
-        if not actor
-        or (item["automatic"] if actor == "automatic" else item["actor"] == actor)
+        if (
+            not actor
+            or (item["automatic"] if actor == "automatic" else item["actor"] == actor)
+        )
+        and (not search or _matches(item, search, search_field))
     ]
     counts = {
         "automatic": sum(item["automatic"] for item in items),

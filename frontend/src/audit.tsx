@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { downloadExport, query } from "./api";
 import { DateFields, PageHeading, Pager, Status } from "./components/Layout";
+import { SearchBar, type SearchField } from "./components/SearchBar";
 import { Bidi } from "./components/Product";
 import { usePersisted } from "./filters";
 import { cairoDate, useApi } from "./hooks";
@@ -20,7 +21,8 @@ export function AuditTrail({ token }: { token: string }) {
   const [timeFrom, setTimeFrom] = usePersisted("day.timeFrom", "00:00"); const [timeTo, setTimeTo] = usePersisted("day.timeTo", "23:59");
   const [actor, setActor] = usePersisted("audit.actor", ""); const [action, setAction] = usePersisted("audit.action", ""); const [offset, setOffset] = usePersisted("audit.offset", 0); const limit = 50;
   const [message, setMessage] = useState("");
-  const filters = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined, actor: actor || undefined, action: action || undefined };
+  const [search, setSearch] = usePersisted("audit.search", ""); const [field, setField] = usePersisted<SearchField>("audit.searchField", "all");
+  const filters = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined, actor: actor || undefined, action: action || undefined, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
   const { data, error, loading } = useApi<AuditPage>("/audit-trail" + query({ ...filters, limit, offset }), token, true);
   const reset = (apply: () => void) => { apply(); setOffset(0); };
   const money = (row: AuditRow) => row.amount ? Number(row.amount).toLocaleString(locale === "ar" ? "ar-EG" : "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (row.currency || "") : "—";
@@ -30,6 +32,7 @@ export function AuditTrail({ token }: { token: string }) {
   const why = (row: AuditRow) => [ruleText(row.rule), reasonText(row.reason)].filter(Boolean).join(" · ") || "—";
   async function exportExcel() { setMessage(m.reports.preparing); try { await downloadExport("/audit-trail/export.xlsx" + query({ ...filters, language: locale }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); } }
   return <section><PageHeading title={m.pages.audit[0]} description={m.pages.audit[1]} help="audit-trail" />
+    <SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} />
     <div className="panel dash-filters"><div className="filter-bar"><DateFields dateFrom={dateFrom} dateTo={dateTo} setDateFrom={(value) => reset(() => setDateFrom(value))} setDateTo={(value) => reset(() => setDateTo(value))} />
       <label>{m.dashboard.fromTime}<input type="time" value={timeFrom} onChange={(e) => reset(() => setTimeFrom(e.target.value))} /></label>
       <label>{m.dashboard.toTime}<input type="time" value={timeTo} onChange={(e) => reset(() => setTimeTo(e.target.value))} /></label>

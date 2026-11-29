@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from relay.application.operations import date_window
 from relay.application.sms_verification import SmsVerificationService
+from relay.domain.search import SearchField
 from relay.domain.sms_verification import MAX_SMS_SOURCES, SmsDirection
 from relay.infrastructure.config import Settings
 from relay.infrastructure.repositories import SqlUnitOfWork
@@ -113,6 +114,8 @@ async def bank_sms(
     time_to: time | None = None,
     device_id: UUID | None = None,
     status: Literal["MATCHED", "UNUSED", "NO_AMOUNT"] | None = None,
+    search: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    search_field: SearchField = "all",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> dict[str, Any]:
@@ -133,6 +136,8 @@ async def bank_sms(
         window.end_exclusive,
         device_id=device_id,
         status=status,
+        search=search,
+        search_field=search_field,
         limit=limit,
         offset=offset,
     )
