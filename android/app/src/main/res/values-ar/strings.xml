@@ -133,6 +133,9 @@
     <string name="check_battery_body">الموبايل ممكن ينيّم Relay. اختار "سماح" (بدون قيود) علشان الإيصالات تفضل توصل.</string>
     <string name="check_background_title">Relay مش مسموحله يشتغل في الخلفية</string>
     <string name="check_background_body">من إعدادات بطارية التطبيق اختار "بدون قيود" واسمح بالنشاط في الخلفية.</string>
+    <string name="check_instapay_title">Relay مش قادر يقرا إشعارات انستاباي</string>
+    <string name="check_instapay_body">فعّل الوصول للإشعارات لـ Relay Bank SMS علشان يقرا إشعارات انستاباي بتاعة «استلام فلوس». لو المفتاح رمادي ومش بيتفعّل: افتح معلومات التطبيق، دوس على ⋮، واختار «السماح بالإعدادات المقيدة»، وبعدين جرّب تاني.</string>
+    <string name="check_instapay_app_info">معلومات التطبيق</string>
     <string name="check_data_title">البيانات في الخلفية مقفولة لـ Relay</string>
     <string name="check_data_body">Relay مش هيقدر يبعت الإيصالات وهو مش مفتوح. اسمح بالبيانات في الخلفية لـ Relay.</string>
 </resources>

@@ -19,6 +19,7 @@ import com.relay.agent.data.EncryptedBinaryOutbox
 import com.relay.agent.data.EncryptedSqliteOutbox
 import com.relay.agent.data.EventUploadScheduler
 import com.relay.agent.data.HttpRelayApi
+import com.relay.agent.data.InstaPayNotificationListener
 import com.relay.agent.data.KeystoreCredentialCipher
 import com.relay.agent.data.PhoneHealthReader
 import com.relay.agent.data.SafTreeImageSource
@@ -129,6 +130,7 @@ class RelayApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        InstaPayNotificationListener.rebind(this)
         applicationScope.launch {
             controller.initialize()
             scheduler.schedule()

@@ -1,10 +1,12 @@
 package com.relay.agent.data
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import com.relay.agent.BuildConfig
 import com.relay.agent.RelayApplication
 import com.relay.agent.domain.CollectionOutcome
 import kotlinx.coroutines.launch
@@ -19,6 +21,12 @@ class InstaPayNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         // Notifications still shown from before the app was running.
         runCatching { activeNotifications }.getOrNull()?.forEach(::read)
+    }
+
+    override fun onListenerDisconnected() {
+        // Some phones drop the listener (after an update, under memory
+        // pressure) while access stays on: ask Android to connect it again.
+        rebind(applicationContext)
     }
 
     override fun onNotificationPosted(notification: StatusBarNotification) = read(notification)
@@ -58,6 +66,19 @@ class InstaPayNotificationListener : NotificationListenerService() {
             MONEY.containsMatchIn(text) &&
             text.any { it.isDigit() } &&
             !SECRET.containsMatchIn(text)
+
+        fun component(context: Context) =
+            ComponentName(context, InstaPayNotificationListener::class.java)
+
+        /**
+         * After an update some phones (Xiaomi, Oppo) leave the listener
+         * unconnected although access still shows on: ask for it again. Only
+         * the bank SMS app declares the listener.
+         */
+        fun rebind(context: Context) {
+            if (!BuildConfig.SMS_CAPTURE || !allowed(context)) return
+            runCatching { NotificationListenerService.requestRebind(component(context)) }
+        }
 
         /** Whether the person allowed Relay to read notifications. */
         fun allowed(context: Context): Boolean =
