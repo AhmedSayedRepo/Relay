@@ -392,14 +392,19 @@ async def test_an_automatically_confirmed_reference_makes_the_next_a_copy(
 async def test_a_rejected_receipt_does_not_block_its_reference(
     client, auth_headers, app
 ):
-    # It never comes back to Review; the new photo is shown as its copy.
+    # It never comes back to Review: the rejected photo becomes the copy, so
+    # the payment is counted once (through the new photo) instead of never.
     first, second = await _two_receipts_one_reference(
         client, auth_headers, app, "ref-rejected", "REJECTED"
     )
     second = await review_field(
         client, auth_headers, second, "reference_number", "CONFIRM", "987654321234"
     )
-    assert second["duplicate_of_candidate_id"] == first["id"]
+    assert second["duplicate_of_candidate_id"] is None
+    receipts = (await client.get("/api/v1/receipts", headers=auth_headers)).json()
+    old = next(item for item in receipts["items"] if item["id"] == first["id"])
+    assert old["duplicate_of_candidate_id"] == second["id"]
+    assert old["review_status"] == "REJECTED"
 
 
 async def test_a_receipt_still_in_review_with_the_reference_asks_for_it_first(

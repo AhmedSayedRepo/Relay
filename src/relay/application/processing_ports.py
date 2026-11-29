@@ -133,6 +133,14 @@ class ProcessingRepository(Protocol):
         *,
         exclude_candidate_id: UUID,
     ) -> UUID | None: ...
+    async def hand_over_reference(
+        self,
+        device_id: UUID,
+        receipt_type: str,
+        normalized_reference: str,
+        *,
+        to_candidate_id: UUID,
+    ) -> bool: ...
     async def untrusted_reference_collision(
         self,
         device_id: UUID,
