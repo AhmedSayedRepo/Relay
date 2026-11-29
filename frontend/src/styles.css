@@ -770,3 +770,11 @@ label.checkbox input { width: auto; }
 .search-clear { display: grid; place-items: center; padding: 0 .9rem; border: 0; border-radius: 0; background: transparent; color: var(--ink-faint); }
 .search-clear:hover { color: var(--ink); background: var(--surface-soft); }
 @media (max-width: 680px) { .search-field select { max-width: 9rem; padding-inline: .6rem 1.6rem; } .search-icon { padding-inline-start: .6rem; } }
+
+/* Phones: "Close shift" and Excel stay side by side; Excel says just "Excel". */
+.label-short { display: none; }
+@media (max-width: 680px) {
+  .close-shift, .range-extra { flex: 1 1 0; min-width: 0; }
+  .range-export .label-long { display: none; }
+  .range-export .label-short { display: inline; }
+}

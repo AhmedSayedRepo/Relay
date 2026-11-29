@@ -4,6 +4,7 @@ package com.relay.agent.presentation
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.relay.agent.BuildConfig
 import com.relay.agent.R
 import java.io.File
@@ -190,8 +193,14 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
     var dismissed by remember { mutableStateOf(false) }
     var checkFailed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    // Back from the background (the app was not closed), check again at most
+    // this often, so a new version shows without swiping the app away; such a
+    // check says nothing when offline.
+    var checkedAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    var quiet by remember { mutableStateOf(false) }
     LaunchedEffect(currentVersion, attempt) {
         checkFailed = false
+        checkedAt = SystemClock.elapsedRealtime()
         var result = latestRelease()
         if (result.isFailure) {
             delay(RETRY_DELAY_MS) // one quiet retry before telling anyone
@@ -199,16 +208,33 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
         }
         result
             .onSuccess { latest ->
-                latest?.takeIf { isNewer(currentVersion, it.version) }?.let { release = it }
+                latest?.takeIf { isNewer(currentVersion, it.version) }?.let {
+                    release = it
+                    dismissed = false
+                }
             }
-            .onFailure { checkFailed = true }
+            .onFailure { if (!quiet) checkFailed = true }
+    }
+    LifecycleResumeEffect(Unit) {
+        val idle = state == UpdateState.Ready && !(checkFailed && !dismissed)
+        if (idle && SystemClock.elapsedRealtime() - checkedAt >= AGAIN_MS) {
+            quiet = true
+            attempt += 1
+        }
+        onPauseOrDispose {}
     }
     val found = release
     val showing = !dismissed && (found != null || checkFailed)
     LaunchedEffect(showing) { onShowing(showing) }
     if (found == null) {
         if (checkFailed && !dismissed) {
-            CheckFailed(retry = { attempt += 1 }, later = { dismissed = true })
+            CheckFailed(
+                retry = {
+                    quiet = false
+                    attempt += 1
+                },
+                later = { dismissed = true }
+            )
         }
         return
     }
@@ -459,6 +485,7 @@ private fun megabytes(bytes: Long): String =
     String.format(Locale.getDefault(), "%.1f", bytes / 1_048_576.0)
 
 private const val RETRY_DELAY_MS = 5_000L
+private const val AGAIN_MS = 10 * 60 * 1000L
 
 /** The update check could not reach the server: say so instead of staying
  *  silent, since a missed update can leave a phone unable to sync. */
