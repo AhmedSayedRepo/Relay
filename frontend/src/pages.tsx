@@ -143,7 +143,7 @@ export function Dashboard({ token }: { token: string }) {
   const [message, setMessage] = useState(""); const [messageError, setMessageError] = useState(false);
   async function download() { setMessage(m.reports.preparing); setMessageError(false); try { await downloadExport("/reports/export.xlsx" + query({ ...range, language: locale, shift: shiftNumber }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); setMessageError(true); } }
   return <section className="dashboard"><PageHeading title={m.pages.dashboard[0]} description={m.pages.dashboard[1]} help={contextHelp.dashboard} />
-    <div className="panel dash-filters"><PeriodBar token={token} actions={<button type="button" className="with-icon range-export" aria-label={d.exportExcel} onClick={() => void download()}><Icon name="download" size={18} /><span className="label-long">{d.exportExcel}</span><span className="label-short" aria-hidden="true">Excel</span></button>} />
+    <div className="panel dash-filters"><PeriodBar token={token} allowClose actions={<button type="button" className="with-icon range-export" aria-label={d.exportExcel} onClick={() => void download()}><Icon name="download" size={18} /><span className="label-long">{d.exportExcel}</span><span className="label-short" aria-hidden="true">Excel</span></button>} />
       {message && <p role={messageError ? "alert" : "status"} className={"status" + (messageError ? " error" : "")}>{message}</p>}</div>
     <DashboardNumbers token={token} range={range} />
   </section>;

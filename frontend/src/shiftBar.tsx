@@ -21,7 +21,7 @@ const WEEK = 7;
  * range of days) sit folded under the bar. The choice is shared between
  * pages. ``children`` (search and filters) go under it in the same card.
  */
-export function PeriodBar({ token, actions, children }: { token: string; actions?: ReactNode; children?: ReactNode }) {
+export function PeriodBar({ token, actions, children, allowClose = false }: { token: string; actions?: ReactNode; children?: ReactNode; allowClose?: boolean }) {
   const { locale, messages: m } = useI18n(); const s = m.shifts; const d = m.dashboard; const role = useRole(); const toast = useToast();
   const { period, setPeriod, setOpen } = usePeriod();
   const tag = locale === "ar" ? "ar-EG" : "en-GB";
@@ -94,7 +94,7 @@ export function PeriodBar({ token, actions, children }: { token: string; actions
       <div className="shift-actions">
         {chip && <button type="button" className="period-chip" aria-label={s.backToOpen} title={s.backToOpen} onClick={() => setPeriod(null)}>{chip}<Icon name="close" size={14} /></button>}
         <button type="button" className={"more-toggle" + (more ? " open" : "")} aria-expanded={more} aria-controls="period-more" onClick={() => setMore(!more)}><Icon name="calendar" size={16} />{s.more}<Icon name="chevron" size={16} /></button>
-        {can(role, "action.close_shift") && open && active?.id === open.id && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}><Icon name="logout" size={16} />{busy ? s.closing : formatMessage(s.close, { number: number(open.number) })}</button>}
+        {allowClose && can(role, "action.close_shift") && open && active?.id === open.id && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}><Icon name="logout" size={16} />{busy ? s.closing : formatMessage(s.close, { number: number(open.number) })}</button>}
         {actions}
       </div>
     </div>
