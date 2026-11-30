@@ -92,13 +92,13 @@ export function ShiftBar({ token, chosen, choose, onActive, actions }: { token: 
     const on = shift.id === active?.id;
     return <button key={shift.id} type="button" className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : " live")} aria-pressed={on} title={shift.note ?? undefined} onClick={() => choose(shift.closed_at ? shift : null)}>
       <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}</span>
-      <small className="shift-when">{when(shift)}</small></button>;
+      <small className="shift-when">{when(shift)}</small>{shift.closed_at && <span className="shift-stamp" aria-hidden="true">{s.stamp}</span>}</button>;
   };
   return <div className="shift-bar">
     <div className="shift-bar-head"><h2>{s.title}</h2>{groups.length > 1 && <span className="hint">{s.swipeHint}</span>}</div>
     <div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
       {groups.map(([day, shifts]) => <div key={day} className="shift-day"><span className="shift-day-title">{dayTitle(day)}</span><div className="shift-day-cards">{shifts.map(card)}</div></div>)}
-      <OlderShifts token={token} tag={tag} today={today} firstShown={addDays(today, 1 - WEEK)} pick={(shift) => choose(shift)} card={(shift, pick) => <button key={shift.id} type="button" className={"shift-card" + (shift.closed_at ? " closed" : " live")} onClick={pick}><span className="shift-name">{formatMessage(s.label, { number: number(shift.number) })}</span><small className="shift-when">{when(shift)}</small></button>} />
+      <OlderShifts token={token} tag={tag} today={today} firstShown={addDays(today, 1 - WEEK)} pick={(shift) => choose(shift)} card={(shift, pick) => <button key={shift.id} type="button" className={"shift-card" + (shift.closed_at ? " closed" : " live")} onClick={pick}><span className="shift-name">{formatMessage(s.label, { number: number(shift.number) })}</span><small className="shift-when">{when(shift)}</small>{shift.closed_at && <span className="shift-stamp" aria-hidden="true">{s.stamp}</span>}</button>} />
     </div>
     {active && <div className="shift-chosen">
       <p><span className="muted">{s.showing}</span> <strong>{formatMessage(s.label, { number: number(active.number) })}</strong> · {dayTitle(active.day)} · {when(active)}</p>
@@ -112,7 +112,7 @@ function OlderShifts(props: { token: string; tag: string; today: string; firstSh
   const { messages: m } = useI18n(); const s = m.shifts;
   const [isOpen, setOpen] = useState(false);
   return <Dialog.Root open={isOpen} onOpenChange={setOpen}>
-    <Dialog.Trigger asChild><button type="button" className="older-shifts"><span><Icon name="calendar" size={16} />{s.older}</span><small>{s.olderHint}</small></button></Dialog.Trigger>
+    <Dialog.Trigger asChild><button type="button" className="older-shifts"><span className="older-icon" aria-hidden="true"><Icon name="calendar" size={18} /></span><span className="older-text"><strong>{s.older}</strong><small>{s.olderHint}</small></span></button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay sheet-overlay" />
       <Dialog.Content className="dialog shift-sheet" aria-describedby={undefined}>
