@@ -793,7 +793,7 @@ def _paddle_fields(resolution: Any) -> set[str]:
     """Fields whose current suggestion came from classic PaddleOCR."""
     fields = resolution.get("fields") if isinstance(resolution, dict) else None
     found: set[str] = set()
-    for name, field in fields.items() if isinstance(fields, dict) else ():
+    for name, field in (fields.items() if isinstance(fields, dict) else ()):
         listed = field.get("candidates") if isinstance(field, dict) else None
         if (
             isinstance(listed, list)
@@ -1110,7 +1110,9 @@ async def model_suggest(
             resolution = copy.deepcopy(row.resolution_result)
             try:
                 values = reader.read(storage.read(storage_key, MAX_IMAGE_BYTES))
-            except Exception as error:  # noqa: BLE001 - one bad image must not stop the batch
+            except (
+                Exception
+            ) as error:  # noqa: BLE001 - one bad image must not stop the batch
                 counts["failed"] += 1
                 values = {}
                 print(f"Could not read {candidate_id}: {type(error).__name__}")
