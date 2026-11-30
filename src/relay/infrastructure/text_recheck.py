@@ -267,6 +267,7 @@ _SMS_TO = re.compile(
     r"(?:إلى|الى|\bto)\s+(.{2,60}?)\s*(?:برقم|رقم\s*مرجعي|مرجعي|\bref)",
     re.I | re.S,
 )
+_SMS_FILLER = re.compile(r"(?<!\S)(?:برقم|رقم|مرجعي|إلى|الى|بتاريخ)(?!\S)")
 _SMS_REFERENCE = re.compile(
     r"(?:رقم\s*مرجعي|مرجعي|reference|ref)\D{0,6}(FT[0-9A-Z]{8,14}|\d{12})", re.I
 )
@@ -310,6 +311,12 @@ def _sms_message(text: str) -> tuple[str, dict[str, str]] | None:
         reference = _SMS_REFERENCE.search(chunk)
         if reference is not None:
             found["reference_number"] = reference.group(1)
+        else:
+            # Read right to left, "FT26335CD19D مرجعي" puts the word after
+            # the number: then the message's only reference is the one.
+            alone = set(_REFERENCE.findall(chunk))
+            if len(alone) == 1:
+                found["reference_number"] = alone.pop()
         return chunk, found
     return None
 
@@ -330,8 +337,14 @@ def sms_parties(text: str) -> dict[str, str]:
     match = _SMS_TO.search(message[0])
     if match is None:
         return {}
-    name = re.sub(r"\s+", " ", match.group(1)).strip(" ،,.")
-    return {"recipient_name": name} if re.search(r"[A-Za-z\u0621-\u064A]", name) else {}
+    # Read right to left the words can come out of order ("برقم YOUSSEF M
+    # FT26335CD19D"): keep the name only.
+    name = _REFERENCE.sub(" ", match.group(1))
+    name = _SMS_FILLER.sub(" ", name)
+    name = re.sub(r"\s+", " ", name).strip(" ،,.")
+    if not re.search(r"[A-Za-z\u0621-\u064A]", name) or re.search(r"\d{3}", name):
+        return {}
+    return {"recipient_name": name}
 
 
 def signals(text: str, second: str | None = None) -> dict[str, Any]:

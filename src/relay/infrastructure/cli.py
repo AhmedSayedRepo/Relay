@@ -1008,7 +1008,7 @@ async def text_pass(
 
 
 # Marks a text reading done with the current bank-SMS photo rules.
-SMS_READ = 2
+SMS_READ = 3
 
 
 async def sms_photo_backfill(database: Database) -> dict[str, int]:
@@ -1020,17 +1020,16 @@ async def sms_photo_backfill(database: Database) -> dict[str, int]:
 
     counts = {"checked": 0, "found": 0, "reopened": 0}
     reading = ReceiptCandidateRow.machine_result[text_recheck.VERSION]
+    checked = ReceiptCandidateRow.machine_result[
+        (text_recheck.VERSION, "sms_read")
+    ].as_integer()
     async with database.session() as session:
         ids = list(
             await session.scalars(
                 select(ReceiptCandidateRow.id)
                 .where(
                     reading.as_string().is_not(None),
-                    ReceiptCandidateRow.machine_result[
-                        (text_recheck.VERSION, "sms_read")
-                    ]
-                    .as_string()
-                    .is_(None),
+                    or_(checked.is_(None), checked < SMS_READ),
                     or_(
                         ReceiptCandidateRow.hidden_reason.is_(None),
                         ReceiptCandidateRow.hidden_reason == "not_a_receipt",
@@ -1050,7 +1049,7 @@ async def sms_photo_backfill(database: Database) -> dict[str, int]:
                 continue
             machine = copy.deepcopy(row.machine_result)
             read = machine.get(text_recheck.VERSION)
-            if not isinstance(read, dict) or "sms_read" in read:
+            if not isinstance(read, dict) or read.get("sms_read") == SMS_READ:
                 continue
             counts["checked"] += 1
             text = str(read.get("text") or "")
