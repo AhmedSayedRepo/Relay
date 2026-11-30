@@ -1623,3 +1623,52 @@ async def test_older_bank_sms_photos_are_read_again_once(client, auth_headers, a
         row.machine_result = row.machine_result | {VERSION: read}
         await session.commit()
     assert (await sms_photo_backfill(app.state.database))["checked"] == 1
+
+
+async def test_a_bank_sms_photo_in_review_gets_its_bank_reference_and_is_a_copy(
+    client, auth_headers, app
+):
+    from relay.infrastructure.cli import sms_photo_backfill
+
+    receipt, _ = await run_receipt(client, auth_headers, app, "ft-original")
+    photo, _ = await run_receipt(client, auth_headers, app, "ft-photo")
+    bundle = await _link_sms(client, auth_headers, [receipt, photo], "ft-phone")
+    await _send_sms(
+        client, bundle, "notice: You have received EGP 3,000.00 via InstaPay", _now()
+    )
+    same = {"amount": "3000.00", "currency": "EGP", "reference_number": "FT26335CD19D"}
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        # In Review as an InstaPay receipt (whose layout expects a 12-digit
+        # reference), amount and reference unread.
+        resolution = copy.deepcopy(row.resolution_result)
+        resolution["adapter"] = "instapay_receipt"
+        for name in ("amount", "reference_number"):
+            resolution["fields"][name]["value"] = None
+        row.resolution_result = resolution
+        row.machine_result = row.machine_result | {
+            VERSION: {"receipt": True, "values": {}, "text": SMS_PHOTO_OUT_OF_ORDER}
+        }
+        await session.commit()
+    # Only the original is read by the model; the photo keeps its empty fields.
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        row.review_status = "REJECTED"
+        await session.commit()
+    await _read_and_confirm(app, same)
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        row.review_status = "NEEDS_REVIEW"
+        await session.commit()
+    await sms_photo_backfill(app.state.database)
+    fields = (await _detail(client, auth_headers, photo))["resolution_result"]["fields"]
+    assert fields["reference_number"]["value"] == "FT26335CD19D"
+    assert fields["amount"]["value"] == "3000.00"
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["copies"] == 1
+    async with app.state.database.session() as session:
+        two = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        assert two.review_status == "REJECTED"
+        assert two.resolution_result["copy_of"] == receipt["id"]

@@ -643,7 +643,10 @@ async def unhide_receipt_like(database: Database) -> int:
 
 
 def _suggest_missing(
-    resolution: dict[str, Any], values: dict[str, str], reader: str = TEXT_READER
+    resolution: dict[str, Any],
+    values: dict[str, str],
+    reader: str = TEXT_READER,
+    bank_reference: bool = False,
 ) -> int:
     """Offer text readings only for fields nothing has suggested yet."""
     fields = resolution.get("fields")
@@ -654,7 +657,7 @@ def _suggest_missing(
         for name, value in values.items()
         if isinstance(fields.get(name), dict) and fields[name].get("value") is None
     }
-    applied, _ = apply_suggestions(resolution, empty, reader, "text")
+    applied, _ = apply_suggestions(resolution, empty, reader, "text", bank_reference)
     return applied
 
 
@@ -663,7 +666,9 @@ def _suggest_text(resolution: dict[str, Any], result: dict[str, Any]) -> int:
     layout, so its message replaces what the layout reader guessed."""
     values = result.get("values") or {}
     if result.get("sms_photo"):
-        applied, _ = apply_suggestions(resolution, values, TEXT_READER, "text")
+        applied, _ = apply_suggestions(
+            resolution, values, TEXT_READER, "text", bank_reference=True
+        )
         return applied
     return _suggest_missing(resolution, values)
 
@@ -1008,7 +1013,7 @@ async def text_pass(
 
 
 # Marks a text reading done with the current bank-SMS photo rules.
-SMS_READ = 3
+SMS_READ = 4
 
 
 async def sms_photo_backfill(database: Database) -> dict[str, int]:
@@ -1078,9 +1083,10 @@ async def sms_photo_backfill(database: Database) -> dict[str, int]:
                     row.resolution_result = resolution
                     counts["reopened"] += 1
                 elif isinstance(row.resolution_result, dict):
-                    # Already in Review: only fill what nothing suggested yet.
+                    # Already in Review: the SMS's own values, as the text
+                    # reader gives them for a new photo (decisions stay).
                     resolution = copy.deepcopy(row.resolution_result)
-                    if _suggest_missing(resolution, found):
+                    if _suggest_text(resolution, {"values": found, "sms_photo": True}):
                         row.resolution_result = resolution
                 row.updated_at = now
             await session.commit()
@@ -1123,11 +1129,17 @@ PREFILL_FIELDS = ("amount", "currency", "reference_number", "date", "time")
 
 
 def apply_suggestions(
-    resolution: dict[str, Any], values: dict[str, Any], adapter_name: str, kind: str
+    resolution: dict[str, Any],
+    values: dict[str, Any],
+    adapter_name: str,
+    kind: str,
+    bank_reference: bool = False,
 ) -> tuple[int, int]:
     """Set one machine-only suggestion per field on a resolution (in place).
 
     Returns (fields set, values skipped as invalid). Operator decisions stay.
+    ``bank_reference``: the values come from a bank SMS, whose reference is
+    the bank's (FT...), not the 12-digit InstaPay one the layout expects.
     """
     from relay.application.errors import Conflict
     from relay.application.processing import _exception_value
@@ -1147,9 +1159,10 @@ def apply_suggestions(
         if field.get("reason") == "operator_unavailable":
             continue
         try:
-            value = _exception_value(
-                name, raw, adapter=adapter if isinstance(adapter, str) else None
-            )
+            checked_as = adapter if isinstance(adapter, str) else None
+            if bank_reference and name == "reference_number":
+                checked_as = None
+            value = _exception_value(name, raw, adapter=checked_as)
         except Conflict:
             skipped += 1
             continue
