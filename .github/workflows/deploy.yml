@@ -1,0 +1,27 @@
+# Deploy main to the server with one button (Actions → Deploy → Run workflow),
+# from the GitHub app on a phone too. Needs the repository secret
+# RELAY_SSH_KEY: the whole private key file used for `ssh ubuntu@<server>`.
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Pull, rebuild and restart on the server
+        env:
+          KEY: ${{ secrets.RELAY_SSH_KEY }}
+          HOST: 84.235.254.121
+        run: |
+          test -n "$KEY" || { echo "Add the RELAY_SSH_KEY secret first."; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/relay
+          chmod 600 ~/.ssh/relay
+          ssh -i ~/.ssh/relay -o StrictHostKeyChecking=accept-new \
+            -o ServerAliveInterval=30 "ubuntu@$HOST" \
+            'cd ~/Relay && sudo git pull && sudo ./deploy/update.sh && sudo ./deploy/dc.sh ps'
