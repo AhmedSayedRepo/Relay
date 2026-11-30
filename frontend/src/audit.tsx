@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FilterCard } from "./components/FilterCard";
 import { Link } from "react-router-dom";
 import { downloadExport, query } from "./api";
 import { PageHeading, Pager, Status } from "./components/Layout";
@@ -14,7 +15,7 @@ import { useI18n } from "./i18n";
 import type { Page } from "./types";
 
 type AuditRow = { candidate_id: string; at: string; action: string; actor: string | null; automatic: boolean; rule: string | null; reason: string | null; amount: string | null; currency: string | null; sender: string | null };
-type AuditPage = Page<AuditRow> & { counts?: { automatic: number; people: number }; actors?: string[] };
+type AuditPage = Page<AuditRow> & { counts?: { all?: number; automatic: number; people: number }; actors?: string[] };
 
 const TONES: Record<string, string> = { confirmed: "success", rejected: "danger", rejected_copy: "danger", sent_back: "warning", not_a_copy: "warning" };
 
@@ -39,14 +40,14 @@ export function AuditTrail({ token }: { token: string }) {
   // Export beside the title; search and every filter in one strip.
   return <section><PageHeading title={m.pages.audit[0]} description={m.pages.audit[1]} help="audit-trail" actions={<button type="button" className="quiet-button with-icon" onClick={exportExcel}><Icon name="download" size={18} />{a.export}</button>} />
     <div className="panel toolbar"><PeriodBar token={token}><FilterMenu total={data?.total} search={<SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} />} fields={[
-      { key: "by", label: a.by, value: actor, empty: "", set: (v) => reset(() => setActor(v)), options: [["", a.everyone], ["automatic", a.automatic], ...(data?.actors ?? []).map((email): [string, string] => [email, email])] },
+      { key: "by", label: a.by, value: actor, empty: "", set: (v) => reset(() => setActor(v)), options: [["", a.everyone], ["automatic", a.automatic], ["people", a.people], ...(data?.actors ?? []).map((email): [string, string] => [email, email])] },
       { key: "action", label: a.action, value: action, empty: "", set: (v) => reset(() => setAction(v)), options: [["", a.allActions], ...Object.entries(a.actions)] },
     ]} /></PeriodBar>
       <p className="hint">{a.hint}</p>{message && <p className="hint" role="status">{message}</p>}</div>
     {data && <div className="metric-grid strip">
-      <article className="metric"><span>{a.total}</span><strong><Bidi>{data.total}</Bidi></strong></article>
-      <article className="metric"><span>{a.relay}</span><strong><Bidi>{data.counts?.automatic ?? 0}</Bidi></strong></article>
-      <article className="metric"><span>{a.people}</span><strong><Bidi>{data.counts?.people ?? 0}</Bidi></strong></article>
+      <FilterCard label={a.total} value={<Bidi>{data.counts?.all ?? data.total}</Bidi>} active={!actor} onPick={() => reset(() => setActor(""))} />
+      <FilterCard tone="duplicate" label={a.relay} value={<Bidi>{data.counts?.automatic ?? 0}</Bidi>} active={actor === "automatic"} onPick={() => reset(() => setActor(actor === "automatic" ? "" : "automatic"))} />
+      <FilterCard tone="review" label={a.people} value={<Bidi>{data.counts?.people ?? 0}</Bidi>} active={actor === "people"} onPick={() => reset(() => setActor(actor === "people" ? "" : "people"))} />
     </div>}
     <Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={a.empty} />
     {data && data.total > 0 && <div className="table-wrap"><table><thead><tr><th>{a.time}</th><th>{a.action}</th><th>{a.by}</th><th>{a.why}</th><th>{a.amount}</th><th>{a.sender}</th><th>{a.receipt}</th></tr></thead><tbody>{data.items.map((row) => <tr key={row.candidate_id + row.action + row.at}>

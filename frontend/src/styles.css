@@ -1076,3 +1076,24 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 /* Filters menu: each field stays inside its own column. */
 .filter-field, .filter-field label { min-width: 0; }
 .filter-field select, .filter-field input { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+
+/* Number cards that filter the list on the same page. */
+.filter-card { font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.metric.muted { --tone: var(--ink-soft); }
+.filter-card.active { border-color: var(--tone); box-shadow: inset 0 0 0 1px var(--tone), 0 10px 24px -14px color-mix(in srgb, var(--tone) 70%, transparent), var(--shadow); background: color-mix(in srgb, var(--tone) 8%, var(--surface)); }
+.filter-card.active > span::before { box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--tone) 25%, transparent); }
+.filter-card.active > span::after { content: "✓"; margin-inline-start: .15rem; color: var(--tone); font-weight: 900; }
+
+/* A closed shift whose numbers changed after it closed. */
+.shift-adjusted { margin-inline-start: .4rem; padding: .02rem .4rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: color-mix(in srgb, var(--accent) 75%, var(--ink)); font-size: .68rem; font-weight: 800; white-space: nowrap; }
+.shift-card.active .shift-adjusted { background: #fff; color: var(--accent); }
+.adjusted-note { display: flex; gap: .75rem; align-items: flex-start; margin: 0 0 1rem; padding: .85rem 1rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.adjusted-note strong { display: block; color: color-mix(in srgb, var(--accent) 75%, var(--ink)); }
+.adjusted-note p { margin: .3rem 0 0; }
+.adjusted-facts { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: .5rem 0 0; }
+.adjusted-facts div { display: flex; gap: .45rem; align-items: baseline; }
+.adjusted-facts dt { color: var(--ink-soft); font-weight: 700; }
+.adjusted-facts dd { margin: 0; font-weight: 700; }
+.adjusted-facts .adjusted-change dd { color: color-mix(in srgb, var(--accent) 75%, var(--ink)); font-weight: 900; }
+.adjusted-note small { display: block; margin-top: .35rem; color: var(--ink-soft); }
+.adjusted-dot { flex: none; width: .65rem; height: .65rem; margin-top: .35rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 .3rem color-mix(in srgb, var(--accent) 22%, transparent); }

@@ -25,6 +25,7 @@ from relay.infrastructure.processing_models import (
 
 ACTIONS = ("confirmed", "rejected", "rejected_copy", "sent_back", "not_a_copy")
 AUTOMATIC = "automatic"
+PEOPLE = "people"  # every decision a person made
 # Field decisions Relay writes itself (a matching bank SMS).
 _AUTO_REASONS = ("auto-confirmed:",)
 
@@ -265,7 +266,9 @@ async def trail(
         actor_id = event["actor_id"]
         if actor == AUTOMATIC and actor_id is not None:
             continue
-        if actor and actor != AUTOMATIC and users.get(actor_id) != actor:
+        if actor == PEOPLE and actor_id is None:
+            continue
+        if actor and actor not in (AUTOMATIC, PEOPLE) and users.get(actor_id) != actor:
             continue
         mark = (event["candidate_id"], event["action"], at.isoformat()[:19])
         if mark in seen:

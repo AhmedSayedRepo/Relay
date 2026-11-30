@@ -2,7 +2,11 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import { cairoDate } from "./hooks";
 
 /** A shift as the server sends it. */
-export type Shift = { id: string; day: string; number: number; opened_at: string; closed_at: string | null; note: string | null; open: boolean };
+/** A closed shift's confirmed receipts: how many and money per currency. */
+export type ShiftTotals = { count: number; money: Record<string, string> };
+/** Set when a shift's numbers changed after it closed. */
+export type ShiftAdjusted = { before: ShiftTotals; after: ShiftTotals; at: string; emailed: boolean };
+export type Shift = { id: string; day: string; number: number; opened_at: string; closed_at: string | null; note: string | null; open: boolean; adjusted?: ShiftAdjusted | null };
 
 /**
  * What every page with a list shows, shared between pages: nothing chosen

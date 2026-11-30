@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { FilterCard } from "./components/FilterCard";
 import { usePersisted } from "./filters";
 import { Link } from "react-router-dom";
 import { query } from "./api";
@@ -38,6 +39,7 @@ export function BankSms({ token }: { token: string }) {
   };
   const labels: Record<string, string> = { MATCHED: b.matched, UNUSED: b.unused, NO_AMOUNT: b.noAmount };
   const tone: Record<string, string> = { MATCHED: "success", UNUSED: "warning", NO_AMOUNT: "neutral" };
+  const cardTone: Record<string, string> = { MATCHED: "", UNUSED: "review", NO_AMOUNT: "muted" };
   const money = (amount: string | null, currency: string | null) => amount ? Number(amount).toLocaleString(locale === "ar" ? "ar-EG" : "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (currency || "") : "—";
   const reset = (apply: () => void) => { apply(); setOffset(0); };
   useOnPeriodChange(periodKey, () => setOffset(0));
@@ -49,8 +51,8 @@ export function BankSms({ token }: { token: string }) {
     ]} /></PeriodBar>
       <p className="hint">{b.hint}</p></div>
     {data && <div className="metric-grid strip">
-      {(["MATCHED", "UNUSED", "NO_AMOUNT"] as const).map((key) => <article key={key} className="metric"><span>{labels[key]}</span><strong><Bidi>{Number(data.counts?.[key]) || 0}</Bidi></strong></article>)}
-      <article className="metric money"><span>{b.unusedMoney}</span><strong><Bidi>{(data.unused_totals ?? []).map((item) => money(item.amount, item.currency)).join(" · ") || "0"}</Bidi></strong></article>
+      {(["MATCHED", "UNUSED", "NO_AMOUNT"] as const).map((key) => <FilterCard key={key} tone={cardTone[key]} label={labels[key]} value={<Bidi>{Number(data.counts?.[key]) || 0}</Bidi>} active={status === key} onPick={() => reset(() => setStatus(status === key ? "" : key))} />)}
+      <FilterCard tone="money review" label={b.unusedMoney} value={<Bidi>{(data.unused_totals ?? []).map((item) => money(item.amount, item.currency)).join(" · ") || "0"}</Bidi>} active={status === "UNUSED"} onPick={() => reset(() => setStatus(status === "UNUSED" ? "" : "UNUSED"))} />
     </div>}
     <Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={b.empty} />
     {data && data.total > 0 && <div className="table-wrap"><table><thead><tr><th>{b.time}</th><th>{b.phone}</th><th>{b.sender}</th><th>{b.source}</th><th>{b.amount}</th><th>{b.status}</th><th>{b.receipt}</th></tr></thead><tbody>{data.items.map((row) => <tr key={row.event_id}>

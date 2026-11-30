@@ -57,3 +57,23 @@ def test_a_shift_report_names_its_shift() -> None:
     assert period == "2026-11-22 · Shift 1 (08:57 to 21:30)"
     arabic = load_workbook(BytesIO(arabic_workbook(data))).worksheets[0]["A2"].value
     assert arabic == "2026-11-22 · وردية 1 (من 08:57 لحد 21:30)"
+
+
+def test_the_correction_email_says_what_changed() -> None:
+    from relay.infrastructure.daily_report import _subject
+
+    correction = {
+        "before": {"count": 5, "money": {"EGP": "12000.00"}},
+        "after": {"count": 6, "money": {"EGP": "15000.00"}},
+        "change": {"count": 1, "money": {"EGP": "3000.00"}},
+    }
+    shift = {"number": 2, "span": "07:00 AM to 04:00 PM", "correction": correction}
+    day = date(2026, 11, 29)
+    text, html = render(day, {}, {}, shift)
+    assert "Difference: \u200e+3,000.00 EGP (+1 receipts)" in text
+    assert "At the last report: 12,000.00 EGP (5 receipts)" in text
+    assert _subject(day, shift) == "Relay shift correction: 2026-11-29 shift 2"
+    arabic = arabic_html(html)
+    assert "اتغيّر بعد قفل الوردية" in arabic and "تصحيح الوردية" in arabic
+    assert "+3,000.00 EGP (+1 إيصال)" in arabic
+    assert translate(_subject(day, shift)) == "تصحيح وردية Relay: 2026-11-29 وردية 2"

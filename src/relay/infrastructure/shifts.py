@@ -39,6 +39,21 @@ def as_dict(row: ShiftRow) -> dict[str, Any]:
         "closed_by": str(row.closed_by) if row.closed_by else None,
         "note": row.note,
         "open": row.closed_at is None,
+        "adjusted": adjusted(row.reported),
+    }
+
+
+def adjusted(reported: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What changed after the shift closed: its numbers at close and now."""
+    if not isinstance(reported, dict) or not reported.get("corrections"):
+        return None
+    first, last = reported.get("first"), reported.get("last")
+    corrections = reported["corrections"]
+    return {
+        "before": first,
+        "after": last,
+        "at": corrections[-1].get("at"),
+        "emailed": any(item.get("emailed") for item in corrections),
     }
 
 
