@@ -30,16 +30,18 @@ function Amount({ amount, currency, locale }: { amount: string | null; currency:
 function Timestamp({ value, locale }: { value: string | null | undefined; locale: Locale }) { return <Bidi>{stamp(value, locale)}</Bidi>; }
 
 function ProtectedImage({ path, token, alt, polygon = [] }: { path: string; token: string; alt: string; polygon?: number[][] }) {
-  const { messages: m } = useI18n(); const [url, setUrl] = useState(""); const [failed, setFailed] = useState(false);
+  const { messages: m } = useI18n(); const [url, setUrl] = useState(""); const [failed, setFailed] = useState<"" | "error" | "expired">("");
   const [size, setSize] = useState([0, 0]);
   useEffect(() => {
     let current = true; let objectUrl = "";
     fetch(path, { headers: { Authorization: "Bearer " + token } })
-      .then((response) => { if (!response.ok) throw new Error(); return response.blob(); })
+      .then((response) => { if (response.status === 410) throw new Error("expired"); if (!response.ok) throw new Error(); return response.blob(); })
       .then((blob) => { if (current) { objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); } })
-      .catch(() => current && setFailed(true));
+      .catch((reason: unknown) => current && setFailed(reason instanceof Error && reason.message === "expired" ? "expired" : "error"));
     return () => { current = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [path, token]);
+  // Past image retention the picture is gone but the transaction's details stay.
+  if (failed === "expired") return <p className="status image-expired" role="status">{m.detail.imageExpired}</p>;
   if (failed) return <p className="status error" role="alert">{m.detail.imageFailed}</p>;
   if (!url) return <div className="image-placeholder" role="status">{m.detail.imageLoading}</div>;
   const safePolygon = polygon.length >= 3 && polygon.every((point) => point.length === 2 && point.every(Number.isFinite) && point[0] >= 0 && point[1] >= 0 && point[0] <= size[0] && point[1] <= size[1]);

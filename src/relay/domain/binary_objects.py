@@ -106,7 +106,11 @@ class BinaryObject:
     storage_key: str
     created_at: datetime
     finalized_at: datetime
+    # The whole record (and its transaction) goes at delete_after; the image
+    # file alone goes earlier, at image_delete_after.
     delete_after: datetime
+    image_delete_after: datetime | None = None
+    image_deleted_at: datetime | None = None
 
 
 def validate_image_request(value: ImageUploadRequest, now: datetime) -> None:

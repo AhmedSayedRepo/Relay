@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from relay.application.binary_ports import BinaryUnitOfWork, ObjectStoragePort
-from relay.application.errors import Conflict, NotFound, RateLimited
+from relay.application.errors import Conflict, ImageExpired, NotFound, RateLimited
 from relay.application.event_ports import AddEventResult
 from relay.application.evidence_ports import (
     EVIDENCE_PARSER_TYPE,
@@ -67,6 +67,7 @@ class BinaryService:
         storage: ObjectStoragePort,
         *,
         retention_days: int = 14,
+        transaction_retention_days: int = 730,
         session_hours: int = 24,
         max_active_uploads: int = 3,
         uploads_per_hour: int = 30,
@@ -76,6 +77,10 @@ class BinaryService:
         self.uow = uow
         self.storage = storage
         self.retention_days = retention_days
+        # The record outlives its image: the transaction stays readable.
+        self.transaction_retention_days = max(
+            transaction_retention_days, retention_days
+        )
         self.session_hours = session_hours
         self.max_active_uploads = max_active_uploads
         self.uploads_per_hour = uploads_per_hour
@@ -136,9 +141,10 @@ class BinaryService:
             >= self.max_active_uploads
         ):
             raise RateLimited("Active upload session limit reached.")
-        reserved, stored = await self.uow.binaries.reserved_bytes(
-            device_id, now
-        ), await self.uow.binaries.stored_bytes(device_id)
+        reserved, stored = (
+            await self.uow.binaries.reserved_bytes(device_id, now),
+            await self.uow.binaries.stored_bytes(device_id),
+        )
         if reserved + stored + request.byte_size > self.stored_bytes_per_device:
             raise RateLimited("Device binary storage quota reached.")
         session = self._new_session(device_id, request, now)
@@ -284,6 +290,7 @@ class BinaryService:
                     f"objects/{installation_id}/{object_id}.blob",
                     now,
                     now,
+                    now + timedelta(days=self.transaction_retention_days),
                     now + timedelta(days=self.retention_days),
                 )
                 duplicate_object = not await self.uow.binaries.add_object(value)
@@ -368,6 +375,7 @@ class BinaryService:
             f"objects/{installation_id}/{object_id}.blob",
             now,
             now,
+            now + timedelta(days=self.transaction_retention_days),
             now + timedelta(days=self.retention_days),
         )
         self.storage.create_upload(session.id)
@@ -511,6 +519,8 @@ class BinaryService:
 
     async def content(self, object_id: UUID) -> tuple[BinaryObject, bytes]:
         value = await self.get(object_id)
+        if value.image_deleted_at is not None:
+            raise ImageExpired("image_expired")
         return value, self.storage.read(value.storage_key, MAX_IMAGE_BYTES)
 
     async def delete(self, object_id: UUID) -> None:
@@ -539,17 +549,26 @@ class BinaryService:
     async def purge_expired(self, before: datetime | None = None) -> PurgeResult:
         cutoff = before or datetime.now(UTC)
         sessions = await self.uow.binaries.list_expired_sessions(cutoff)
+        images = await self.uow.binaries.list_expired_images(cutoff)
         objects = await self.uow.binaries.list_expired_objects(cutoff)
         for session in sessions:
             self.storage.delete_upload(session.id)
             await self.uow.binaries.delete_session(session.id)
+        # The image file goes; its record and transaction stay until delete_after.
+        for value in images:
+            self.storage.delete(value.storage_key)
+            await self.uow.binaries.mark_image_deleted(value.id, cutoff)
         for value in objects:
             self.storage.delete(value.storage_key)
             await self.uow.binaries.delete_object(value.id)
         await self.uow.commit()
         logger.info(
             "binary.retention_purged",
-            extra={"session_count": len(sessions), "object_count": len(objects)},
+            extra={
+                "session_count": len(sessions),
+                "image_count": len(images),
+                "object_count": len(objects),
+            },
         )
         return PurgeResult(len(sessions), len(objects))
 
