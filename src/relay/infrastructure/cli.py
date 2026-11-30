@@ -652,6 +652,16 @@ def _suggest_missing(
     return applied
 
 
+def _suggest_text(resolution: dict[str, Any], result: dict[str, Any]) -> int:
+    """Text readings for a resolution. A photo of a bank SMS has no receipt
+    layout, so its message replaces what the layout reader guessed."""
+    values = result.get("values") or {}
+    if result.get("sms_photo"):
+        applied, _ = apply_suggestions(resolution, values, TEXT_READER, "text")
+        return applied
+    return _suggest_missing(resolution, values)
+
+
 HELPER_READER = "ppocr_helper_v1"
 
 
@@ -940,7 +950,7 @@ async def text_pass(
             now = datetime.now(UTC)
             machine = copy.deepcopy(row.machine_result)
             machine[text_recheck.VERSION] = {
-                key: result[key]
+                key: result.get(key)
                 for key in (
                     "receipt",
                     "payment_request",
@@ -950,6 +960,7 @@ async def text_pass(
                     "parties",
                     "values",
                     "text",
+                    "sms_photo",
                 )
             } | {"at": now.isoformat()}
             row.machine_result = machine
@@ -966,7 +977,7 @@ async def text_pass(
                 counts["requests"] += 1
             elif rejected and _receipt_like(result) and not result.get("failed"):
                 resolution = _reopen(row, text_recheck.VERSION, now)
-                _suggest_missing(resolution, result["values"])
+                _suggest_text(resolution, result)
                 row.resolution_result = resolution
                 counts["reopened"] += 1
             elif (
@@ -978,7 +989,7 @@ async def text_pass(
                 counts["hidden"] += 1
             elif isinstance(row.resolution_result, dict):
                 resolution = copy.deepcopy(row.resolution_result)
-                if _suggest_missing(resolution, result["values"]):
+                if _suggest_text(resolution, result):
                     row.resolution_result = resolution
             await session.commit()
     if counts["read"]:
