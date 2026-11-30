@@ -56,6 +56,21 @@ _FAILED = re.compile(
     r"غير\s*صحيح|يرجى\s*المحاولة|حاول\s*مر[ةه]\s*[اأ]خرى|try\s+again|incorrect",
     re.I,
 )
+# Sent but not finished yet: "تم إرسال معاملتك وهي حاليًا قيد التنفيذ".
+# InstaPay shows it while the bank settles; the bank SMS follows later.
+_PENDING = re.compile(
+    r"قيد\s*(?:ال)?تنفيذ|قيد\s*(?:ال)?معالج[ةه]|جار[يى]\s*(?:ال)?تنفيذ|"
+    r"(?:transaction|transfer|payment)\s+(?:is\s+)?(?:pending|being\s+processed|in\s+progress)|"
+    r"\bpending\b",
+    re.I,
+)
+# What would happen if it failed ("في حال فشل المعاملة، سيتم رد المبلغ"):
+# a promise printed on a pending transfer, not a failure.
+_IF_FAILED = re.compile(
+    r"(?:في\s*حال[ةه]?|عند|لو|إذا|اذا)\s*(?:\S+\s*){0,2}?فشل[^.\n،,]*|"
+    r"\b(?:if|in\s+case|should)\b[^.\n]{0,30}\bfail(?:s|ed|ure)?\b[^.\n]*",
+    re.I,
+)
 # The send-money form itself, before anything was sent.
 _FORM = re.compile(
     r"[اإ]رسال\s*النقود\s*[اإ]لى|[اأ]ضف\s*سبب\s*التحويل|send\s+money\s+to|"
@@ -281,7 +296,8 @@ def signals(text: str, second: str | None = None) -> dict[str, Any]:
     return {
         "receipt": receipt and not request,
         "payment_request": request,
-        "failed": bool(_FAILED.search(text)),
+        "failed": failed(text),
+        "pending": pending(text),
         "found": found,
         "values": values,
         "sender": sender(text),
@@ -330,13 +346,26 @@ def transfer_words(text: str) -> bool:
     )
 
 
+def pending(text: str) -> bool:
+    """A transfer that was sent and is still being settled ("قيد التنفيذ"):
+    not a failure; its bank SMS may come later."""
+    text = text.translate(_DIGITS)
+    return bool(_PENDING.search(text)) and not failed(text)
+
+
+def failed(text: str) -> bool:
+    """Error wording, leaving out what would happen *if* it failed."""
+    return bool(_FAILED.search(_IF_FAILED.sub(" ", text.translate(_DIGITS))))
+
+
 def not_completed(text: str) -> bool:
     """A screenshot of a transfer that did not happen: an error, or the send
-    form before sending, and no success wording anywhere."""
+    form before sending, and no success wording anywhere. A pending transfer
+    ("قيد التنفيذ") is not one: it waits for its bank SMS."""
     text = text.translate(_DIGITS)
-    if _SUCCESS.search(text):
+    if _SUCCESS.search(text) or _PENDING.search(text) and not failed(text):
         return False
-    return bool(_FAILED.search(text) or _FORM.search(text))
+    return bool(failed(text) or _FORM.search(text))
 
 
 def single(text: str) -> dict[str, Any]:

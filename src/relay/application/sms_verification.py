@@ -447,8 +447,11 @@ class SmsVerificationService:
         if near is not None:
             earliest = min(earliest, near[0])
         held = await self.repo.held_events(except_candidate=candidate_id)
+        latest = start + timedelta(hours=25)
+        if near is not None:
+            latest = max(latest, near[1])
         events = await self.repo.sms_events(
-            sources, earliest - timedelta(hours=1), start + timedelta(hours=25)
+            sources, earliest - timedelta(hours=1), latest
         )
         free = [
             sms

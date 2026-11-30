@@ -1342,3 +1342,130 @@ async def test_a_receipt_a_person_sent_back_is_not_confirmed_again(
         app, {"amount": "961.00", "currency": "EGP", "reference_number": None}
     )
     assert counts["sms_day"] == 0
+
+
+PENDING_TEXT = (
+    "تم إرسال معاملتك وهي حاليًا قيد التنفيذ عبر شبكة التحويلات اللحظية IPN\n"
+    "3,000.00 EGP\n"
+    "في حال فشل المعاملة، سيتم رد المبلغ تلقائيًا إلى حسابك خلال 2 يوم عمل"
+)
+
+
+def test_a_pending_transfer_is_not_a_failure() -> None:
+    from relay.infrastructure.text_recheck import failed, not_completed, pending
+
+    # "في حال فشل المعاملة" says what would happen if it failed.
+    assert pending(PENDING_TEXT) and not failed(PENDING_TEXT)
+    assert not not_completed(PENDING_TEXT)
+    assert signals(PENDING_TEXT, PENDING_TEXT)["failed"] is False
+    for error in ("فشلت المعاملة", "عملية مرفوضة", "Transaction failed"):
+        assert not_completed(error) and not pending(error)
+    assert not pending("تم التحويل بنجاح")
+
+
+async def _arrived(app, candidate, when):
+    """Move a receipt's arrival on its phone to ``when``."""
+    from relay.infrastructure.event_models import RawEventRow
+
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(candidate["id"]))
+        event = await session.get(RawEventRow, row.raw_event_id)
+        event.occurred_at = when
+        await session.commit()
+
+
+async def _pending_read(app, amount):
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"amount": amount, "currency": "EGP"}),
+        10,
+    )
+    await _text(app, PENDING_TEXT)
+    return await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+
+
+async def test_a_pending_transfer_waits_and_its_later_sms_confirms_it(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "pending-later")
+    bundle = await _link_sms(client, auth_headers, [candidate], "pending-phone")
+    # Sent yesterday evening, "قيد التنفيذ": no SMS yet, so it waits.
+    await _arrived(app, candidate, _now() - timedelta(hours=26))
+    counts = await _pending_read(app, "3000.00")
+    assert counts["pending"] == 1 and counts["sms_day"] == 0
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["review_status"] == "NEEDS_REVIEW"
+    assert detail["resolution_result"]["waiting_for"]["reason"] == "pending_transfer"
+    # The bank settles it the next day: that SMS confirms it.
+    body = "notice: You have received EGP 3,000.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 1
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["review_status"] == "AUTO_ACCEPTED"
+    assert detail["resolution_result"]["auto_confirmed"]["pending"] is True
+
+
+async def test_a_pending_transfer_without_sms_for_two_days_is_flagged(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "pending-never")
+    await _link_sms(client, auth_headers, [candidate], "pending-never-phone")
+    await _arrived(app, candidate, _now() - timedelta(days=3))
+    await _pending_read(app, "3000.00")
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["review_status"] == "NEEDS_REVIEW"
+    assert detail["resolution_result"]["waiting_for"]["reason"] == "pending_no_sms"
+
+
+async def test_a_rejected_receipt_is_restored_and_confirmed_with_its_sms(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "restore-sms")
+    bundle = await _link_sms(client, auth_headers, [candidate], "restore-phone")
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"amount": "3000.00", "currency": "EGP"}),
+        10,
+    )
+    await _text(app, PENDING_TEXT)
+    # Rejected before its bank SMS came (as the old rule did).
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(candidate["id"]))
+        row.review_status = "REJECTED"
+        row.resolution_result = dict(row.resolution_result) | {
+            "rejected_reason": "not_completed"
+        }
+        await session.commit()
+    body = "notice: You have received EGP 3,000.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    found = await client.get(
+        f"/api/v1/receipts/{candidate['id']}/unused-sms", headers=auth_headers
+    )
+    items = found.json()["items"]
+    assert [item["amount"] for item in items] == ["3000.00"]
+    restored = await client.post(
+        f"/api/v1/receipts/{candidate['id']}/restore-with-sms",
+        headers=auth_headers,
+        json={"sms_event_id": items[0]["event_id"]},
+    )
+    assert restored.status_code == 204, restored.text
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["review_status"] == "AUTO_ACCEPTED"
+    status = await client.get(
+        f"/api/v1/receipts/{candidate['id']}/sms-verification", headers=auth_headers
+    )
+    assert status.json()["status"] == "VERIFIED"
+    # The same SMS cannot restore it twice.
+    again = await client.post(
+        f"/api/v1/receipts/{candidate['id']}/restore-with-sms",
+        headers=auth_headers,
+        json={"sms_event_id": items[0]["event_id"]},
+    )
+    assert again.status_code == 409

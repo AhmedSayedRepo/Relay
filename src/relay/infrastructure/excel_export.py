@@ -66,6 +66,8 @@ REASONS = {
     "payment_request": "Payment request (no money moved)",
     "rejected_by_reviewer": "Rejected by a reviewer",
     "transfer_failed": "Transfer failed",
+    "pending_transfer": "Transfer pending: waiting for its bank SMS",
+    "pending_no_sms": "Transfer was pending; no bank SMS after two days",
     "not_recognized": "Not recognised as a receipt",
     "duplicate": "Possible duplicate: same reference (surely a copy)",
     "recipient_unclear": "Recipient not clear",

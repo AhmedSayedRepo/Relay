@@ -98,6 +98,12 @@ AR = {
     "Payment request (no money moved)": "طلب دفع (مفيش فلوس اتحولت)",
     "Rejected by a reviewer": "رفضه مراجع",
     "Transfer failed": "التحويل فشل",
+    "Transfer pending: waiting for its bank SMS": (
+        "التحويل قيد التنفيذ – مستني رسالة البنك"
+    ),
+    "Transfer was pending; no bank SMS after two days": (
+        "كان قيد التنفيذ ومفيش رسالة بنك من يومين"
+    ),
     "Not recognised as a receipt": "مش متعرف عليه كإيصال",
     "Possible duplicate": "تكرار محتمل",
     "Audit trail": "سجل القرارات",

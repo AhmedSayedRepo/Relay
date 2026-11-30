@@ -250,6 +250,22 @@ describe("Sprint 7 operator experience", () => {
     expect(writes).toEqual([{ sms_event_id: "sms-1" }]);
   });
 
+  it("re-checks a rejected receipt against unused bank SMS and brings it back", async () => {
+    const posts: string[] = []; const restored = vi.fn();
+    vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      const url = String(request);
+      if (url.includes("/unused-sms")) return json({ items: [{ event_id: "sms-9", at: "2026-11-30T17:37:00Z", amount: "3000.00", currency: "EGP" }] });
+      if (init?.method === "POST") { posts.push(url + " " + String(init.body)); return Promise.resolve(new Response(null, { status: 204 })); }
+      return json({ status: "NOT_READY", method: null, sms: null, option_count: 0, options: [] });
+    });
+    renderRelay(<SmsVerificationPanel id="candidate-9" token="token" rejected onRestored={restored} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Re-check now" }));
+    expect(await screen.findByText("A bank SMS with this amount is unused:")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Bring back and confirm" }));
+    await waitFor(() => expect(restored).toHaveBeenCalled());
+    expect(posts).toEqual(['/api/v1/receipts/candidate-9/restore-with-sms {"sms_event_id":"sms-9"}'].map((tail) => expect.stringContaining(tail)));
+  });
+
   it("links a receipt device to the phone that receives the bank SMS", async () => {
     let saved: string[] = []; let direction = "IN";
     vi.spyOn(globalThis, "fetch").mockImplementation((_request, init) => {

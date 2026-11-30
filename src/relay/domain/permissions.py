@@ -71,6 +71,7 @@ WRITE_RULES: tuple[tuple[str, str, str], ...] = (
     ("POST", _RECEIPT + "/not-a-copy", "action.reject_copies"),
     ("POST", "/api/v1/receipts/reject-copies", "action.reject_copies"),
     ("POST", _RECEIPT + "/reopen", "action.bring_back"),
+    ("POST", _RECEIPT + "/restore-with-sms", "action.bring_back"),
     ("POST", "/api/v1/receipts/delete", "action.delete_receipts"),
     ("POST", "/api/v1/shifts/close", "action.close_shift"),
     ("POST", "/api/v1/processing/jobs/{job_id}/retry", "action.retry_processing"),
