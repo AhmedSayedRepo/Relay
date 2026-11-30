@@ -10,13 +10,14 @@ import { useConfirm, useToast } from "./components/Feedback";
 import { SearchBar, plainDigits, type SearchField } from "./components/SearchBar";
 import { evidenceFirst } from "./evidence";
 import { contextHelp, getHelpTopics } from "./help/topics";
-import { cairoDate, defaultDates, useApi } from "./hooks";
+import { defaultDates, useApi } from "./hooks";
 import { formatMessage, useI18n, type Locale } from "./i18n";
 import type { Messages } from "./i18n/en";
 import type { DashboardData, DuplicateGroup, Job, Json, Page, PhoneHealth, Transaction } from "./types";
 import { can, canReview, useRole } from "./role";
 import { usePersisted } from "./filters";
-import { ShiftBar, shiftBounds, validShift, type Shift } from "./shiftBar";
+import { usePeriod, useOnPeriodChange } from "./period";
+import { PeriodBar } from "./shiftBar";
 
 const dash = "—";
 function formatAmount(amount: string | null, currency: string | null, locale: Locale) {
@@ -134,18 +135,15 @@ function Workload({ queue, waiting, sms, unused, role }: { queue: (readonly [key
 
 export function Dashboard({ token }: { token: string }) {
   const { locale, messages: m } = useI18n(); const d = m.dashboard;
-  // Shifts are the only period here: nothing chosen means the open shift.
-  const [chosen, setChosen] = usePersisted<Shift | null>("dash.shift", null);
-  const [active, setActive] = useState<Shift | null | undefined>(undefined);
+  // The period is shared with the other pages: a card opens its list on the same shift, day or range.
+  const { period, open, range } = usePeriod();
+  const shiftNumber = period?.kind === "shift" ? period.shift.number : period === null ? open?.number : undefined;
   const [message, setMessage] = useState(""); const [messageError, setMessageError] = useState(false);
-  // No shifts to show (they failed to load): today, midnight to 11:59 PM.
-  const [dateFrom, dateTo, timeFrom, timeTo] = active ? shiftBounds(active) : [cairoDate(), cairoDate(), "00:00", "23:59"];
-  const range = active === undefined ? null : { date_from: dateFrom, date_to: dateTo, time_from: timeFrom, time_to: timeTo };
-  async function download() { if (!range) return; setMessage(m.reports.preparing); setMessageError(false); try { await downloadExport("/reports/export.xlsx" + query({ ...range, language: locale, shift: active?.number }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); setMessageError(true); } }
+  async function download() { setMessage(m.reports.preparing); setMessageError(false); try { await downloadExport("/reports/export.xlsx" + query({ ...range, language: locale, shift: shiftNumber }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); setMessageError(true); } }
   return <section className="dashboard"><PageHeading title={m.pages.dashboard[0]} description={m.pages.dashboard[1]} help={contextHelp.dashboard} />
-    <div className="panel dash-filters"><ShiftBar token={token} chosen={validShift(chosen) ? chosen : null} choose={setChosen} onActive={setActive} actions={<button type="button" className="with-icon range-export" aria-label={d.exportExcel} disabled={!range} onClick={() => void download()}><Icon name="download" size={18} /><span className="label-long">{d.exportExcel}</span><span className="label-short" aria-hidden="true">Excel</span></button>} />
+    <div className="panel dash-filters"><PeriodBar token={token} actions={<button type="button" className="with-icon range-export" aria-label={d.exportExcel} onClick={() => void download()}><Icon name="download" size={18} /><span className="label-long">{d.exportExcel}</span><span className="label-short" aria-hidden="true">Excel</span></button>} />
       {message && <p role={messageError ? "alert" : "status"} className={"status" + (messageError ? " error" : "")}>{message}</p>}</div>
-    {range ? <DashboardNumbers token={token} range={range} /> : <Status loading error="" />}
+    <DashboardNumbers token={token} range={range} />
   </section>;
 }
 
@@ -174,49 +172,6 @@ function DashboardNumbers({ token, range }: { token: string; range: { date_from:
       <article className="panel pulse-panel"><div className="section-heading"><div><h2>{d.activity}</h2><p className="subhead">{d.deviceHealth}</p></div><span className="pulse" aria-hidden="true" /></div><dl className="fact-list"><div title={d.tips.pulse.receiptImages}><dt>{d.receiptImages}</dt><dd><Bidi>{data.receipt_image_activity}</Bidi></dd></div>{data.hidden_image_count > 0 && <div title={d.tips.pulse.hiddenImages}><dt>{d.hiddenImages}</dt><dd><Bidi>{data.hidden_image_count}</Bidi></dd></div>}<div title={d.tips.pulse.smsEvents}><dt>{d.smsEvents}</dt><dd><Bidi>{data.sms_activity}</Bidi></dd></div><div title={d.tips.pulse.pendingProcessing}><dt>{d.pendingProcessing}</dt><dd><Bidi>{data.pending_processing_count}</Bidi></dd></div><div title={d.tips.pulse.failedProcessing}><dt>{d.failedProcessing}</dt><dd><Bidi>{data.processing_failure_count}</Bidi></dd></div></dl></article>
     </>}
   </>;
-}
-
-/** Shared day filter (Transactions, Review): when images reached the folder, Cairo time. */
-function useDayRange() {
-  const [dateFrom, setDateFrom] = usePersisted("day.dateFrom", () => cairoDate()); const [dateTo, setDateTo] = usePersisted("day.dateTo", () => cairoDate());
-  const [timeFrom, setTimeFrom] = usePersisted("day.timeFrom", "00:00"); const [timeTo, setTimeTo] = usePersisted("day.timeTo", "23:59");
-  return { dateFrom, dateTo, timeFrom, timeTo, setDateFrom, setDateTo, setTimeFrom, setTimeTo, params: { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined } };
-}
-
-/** One period picker everywhere: Today / Yesterday / Custom, the day's shifts, and what is applied. */
-function RangePicker({ value, set, extra, hint, search }: { value: [string, string, string, string]; set: (from: string, to: string, timeFrom: string, timeTo: string) => void; extra?: ReactNode; hint?: ReactNode; search?: ReactNode }) {
-  const { locale, messages: m } = useI18n(); const d = m.dashboard; const [from, to, timeFrom, timeTo] = value;
-  const presets: [string, string][] = [[d.today, cairoDate()], [d.yesterday, cairoDate(1)]];
-  const preset = presets.find(([, day]) => from === day && to === day && timeFrom === "00:00" && timeTo === "23:59");
-  const [custom, setCustom] = useState(false);
-  const tag = locale === "ar" ? "ar-EG" : "en-GB";
-  const day = (iso: string) => iso ? new Date(iso + "T12:00:00Z").toLocaleDateString(tag, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
-  const clock = (hhmm: string) => hhmm ? new Date("2000-01-01T" + hhmm + ":00Z").toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) : "";
-  const summary = from === to ? `${day(from)} · ${clock(timeFrom)} – ${clock(timeTo)}` : `${day(from)} ${clock(timeFrom)} – ${day(to)} ${clock(timeTo)}`;
-  // One row: Period → Shifts (with "Close shift" beside the open one) → the
-  // page's own button (Excel) at the end. Phones stack it in the same order.
-  return <div className="range-picker">
-    <div className={"range-row" + (search ? " has-search" : "")}>
-      {search && <div className="range-search">{search}</div>}
-      <div className="range-part"><span className="range-label" aria-hidden="true">{d.period}</span>
-        <div className="segmented" role="group" aria-label={d.rangeLabel}>
-          {presets.map(([label, iso]) => { const on = !custom && preset?.[1] === iso; return <button key={label} type="button" aria-pressed={on} className={on ? "active" : ""} onClick={() => { setCustom(false); set(iso, iso, "00:00", "23:59"); }}>{label}</button>; })}
-          <button type="button" aria-pressed={custom} aria-expanded={custom} className={custom ? "active" : ""} onClick={() => setCustom(!custom)}>{d.custom}</button>
-        </div></div>
-      {extra && <div className="range-extra">{extra}</div>}
-    </div>
-    <p className="range-summary"><Icon name="calendar" size={16} /><Bidi>{summary}</Bidi></p>
-    {custom && <div className="range-fields">
-      <DateFields dateFrom={from} dateTo={to} setDateFrom={(v) => set(v, to, timeFrom, timeTo)} setDateTo={(v) => set(from, v, timeFrom, timeTo)} />
-      <label>{d.fromTime}<input type="time" value={timeFrom} onChange={(e) => set(from, to, e.target.value, timeTo)} /></label>
-      <label>{d.toTime}<input type="time" value={timeTo} onChange={(e) => set(from, to, timeFrom, e.target.value)} /></label>
-      {hint && <p className="hint">{hint}</p>}
-    </div>}
-  </div>;
-}
-
-function DayRange({ range, changed, search, extra }: { range: ReturnType<typeof useDayRange>; changed: () => void; search?: ReactNode; extra?: ReactNode }) {
-  return <RangePicker search={search} extra={extra} value={[range.dateFrom, range.dateTo, range.timeFrom, range.timeTo]} set={(from, to, timeFrom, timeTo) => { range.setDateFrom(from); range.setDateTo(to); range.setTimeFrom(timeFrom); range.setTimeTo(timeTo); changed(); }} />;
 }
 
 /** A value read by a machine but not yet confirmed, shown as a suggestion. */
@@ -270,13 +225,14 @@ function ReceiptFlags({ item }: { item: Transaction }) {
 }
 
 export function Transactions({ token }: { token: string }) {
-  const { locale, messages: m } = useI18n(); const range = useDayRange();
+  const { locale, messages: m } = useI18n(); const { range, key: periodKey } = usePeriod();
   const [search, setSearch] = usePersisted("transactions.search", ""); const [field, setField] = usePersisted<SearchField>("transactions.searchField", "all"); const [review, setReview] = usePersisted("transactions.review", ""); const [duplicate, setDuplicate] = usePersisted("transactions.duplicate", "");
   const [currency, setCurrency] = usePersisted("transactions.currency", ""); const [sort, setSort] = usePersisted("transactions.sort", "folder_at"); const [direction, setDirection] = usePersisted("transactions.direction", "desc"); const [offset, setOffset] = usePersisted("transactions.offset", 0); const limit = 25;
-  const path = "/transactions" + query({ ...range.params, search: search.trim() || undefined, search_field: search.trim() ? field : undefined, review_status: review || undefined, duplicate_status: duplicate || undefined, currency: currency || undefined, sort_by: sort, sort_direction: direction, limit, offset });
+  useOnPeriodChange(periodKey, () => setOffset(0));
+  const path = "/transactions" + query({ ...range, search: search.trim() || undefined, search_field: search.trim() ? field : undefined, review_status: review || undefined, duplicate_status: duplicate || undefined, currency: currency || undefined, sort_by: sort, sort_direction: direction, limit, offset });
   const { data, error, loading } = useApi<Page<Transaction>>(path, token, true);
   return <section><PageHeading title={m.pages.transactions[0]} description={m.pages.transactions[1]} help={contextHelp.transactions} actions={<span className="muted">{m.filters.applyHint}</span>} />
-    <div className="panel toolbar"><DayRange range={range} changed={() => setOffset(0)} search={<SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} />} />
+    <div className="panel toolbar"><PeriodBar token={token}><SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} /></PeriodBar>
     <div className="filter-bar"><label>{m.filters.review}<select value={review} onChange={(e) => setReview(e.target.value)}><option value="">{m.common.all}</option><option value="NEEDS_REVIEW">{m.statuses.NEEDS_REVIEW}</option><option value="AUTO_ACCEPTED">{m.statuses.AUTO_ACCEPTED}</option><option value="REJECTED">{m.statuses.REJECTED}</option></select></label><label>{m.filters.duplicate}<select value={duplicate} onChange={(e) => setDuplicate(e.target.value)}><option value="">{m.common.all}</option><option value="DUPLICATE">{m.transactions.duplicateItem}</option><option value="CANONICAL">{m.transactions.canonical}</option><option value="UNIQUE">{m.transactions.unique}</option><option value="COPY">{m.transactions.copies}</option></select></label><label>{m.filters.currency}<input className="short" dir="ltr" maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} /></label><label>{m.filters.sort}<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="folder_at">{m.filters.arrived}</option><option value="created_at">{m.filters.relayEntry}</option><option value="transaction_occurred_at">{m.filters.transactionDate}</option><option value="amount">{m.filters.amount}</option><option value="reference">{m.filters.reference}</option><option value="review_status">{m.filters.review}</option></select></label><label>{m.filters.order}<select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">{m.filters.newest}</option><option value="asc">{m.filters.oldest}</option></select></label></div></div>
     <Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={m.state.noTransactions} />{data && data.total > 0 && <div className="table-wrap"><table className="responsive-table"><thead><tr><th>{m.transactions.arrived}</th><th>{m.transactions.reference}</th><th>{m.transactions.amount}</th><th>{m.transactions.parties}</th><th>{m.transactions.review}</th><th>{m.transactions.duplicate}</th><th>{m.sms.column}</th><th>{m.transactions.device}</th></tr></thead><tbody>{data.items.map((item) => <tr key={item.id}><td data-label={m.transactions.arrived}><Timestamp value={item.folder_at ?? item.created_at} locale={locale} /><span className="cell-sub">{m.transactions.relayEntry} <Timestamp value={item.created_at} locale={locale} /></span></td><td data-label={m.transactions.reference}><Link aria-label={m.transactions.openEvidence + " " + (item.reference_original || item.id)} to={"/transactions/" + item.id}><Bidi>{item.reference_original || suggested(item, "reference_number") || m.transactions.noReference}</Bidi></Link>{!item.reference_original && suggested(item, "reference_number") && <span className="muted"> · {m.transactions.suggestedValue}</span>}</td><td data-label={m.transactions.amount}>{item.amount || !suggested(item, "amount") ? <Amount amount={item.amount} currency={item.currency} locale={locale} /> : <><Amount amount={suggested(item, "amount")} currency={suggested(item, "currency") || "EGP"} locale={locale} /><span className="muted"> · {m.transactions.suggestedValue}</span></>}</td><td data-label={m.transactions.parties}><div className="parties"><Party label={m.transactions.partyFrom} value={item.sender_name} guess={item.suggested_sender} settled={item.review_status !== "NEEDS_REVIEW"} /><Party label={m.transactions.partyTo} value={item.recipient_name} guess={item.suggested_recipient} settled={item.review_status !== "NEEDS_REVIEW"} /></div></td><td data-label={m.transactions.review}><StatusBadge value={item.review_status} /> <ReceiptFlags item={item} /></td><td data-label={m.transactions.duplicate}>{item.is_canonical ? m.transactions.canonical : item.duplicate_of_candidate_id ? m.transactions.duplicateItem : m.transactions.unique}</td><td data-label={m.sms.column}><SmsBadge value={item.sms_verification} />{item.sms_source && <span className={"source-tag list " + item.sms_source}>{m.sms.sources[item.sms_source]}</span>}</td><td data-label={m.transactions.device}>{item.device_name}</td></tr>)}</tbody></table></div>}{data && <Pager total={data.total} limit={limit} offset={offset} setOffset={setOffset} />}
   </section>;
@@ -295,12 +251,13 @@ function SmsMatch({ match }: { match?: { at: string | null; used_by: string | nu
 /** Receipts set aside: rejected (by a person or by Relay) or hidden as not a
  * receipt, each with a button to bring it back to Review. */
 export function SetAside({ token }: { token: string }) {
-  const { locale, messages: m } = useI18n(); const r = m.rejected; const role = useRole(); const range = useDayRange();
+  const { locale, messages: m } = useI18n(); const r = m.rejected; const role = useRole(); const { range, key: periodKey } = usePeriod();
   const [offset, setOffset] = usePersisted("rejected.offset", 0); const limit = 25;
   const [search, setSearch] = usePersisted("rejected.search", ""); const [field, setField] = usePersisted<SearchField>("rejected.searchField", "all");
   const [busy, setBusy] = useState(""); const [message, setMessage] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
-  const { data, error, loading, reload } = useApi<Page<Transaction>>("/transactions" + query({ ...range.params, search: search.trim() || undefined, search_field: search.trim() ? field : undefined, review_status: "SET_ASIDE", sort_by: "folder_at", sort_direction: "desc", limit, offset }), token, true);
+  useOnPeriodChange(periodKey, () => { setOffset(0); setPicked([]); });
+  const { data, error, loading, reload } = useApi<Page<Transaction>>("/transactions" + query({ ...range, search: search.trim() || undefined, search_field: search.trim() ? field : undefined, review_status: "SET_ASIDE", sort_by: "folder_at", sort_direction: "desc", limit, offset }), token, true);
   const reasons = m.transactions.reasons as Record<string, string>;
   const admin = can(role, "action.delete_receipts"); const shown = data?.items.map((item) => item.id) ?? [];
   const toggle = (id: string) => setPicked((now) => now.includes(id) ? now.filter((one) => one !== id) : [...now, id]);
@@ -321,7 +278,7 @@ export function SetAside({ token }: { token: string }) {
     finally { setBusy(""); }
   }
   return <section><PageHeading title={m.pages.rejected[0]} description={m.pages.rejected[1]} help={contextHelp.transactions} actions={admin && data && data.total > 0 ? <button type="button" className="danger-button" disabled={picked.length === 0 || busy === "delete"} onClick={() => void remove(picked)}>{formatMessage(r.deleteSelected, { count: picked.length })}</button> : undefined} />
-    <div className="panel toolbar"><DayRange range={range} changed={() => { setOffset(0); setPicked([]); }} search={<SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} />} /></div>
+    <div className="panel toolbar"><PeriodBar token={token}><SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} /></PeriodBar></div>
     {message && <p className="status" role="status">{message}</p>}
     <Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={r.empty} />
     {data && data.total > 0 && <div className="table-wrap"><table className="responsive-table"><thead><tr>{admin && <th><input type="checkbox" aria-label={r.selectAll} checked={shown.length > 0 && shown.every((id) => picked.includes(id))} onChange={(event) => setPicked(event.target.checked ? shown : [])} /></th>}<th>{m.transactions.arrived}</th><th>{m.transactions.device}</th><th>{m.transactions.amount}</th><th>{r.why}</th><th>{r.action}</th></tr></thead><tbody>{data.items.map((item) => <tr key={item.id}>
@@ -410,9 +367,10 @@ export function DuplicateDetail({ token }: { token: string }) {
 }
 
 export function ReviewQueue({ token }: { token: string }) {
-  const { locale, messages: m } = useI18n(); const range = useDayRange(); const [search, setSearch] = usePersisted("review.search", ""); const [field, setField] = usePersisted<SearchField>("review.searchField", "all"); const [direction, setDirection] = usePersisted("review.direction", "desc"); const [offset, setOffset] = usePersisted("review.offset", 0); const limit = 25;
+  const { locale, messages: m } = useI18n(); const { range, key: periodKey } = usePeriod(); const [search, setSearch] = usePersisted("review.search", ""); const [field, setField] = usePersisted<SearchField>("review.searchField", "all"); const [direction, setDirection] = usePersisted("review.direction", "desc"); const [offset, setOffset] = usePersisted("review.offset", 0); const limit = 25;
+  useOnPeriodChange(periodKey, () => setOffset(0));
   const [params] = useSearchParams(); const [category, setCategory] = useState(params.get("category") || "");
-  const filters = { ...range.params, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
+  const filters = { ...range, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
   const { data, error, loading, reload } = useApi<Page<Transaction>>("/review-queue" + query({ ...filters, category: category || undefined, sort_direction: direction, limit, offset }), token, true);
   const { data: counts } = useApi<Record<string, number>>("/review-queue/categories" + query(filters), token, true);
   const tabs: [string, string][] = [["", m.review.categories.all], ["ready", m.review.categories.ready], ["missing", m.review.categories.missing], ["duplicate", m.review.categories.duplicate], ["in_progress", m.review.categories.in_progress], ["done", m.review.categories.done]];
@@ -427,7 +385,7 @@ export function ReviewQueue({ token }: { token: string }) {
   }
   // One strip: search, period and order on a line, the categories under them.
   return <section><PageHeading title={m.pages.review[0]} description={m.review.oldestHint} help={contextHelp.review} />
-    <div className="panel toolbar"><DayRange range={range} changed={() => setOffset(0)} search={<SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} />} extra={<label className="order-box"><span className="order-label">{m.filters.order}</span><select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">{m.filters.newest}</option><option value="asc">{m.filters.oldest}</option></select></label>} />
+    <div className="panel toolbar"><PeriodBar token={token}><div className="filter-bar"><SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "reference", "name", "device"]} /><label className="order-box"><span className="order-label">{m.filters.order}</span><select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="desc">{m.filters.newest}</option><option value="asc">{m.filters.oldest}</option></select></label></div></PeriodBar>
     <div className="category-tabs" role="tablist" aria-label={m.review.categories.label}>{tabs.map(([key, label]) => { const count = key ? counts?.[key] : total; return <button key={key || "all"} type="button" role="tab" aria-selected={category === key} className={category === key ? "active" : ""} onClick={() => { setCategory(key); setOffset(0); }}>{label}{count !== undefined && <span className="count">{count}</span>}</button>; })}</div>
     {category && <p className="hint">{(m.review.categories.hints as Record<string, string>)[category]}{category === "duplicate" && <> <Link to="/duplicates">{m.review.openDuplicates}</Link></>}</p>}</div>{copies && data && data.total > 0 && <div className="bulk-bar"><label className="check-all"><input type="checkbox" checked={data.items.length > 0 && data.items.every((item) => picked.includes(item.id))} onChange={(event) => setPicked(event.target.checked ? data.items.map((item) => item.id) : [])} /> {m.compare.selectAll}</label><button type="button" className="danger-button" disabled={picked.length === 0} onClick={() => void rejectCopies()}>{formatMessage(m.compare.rejectSelected, { count: picked.length })}</button></div>}{notice && <p className="status" role="status">{notice}</p>}<Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={m.state.noReview} />{data && data.total > 0 && <div className="card-list">{repeatGroups(data.items).map(([item, ...rest]) => { const ids = [item, ...rest].filter((one) => one.similar_to).map((one) => one.id); const mine = ids.length ? ids : [item.id]; const on = mine.every((one) => picked.includes(one)); return <article className="record-card review-row clickable" key={item.id}>{copies && <input type="checkbox" className="card-check" aria-label={m.compare.select} checked={on} onChange={() => setPicked((now) => on ? now.filter((one) => !mine.includes(one)) : [...new Set([...now, ...mine])])} />}<div><h2><Link className="card-link" to={"/transactions/" + item.id}><Bidi>{item.reference_original || suggested(item, "reference_number") || m.review.needsReview}</Bidi></Link></h2><p className="subhead">{m.transactions.arrived} <Timestamp value={item.folder_at ?? item.created_at} locale={locale} /> · {item.device_name}</p><p><Amount amount={item.amount ?? suggested(item, "amount")} currency={item.currency ?? suggested(item, "currency") ?? "EGP"} locale={locale} />{!item.amount && suggested(item, "amount") && <span className="muted"> · {m.transactions.suggestedValue}</span>} <ReceiptFlags item={item} />{rest.length > 0 && <> <span className="badge warning">{formatMessage(m.transactions.groupCount, { count: rest.length + 1 })}</span>{!item.similar_to && <Link className="similar-link" to={"/compare/" + rest[0].id}>{m.transactions.compareSimilar}</Link>}</>}</p></div><ExceptionSummary receipt={item} /></article>; })}</div>}{data && <Pager total={data.total} limit={limit} offset={offset} setOffset={setOffset} />}{dialog}</section>;
 }

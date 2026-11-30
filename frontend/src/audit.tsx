@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { downloadExport, query } from "./api";
-import { DateTimeFields, PageHeading, Pager, Status } from "./components/Layout";
+import { PageHeading, Pager, Status } from "./components/Layout";
+import { useOnPeriodChange, usePeriod } from "./period";
+import { PeriodBar } from "./shiftBar";
 import { SearchBar, type SearchField } from "./components/SearchBar";
 import { Icon } from "./components/Brand";
 import { Bidi } from "./components/Product";
 import { usePersisted } from "./filters";
-import { cairoDate, useApi } from "./hooks";
+import { useApi } from "./hooks";
 import { useI18n } from "./i18n";
 import type { Page } from "./types";
 
@@ -18,14 +20,15 @@ const TONES: Record<string, string> = { confirmed: "success", rejected: "danger"
 /** Who confirmed, rejected or sent back each receipt, and when. */
 export function AuditTrail({ token }: { token: string }) {
   const { locale, messages: m } = useI18n(); const a = m.audit;
-  const [dateFrom, setDateFrom] = usePersisted("day.dateFrom", () => cairoDate()); const [dateTo, setDateTo] = usePersisted("day.dateTo", () => cairoDate());
-  const [timeFrom, setTimeFrom] = usePersisted("day.timeFrom", "00:00"); const [timeTo, setTimeTo] = usePersisted("day.timeTo", "23:59");
+  // The period is the shared one: the same shift, day or range as on the dashboard.
+  const { range, key: periodKey } = usePeriod();
   const [actor, setActor] = usePersisted("audit.actor", ""); const [action, setAction] = usePersisted("audit.action", ""); const [offset, setOffset] = usePersisted("audit.offset", 0); const limit = 50;
   const [message, setMessage] = useState("");
   const [search, setSearch] = usePersisted("audit.search", ""); const [field, setField] = usePersisted<SearchField>("audit.searchField", "all");
-  const filters = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined, actor: actor || undefined, action: action || undefined, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
+  const filters = { ...range, actor: actor || undefined, action: action || undefined, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
   const { data, error, loading } = useApi<AuditPage>("/audit-trail" + query({ ...filters, limit, offset }), token, true);
   const reset = (apply: () => void) => { apply(); setOffset(0); };
+  useOnPeriodChange(periodKey, () => setOffset(0));
   const money = (row: AuditRow) => row.amount ? Number(row.amount).toLocaleString(locale === "ar" ? "ar-EG" : "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (row.currency || "") : "—";
   const reasons = m.transactions.reasons as Record<string, string>;
   const reasonText = (reason: string | null) => reason ? reasons[reason] ?? reasons["hidden_" + reason] ?? reason : "";
@@ -34,10 +37,10 @@ export function AuditTrail({ token }: { token: string }) {
   async function exportExcel() { setMessage(m.reports.preparing); try { await downloadExport("/audit-trail/export.xlsx" + query({ ...filters, language: locale }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); } }
   // Export beside the title; search and every filter in one strip.
   return <section><PageHeading title={m.pages.audit[0]} description={m.pages.audit[1]} help="audit-trail" actions={<button type="button" className="quiet-button with-icon" onClick={exportExcel}><Icon name="download" size={18} />{a.export}</button>} />
-    <div className="panel toolbar"><div className="filter-bar"><SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} /><DateTimeFields dateFrom={dateFrom} dateTo={dateTo} timeFrom={timeFrom} timeTo={timeTo} set={(df, dt, tf, tt) => reset(() => { setDateFrom(df); setDateTo(dt); setTimeFrom(tf); setTimeTo(tt); })} />
+    <div className="panel toolbar"><PeriodBar token={token}><div className="filter-bar"><SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} />
       <label>{a.by}<select value={actor} onChange={(e) => reset(() => setActor(e.target.value))}><option value="">{a.everyone}</option><option value="automatic">{a.automatic}</option>{(data?.actors ?? []).map((email) => <option key={email} value={email}>{email}</option>)}</select></label>
       <label>{a.action}<select value={action} onChange={(e) => reset(() => setAction(e.target.value))}><option value="">{a.allActions}</option>{Object.entries(a.actions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-</div>
+</div></PeriodBar>
       <p className="hint">{a.hint}</p>{message && <p className="hint" role="status">{message}</p>}</div>
     {data && <div className="metric-grid strip">
       <article className="metric"><span>{a.total}</span><strong><Bidi>{data.total}</Bidi></strong></article>

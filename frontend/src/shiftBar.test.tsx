@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cairoDate } from "./hooks";
 import { I18nProvider } from "./i18n";
-import { Dashboard } from "./pages";
+import { Dashboard, Transactions } from "./pages";
 import { ThemeProvider } from "./preferences";
 
 const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } }));
@@ -21,6 +21,7 @@ function mount() {
     const url = String(request);
     if (url.includes("/shifts")) return json({ items: url.includes("date_from=") ? week : [], open });
     if (url.includes("/dashboard")) return json(dashboard);
+    if (url.includes("/transactions")) return json({ items: [], total: 0, limit: 50, offset: 0 });
     return json({});
   });
   render(<ThemeProvider><I18nProvider><MemoryRouter><Dashboard token="t" /></MemoryRouter></I18nProvider></ThemeProvider>);
@@ -50,8 +51,42 @@ describe("Dashboard shift bar", () => {
 
   it("opens older shifts as a month calendar", async () => {
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /Older shifts/ }));
+    const more = await screen.findByRole("button", { name: "Older shifts · Period" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: /Pick a day/ }));
     const sheet = await screen.findByRole("dialog", { name: "Older shifts" });
     expect(within(sheet).getByRole("button", { name: "Previous month" })).toBeInTheDocument();
+  });
+
+  it("shows a whole day when its title is picked", async () => {
+    const fetcher = mount();
+    const bar = await screen.findByRole("group", { name: "Shifts" });
+    fireEvent.click(within(bar).getByRole("button", { name: /^Yesterday ·/ }));
+    await waitFor(() => expect(dashboardUrls(fetcher).some((url) => url.includes(`date_from=${yesterday}`) && url.includes(`date_to=${yesterday}`) && url.includes("time_from=00%3A00") && url.includes("time_to=23%3A59"))).toBe(true));
+    expect(screen.getByText(/whole day/)).toBeInTheDocument();
+  });
+
+  it("shows a range of days from Period", async () => {
+    const fetcher = mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Older shifts · Period" }));
+    fireEvent.click(screen.getByRole("button", { name: /From a day to a day/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Period" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Last 7 days" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Show this period" }));
+    const first = cairoDate(6);
+    await waitFor(() => expect(dashboardUrls(fetcher).some((url) => url.includes(`date_from=${first}`) && url.includes(`date_to=${today}`))).toBe(true));
+    // The chip goes back to the open shift.
+    fireEvent.click(screen.getByRole("button", { name: "Back to the open shift" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close shift 3" })).toBeInTheDocument());
+  });
+
+  it("keeps the chosen shift when another page opens", async () => {
+    const fetcher = mount();
+    fireEvent.click(within(await screen.findByRole("group", { name: "Shifts" })).getByRole("button", { name: /Shift 2/ }));
+    cleanup();
+    render(<ThemeProvider><I18nProvider><MemoryRouter><Transactions token="t" /></MemoryRouter></I18nProvider></ThemeProvider>);
+    await waitFor(() => expect(fetcher.mock.calls.map(([request]) => String(request)).some((url) => url.includes("/transactions?") && url.includes("time_from=07%3A00") && url.includes("time_to=15%3A59"))).toBe(true));
   });
 });

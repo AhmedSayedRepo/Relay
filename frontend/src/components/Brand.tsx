@@ -41,6 +41,7 @@ const paths: Record<string, ReactNode> = {
   search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   logout: <><path d="M14.5 4.5H18a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-3.5" /><path d="M10 8l-4 4 4 4" /><path d="M6 12h10" /></>,
   chevron: <><path d="m7 10 5 5 5-5" /></>,
+  range: <><rect x="3.5" y="5.5" width="17" height="14" rx="2.5" /><path d="M3.5 10h17" /><path d="M7.5 15h9M9.5 13l-2 2 2 2M14.5 13l2 2-2 2" /></>,
   users: <><circle cx="9" cy="8.5" r="3.5" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><path d="M16 5.5a3.5 3.5 0 0 1 0 6.5" /><path d="M18 14.3c1.8.8 3 2.6 3 4.7" /></>,
 };
 
