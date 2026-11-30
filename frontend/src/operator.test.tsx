@@ -113,11 +113,17 @@ describe("Sprint 7 operator experience", () => {
     expect(screen.getByText(/2,501/).closest("bdi")).toHaveAttribute("dir", "ltr");
     expect(screen.getByText("أحمد علي")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "IPN-123" } }); fireEvent.change(screen.getByLabelText("Search in"), { target: { value: "reference" } });
+    // The filters live in the Filters menu now; each one shows as a chip.
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     fireEvent.change(screen.getByLabelText("Review"), { target: { value: "NEEDS_REVIEW" } });
     fireEvent.change(screen.getByLabelText("Duplicate"), { target: { value: "DUPLICATE" } });
     fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "egp" } });
     fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "reference" } });
     await waitFor(() => expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/search=IPN-123.*search_field=reference.*review_status=NEEDS_REVIEW.*duplicate_status=DUPLICATE.*currency=EGP.*sort_by=reference/), expect.any(Object)));
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 results" }));
+    expect(screen.getByRole("button", { name: "Filters, 4 in use" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove filter Currency: EGP" }));
+    expect(screen.getByRole("button", { name: "Filters, 3 in use" })).toBeInTheDocument();
   });
 
   it("shows protected evidence and fails closed without a trust projection", async () => {

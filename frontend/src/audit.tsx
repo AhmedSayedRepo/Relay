@@ -4,6 +4,7 @@ import { downloadExport, query } from "./api";
 import { PageHeading, Pager, Status } from "./components/Layout";
 import { useOnPeriodChange, usePeriod } from "./period";
 import { PeriodBar } from "./shiftBar";
+import { FilterMenu } from "./components/FilterMenu";
 import { SearchBar, type SearchField } from "./components/SearchBar";
 import { Icon } from "./components/Brand";
 import { Bidi } from "./components/Product";
@@ -37,10 +38,10 @@ export function AuditTrail({ token }: { token: string }) {
   async function exportExcel() { setMessage(m.reports.preparing); try { await downloadExport("/audit-trail/export.xlsx" + query({ ...filters, language: locale }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); } }
   // Export beside the title; search and every filter in one strip.
   return <section><PageHeading title={m.pages.audit[0]} description={m.pages.audit[1]} help="audit-trail" actions={<button type="button" className="quiet-button with-icon" onClick={exportExcel}><Icon name="download" size={18} />{a.export}</button>} />
-    <div className="panel toolbar"><PeriodBar token={token}><div className="filter-bar"><SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} />
-      <label>{a.by}<select value={actor} onChange={(e) => reset(() => setActor(e.target.value))}><option value="">{a.everyone}</option><option value="automatic">{a.automatic}</option>{(data?.actors ?? []).map((email) => <option key={email} value={email}>{email}</option>)}</select></label>
-      <label>{a.action}<select value={action} onChange={(e) => reset(() => setAction(e.target.value))}><option value="">{a.allActions}</option>{Object.entries(a.actions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-</div></PeriodBar>
+    <div className="panel toolbar"><PeriodBar token={token}><FilterMenu total={data?.total} search={<SearchBar value={search} onChange={(v) => { setSearch(v); setOffset(0); }} field={field} onField={(f) => { setField(f); setOffset(0); }} fields={["amount", "name", "person"]} />} fields={[
+      { key: "by", label: a.by, value: actor, empty: "", set: (v) => reset(() => setActor(v)), options: [["", a.everyone], ["automatic", a.automatic], ...(data?.actors ?? []).map((email): [string, string] => [email, email])] },
+      { key: "action", label: a.action, value: action, empty: "", set: (v) => reset(() => setAction(v)), options: [["", a.allActions], ...Object.entries(a.actions)] },
+    ]} /></PeriodBar>
       <p className="hint">{a.hint}</p>{message && <p className="hint" role="status">{message}</p>}</div>
     {data && <div className="metric-grid strip">
       <article className="metric"><span>{a.total}</span><strong><Bidi>{data.total}</Bidi></strong></article>

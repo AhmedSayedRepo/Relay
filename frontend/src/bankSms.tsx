@@ -5,6 +5,7 @@ import { query } from "./api";
 import { PageHeading, Pager, Status } from "./components/Layout";
 import { useOnPeriodChange, usePeriod } from "./period";
 import { PeriodBar } from "./shiftBar";
+import { FilterMenu } from "./components/FilterMenu";
 import { SearchBar, type SearchField } from "./components/SearchBar";
 import { Bidi } from "./components/Product";
 import { contextHelp } from "./help/topics";
@@ -42,9 +43,10 @@ export function BankSms({ token }: { token: string }) {
   useOnPeriodChange(periodKey, () => setOffset(0));
   // Phone status beside the title; search and every filter in one strip.
   return <section><PageHeading title={m.pages.bankSms[0]} description={m.pages.bankSms[1]} help={contextHelp.devices} actions={smsPhones.length > 0 ? <div className="phone-status" title={b.connectionHint}>{smsPhones.map((item) => { const state = connection(item.last_seen_at); return <span key={String(item.id)} className={"badge " + (state.on ? "success" : "danger")}>{String(item.name ?? "")}: {state.text}</span>; })}</div> : undefined} />
-    <div className="panel toolbar"><PeriodBar token={token}><div className="filter-bar"><SearchBar value={search} onChange={(v) => reset(() => setSearch(v))} field={field} onField={(f) => reset(() => setField(f))} fields={["amount", "name", "device"]} />
-      <label>{b.phone}<select value={device} onChange={(e) => reset(() => setDevice(e.target.value))}><option value="">{b.allPhones}</option>{phones.map((item) => <option key={String(item.id)} value={String(item.id)}>{String(item.name ?? "")}</option>)}</select></label>
-      <label>{b.status}<select value={status} onChange={(e) => reset(() => setStatus(e.target.value))}><option value="">{b.allStatuses}</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div></PeriodBar>
+    <div className="panel toolbar"><PeriodBar token={token}><FilterMenu total={data?.total} search={<SearchBar value={search} onChange={(v) => reset(() => setSearch(v))} field={field} onField={(f) => reset(() => setField(f))} fields={["amount", "name", "device"]} />} fields={[
+      { key: "phone", label: b.phone, value: device, empty: "", set: (v) => reset(() => setDevice(v)), options: [["", b.allPhones], ...phones.map((item): [string, string] => [String(item.id), String(item.name ?? "")])] },
+      { key: "status", label: b.status, value: status, empty: "", set: (v) => reset(() => setStatus(v)), options: [["", b.allStatuses], ...Object.entries(labels)] },
+    ]} /></PeriodBar>
       <p className="hint">{b.hint}</p></div>
     {data && <div className="metric-grid strip">
       {(["MATCHED", "UNUSED", "NO_AMOUNT"] as const).map((key) => <article key={key} className="metric"><span>{labels[key]}</span><strong><Bidi>{Number(data.counts?.[key]) || 0}</Bidi></strong></article>)}

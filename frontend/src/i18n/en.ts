@@ -50,6 +50,7 @@ export const en = {
     noTransactions: "No transactions in this range.", noDuplicates: "No duplicate groups in this range.", noReview: "No receipts currently need review.",
     noProcessing: "No processing jobs match this state.", noDevices: "No enrolled devices are visible.",
   },
+  filterMenu: { button: "Filters", buttonCount: "Filters, {count} in use", title: "Filters", clear: "Clear filters", clearAll: "Clear all", done: "Done", show: "Show {count} results", remove: "Remove filter {name}: {value}" },
   filters: {
     search: "Search", searchTransactions: "Reference, sender, or recipient", searchReferences: "Search references",
     from: "From", to: "To", review: "Review", duplicate: "Duplicate", currency: "Currency", sort: "Sort",

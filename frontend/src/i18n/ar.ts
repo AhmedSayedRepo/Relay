@@ -52,6 +52,7 @@ export const ar = {
     noTransactions: "لا توجد معاملات في هذا النطاق.", noDuplicates: "لا توجد مجموعات مكررة في هذا النطاق.", noReview: "لا توجد إيصالات تحتاج إلى مراجعة حالياً.",
     noProcessing: "لا توجد مهام معالجة تطابق هذه الحالة.", noDevices: "لا توجد أجهزة مسجّلة ظاهرة.",
   },
+  filterMenu: { button: "فلاتر", buttonCount: "فلاتر، {count} مستخدمة", title: "فلاتر", clear: "امسح الفلاتر", clearAll: "امسح الكل", done: "تم", show: "اعرض {count} نتيجة", remove: "احذف فلتر {name}: {value}" },
   filters: {
     search: "بحث", searchTransactions: "المرجع أو المرسل أو المستلم", searchReferences: "البحث في المراجع",
     from: "من", to: "إلى", review: "المراجعة", duplicate: "التكرار", currency: "العملة", sort: "الترتيب",
