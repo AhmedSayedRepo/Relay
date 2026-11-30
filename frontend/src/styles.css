@@ -890,10 +890,10 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 
 /* Any row that scrolls sideways fades on the side that still hides more
    (SwipeFades sets more-start / more-end), so a swipe is never a secret. */
-:is(.category-tabs, .shift-strip, .table-wrap, .journey):is(.more-start, .more-end) { --toward-end: right; --fade-start: #000; --fade-end: #000; mask-image: linear-gradient(to var(--toward-end), var(--fade-start) 0, #000 2.5rem, #000 calc(100% - 3rem), var(--fade-end) 100%); }
-[dir="rtl"] :is(.category-tabs, .shift-strip, .table-wrap, .journey):is(.more-start, .more-end) { --toward-end: left; }
-:is(.category-tabs, .shift-strip, .table-wrap, .journey).more-end { --fade-end: transparent; }
-:is(.category-tabs, .shift-strip, .table-wrap, .journey).more-start { --fade-start: transparent; }
+:is(.table-wrap, .journey):is(.more-start, .more-end) { --toward-end: right; --fade-start: #000; --fade-end: #000; mask-image: linear-gradient(to var(--toward-end), var(--fade-start) 0, #000 2.5rem, #000 calc(100% - 3rem), var(--fade-end) 100%); }
+[dir="rtl"] :is(.table-wrap, .journey):is(.more-start, .more-end) { --toward-end: left; }
+:is(.table-wrap, .journey).more-end { --fade-end: transparent; }
+:is(.table-wrap, .journey).more-start { --fade-start: transparent; }
 
 /* ── Dashboard shift bar: the last week of shifts, grouped by day, newest
    first; older ones in a month calendar. ── */
@@ -1012,3 +1012,21 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
   .period-more .older-shifts { flex: none; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .period-more { animation: none; } }
+/* Swiping on phones. The shift bar and the category row scroll freely (no
+   snapping back near the end), and their edge fades are two sticky
+   overlays instead of a mask: a mask on a scroller makes the phone repaint
+   it on every frame, which is what made the swipe stutter. */
+.shift-strip.by-day, .panel.toolbar .category-tabs { scroll-snap-type: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.shift-strip.by-day { --row-gap: 1rem; }
+.category-tabs { --row-gap: .5rem; }
+.shift-strip.by-day::before, .shift-strip.by-day::after, .category-tabs::before, .category-tabs::after {
+  content: ""; position: sticky; z-index: 3; flex: none; align-self: stretch; width: 2.75rem; pointer-events: none; opacity: 0; transition: opacity .2s ease;
+  background: linear-gradient(to var(--toward-end, right), var(--surface), color-mix(in srgb, var(--surface) 0%, transparent));
+}
+[dir="rtl"] :is(.shift-strip.by-day, .category-tabs) { --toward-end: left; }
+.shift-strip.by-day::before, .category-tabs::before { order: -1; inset-inline-start: 0; margin-inline-end: calc(-2.75rem - var(--row-gap)); }
+.shift-strip.by-day::after, .category-tabs::after { order: 99; inset-inline-end: 0; margin-inline-start: calc(-2.75rem - var(--row-gap)); transform: scaleX(-1); }
+.shift-strip.by-day.more-start::before, .category-tabs.more-start::before, .shift-strip.by-day.more-end::after, .category-tabs.more-end::after { opacity: 1; }
+.shift-strip.by-day .shift-day, .shift-strip.by-day > .older-shifts { scroll-snap-align: none; }
+.shift-strip.by-day .shift-card, .panel.toolbar .category-tabs button { scroll-snap-align: none; }
+@media (min-width: 681px) { .category-tabs::before, .category-tabs::after { display: none; } }
