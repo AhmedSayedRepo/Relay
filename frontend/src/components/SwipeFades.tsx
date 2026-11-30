@@ -24,8 +24,13 @@ export function SwipeFades() {
     const all = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => document.querySelectorAll<HTMLElement>(ROWS).forEach(mark)); };
     // At most once a frame per row, never inside the scroll event itself.
     const due = new Set<HTMLElement>(); let pending = 0;
+    // While a row moves, "scrolling" rests anything animated inside it.
+    const resting = new Map<HTMLElement, number>();
     const scrolled = (event: Event) => {
       const row = event.target; if (!(row instanceof HTMLElement) || !row.matches(ROWS)) return;
+      if (!resting.has(row)) row.classList.add("scrolling");
+      window.clearTimeout(resting.get(row));
+      resting.set(row, window.setTimeout(() => { row.classList.remove("scrolling"); resting.delete(row); }, 200));
       due.add(row);
       if (!pending) pending = requestAnimationFrame(() => { pending = 0; due.forEach(mark); due.clear(); });
     };
@@ -34,7 +39,7 @@ export function SwipeFades() {
     const changes = new MutationObserver(all);
     changes.observe(document.body, { childList: true, subtree: true, characterData: true });
     all();
-    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(pending); document.removeEventListener("scroll", scrolled, { capture: true }); window.removeEventListener("resize", all); changes.disconnect(); };
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(pending); resting.forEach((timer) => window.clearTimeout(timer)); document.removeEventListener("scroll", scrolled, { capture: true }); window.removeEventListener("resize", all); changes.disconnect(); };
   }, []);
   return null;
 }
