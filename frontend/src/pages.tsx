@@ -15,7 +15,7 @@ import { formatMessage, useI18n, type Locale } from "./i18n";
 import type { Messages } from "./i18n/en";
 import type { DashboardData, DuplicateGroup, Job, Json, Page, PhoneHealth, Transaction } from "./types";
 import { can, canReview, useRole } from "./role";
-import { usePersisted } from "./filters";
+import { presetFilters, usePersisted } from "./filters";
 import { FilterMenu } from "./components/FilterMenu";
 import { usePeriod, useOnPeriodChange } from "./period";
 import { PeriodBar } from "./shiftBar";
@@ -59,9 +59,10 @@ function MoneyValue({ totals, locale }: { totals: Money | undefined; locale: Loc
 }
 
 /** A dashboard number; the whole card opens its list when `to` is set. */
-function MetricCard({ to, tone = "", label, value, hint, tip }: { to: string; tone?: string; label: string; value: ReactNode; hint?: ReactNode; tip?: string }) {
+function MetricCard({ to, tone = "", label, value, hint, tip, filters }: { to: string; tone?: string; label: string; value: ReactNode; hint?: ReactNode; tip?: string; filters?: Record<string, unknown> }) {
   const body = <><span>{label}</span><strong>{value}</strong>{hint && <small>{hint}</small>}</>;
-  return to ? <Link className={"metric metric-link " + tone} to={to} title={tip}>{body}</Link> : <article className={"metric " + tone} title={tip}>{body}</article>;
+  // The list opens on the same period with this card's own filter (and no leftover ones).
+  return to ? <Link className={"metric metric-link " + tone} to={to} title={tip} onClick={() => { if (filters) presetFilters(filters); }}>{body}</Link> : <article className={"metric " + tone} title={tip}>{body}</article>;
 }
 
 type Alert = { key: string; kind: "silent_phone" | "sms_without_receipt" | "old_receipt" | "old_app" | "rejected_with_sms" | "no_instapay"; count?: number; version?: string; latest?: string; id?: string; device?: string; amount?: string | null; currency?: string; reference?: string | null; since?: string | null; health?: PhoneHealth | null; reason?: "reference" | "date" | null; paid_on?: string | null; first_seen?: string | null };
@@ -160,12 +161,12 @@ function DashboardNumbers({ token, range }: { token: string; range: { date_from:
   return <>
     <Status loading={loading} error={error} />{data && <>
       <div className="metric-grid">
-        <MetricCard to={can(role, "page.bank_sms") ? "/bank-sms" : ""} tone="money" label={d.smsReceived} tip={d.tips.smsReceived} value={<MoneyValue totals={data.bank_sms_received_totals} locale={locale} />} hint={formatMessage(d.smsReceivedHint, { count: n(data.bank_sms_received_count) })} />
-        <MetricCard to="/transactions" label={d.confirmedTotal} tip={d.tips.confirmedTotal} value={<MoneyValue totals={data.totals_by_currency} locale={locale} />} hint={<>{formatMessage(d.receiptsCount, { count: n(data.final_transaction_count) })} · {d.autoConfirmed} <Bidi>{n(data.auto_confirmed_count)}</Bidi> · {d.manualConfirmed} <Bidi>{n(data.manual_confirmed_count)}</Bidi></>} />
-        <MetricCard to={can(role, "page.review") ? "/review" : ""} tone="review" label={d.notConfirmed} tip={d.tips.notConfirmed} value={<MoneyValue totals={data.review_totals_by_currency} locale={locale} />} hint={<>{formatMessage(d.receiptsCount, { count: n(data.needs_review_count) })}{canReview(role) ? <> · {d.openReview}</> : null}</>} />
-        <MetricCard to={can(role, "page.bank_sms") ? "/bank-sms" : ""} label={d.smsMatchedCard} tip={d.tips.smsMatched} value={<Bidi>{n(sms.VERIFIED)}</Bidi>} hint={formatMessage(n(data.rejected_count) ? d.smsMatchedHintRejected : d.smsMatchedHint, { count: received, rejected: n(data.rejected_count) })} />
+        <MetricCard to={can(role, "page.bank_sms") ? "/bank-sms" : ""} filters={{ "sms.search": "", "sms.status": "", "sms.device": "", "sms.offset": 0 }} tone="money" label={d.smsReceived} tip={d.tips.smsReceived} value={<MoneyValue totals={data.bank_sms_received_totals} locale={locale} />} hint={formatMessage(d.smsReceivedHint, { count: n(data.bank_sms_received_count) })} />
+        <MetricCard to="/transactions" filters={{ "transactions.search": "", "transactions.review": "AUTO_ACCEPTED", "transactions.duplicate": "", "transactions.currency": "", "transactions.offset": 0 }} label={d.confirmedTotal} tip={d.tips.confirmedTotal} value={<MoneyValue totals={data.totals_by_currency} locale={locale} />} hint={<>{formatMessage(d.receiptsCount, { count: n(data.final_transaction_count) })} · {d.autoConfirmed} <Bidi>{n(data.auto_confirmed_count)}</Bidi> · {d.manualConfirmed} <Bidi>{n(data.manual_confirmed_count)}</Bidi></>} />
+        <MetricCard to={can(role, "page.review") ? "/review" : ""} filters={{ "review.search": "", "review.offset": 0 }} tone="review" label={d.notConfirmed} tip={d.tips.notConfirmed} value={<MoneyValue totals={data.review_totals_by_currency} locale={locale} />} hint={<>{formatMessage(d.receiptsCount, { count: n(data.needs_review_count) })}{canReview(role) ? <> · {d.openReview}</> : null}</>} />
+        <MetricCard to={can(role, "page.bank_sms") ? "/bank-sms" : ""} filters={{ "sms.search": "", "sms.status": "MATCHED", "sms.device": "", "sms.offset": 0 }} label={d.smsMatchedCard} tip={d.tips.smsMatched} value={<Bidi>{n(sms.VERIFIED)}</Bidi>} hint={formatMessage(n(data.rejected_count) ? d.smsMatchedHintRejected : d.smsMatchedHint, { count: received, rejected: n(data.rejected_count) })} />
         <MetricCard to="/duplicates" tone="duplicate" label={d.duplicatesConfirmed} tip={d.tips.duplicatesConfirmed} value={<Bidi>{data.duplicate_group_count}</Bidi>} hint={d.duplicatesConfirmedHint} />
-        <MetricCard to={can(role, "page.review") ? "/review?category=duplicate" : ""} tone="duplicate" label={d.duplicatesPossible} tip={d.tips.duplicatesPossible} value={<Bidi>{n(workload?.duplicate)}</Bidi>} hint={d.duplicatesPossibleHint} />
+        <MetricCard to={can(role, "page.review") ? "/review?category=duplicate" : ""} filters={{ "review.search": "", "review.offset": 0 }} tone="duplicate" label={d.duplicatesPossible} tip={d.tips.duplicatesPossible} value={<Bidi>{n(workload?.duplicate)}</Bidi>} hint={d.duplicatesPossibleHint} />
       </div>
       <div className="two-column">
       <Workload queue={queue} waiting={waiting} sms={sms} unused={n(data.bank_sms_unused_count)} role={role} /><Alerts token={token} /></div>
