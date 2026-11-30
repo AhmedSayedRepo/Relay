@@ -1,6 +1,7 @@
 """Automatic confirmation: an incoming bank SMS with the same amount on the
 same day backs up a receipt; everything else waits for review."""
 
+import copy
 from datetime import datetime, timedelta
 from itertools import count, cycle
 from uuid import UUID
@@ -1469,3 +1470,77 @@ async def test_a_rejected_receipt_is_restored_and_confirmed_with_its_sms(
         json={"sms_event_id": items[0]["event_id"]},
     )
     assert again.status_code == 409
+
+
+SMS_PHOTO_TEXT = (
+    "يرجى العلم انه تم خصم 500 جنيه من حسابك 2026-11-29 10:05 "
+    "رقم مرجعي FT26334AB12C\n"
+    "يرجى العلم انه تم تحويل مبلغ 3,000.00 جنيه من حسابك رقم ***123 "
+    "بتاريخ 2026-11-30 19:37 رقم مرجعي FT26335CD19D"
+)
+
+
+def test_a_photo_of_a_bank_sms_is_read_as_a_receipt() -> None:
+    from relay.infrastructure.text_recheck import sms_photo
+
+    # Several messages in one photo: the last one is the transfer shown.
+    read = signals(SMS_PHOTO_TEXT)
+    assert read["receipt"] and read["sms_photo"]
+    assert read["values"] == {
+        "amount": "3000.00",
+        "currency": "EGP",
+        "date": "2026-11-30",
+        "time": "19:37:00",
+        "reference_number": "FT26335CD19D",
+    }
+    assert sms_photo("تم التحويل بنجاح\n3,000.00 EGP") is None
+
+
+async def test_a_bank_sms_photo_of_a_confirmed_transfer_is_its_copy(
+    client, auth_headers, app, monkeypatch
+):
+    from relay.infrastructure import text_recheck
+    from relay.infrastructure.cli import text_pass
+
+    receipt, _ = await run_receipt(client, auth_headers, app, "sms-photo-a")
+    photo, _ = await run_receipt(client, auth_headers, app, "sms-photo-b")
+    bundle = await _link_sms(client, auth_headers, [receipt, photo], "sms-photo-ph")
+    await _send_sms(
+        client, bundle, "notice: You have received EGP 3,000.00 via InstaPay", _now()
+    )
+    # The layout reader rejects the SMS photo; the receipt reads normally.
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        row.review_status = "REJECTED"
+        row.receipt_type = "UNKNOWN_RECEIPT"
+        row.reviewed_result = None
+        # Nothing on it was readable as an InstaPay receipt.
+        resolution = copy.deepcopy(row.resolution_result)
+        for field in resolution["fields"].values():
+            if isinstance(field, dict):
+                field["value"] = None
+        row.resolution_result = resolution
+        await session.commit()
+    same = {"amount": "3000.00", "currency": "EGP", "reference_number": "FT26335CD19D"}
+    await model_suggest(
+        app.state.database, app.state.object_storage, FakeReader(same), 10
+    )
+    monkeypatch.setattr(text_recheck, "assess", lambda *args: signals(SMS_PHOTO_TEXT))
+    counts = await text_pass(
+        app.state.database, app.state.object_storage, None, ("eng",), 4
+    )
+    assert counts["reopened"] == 1
+    detail = await _detail(client, auth_headers, photo)
+    fields = detail["resolution_result"]["fields"]
+    assert fields["reference_number"]["value"] == "FT26335CD19D"
+    assert fields["amount"]["value"] == "3000.00"
+    # One transfer, two pictures: counted once.
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 1 and counts["copies"] == 1
+    async with app.state.database.session() as session:
+        one = await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
+        two = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        assert one.review_status == "AUTO_ACCEPTED"
+        assert two.resolution_result["copy_of"] == receipt["id"]
