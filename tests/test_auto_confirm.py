@@ -1554,6 +1554,12 @@ SMS_PHOTO_TWO_MESSAGES = (
     "بتاريخ 19:37 2026-11-30 إلى\nYOUSSEF M..... Y...... M برقم\n"
     "مرجعي FT26335CD19D\nللمزيد، يرجي الاتصال بـ\n19666\nرسالة نصية • SMS"
 )
+# The same photo as the reader returns right-to-left lines: words out of order.
+SMS_PHOTO_OUT_OF_ORDER = (
+    "FT26335NJSGG مرجعي\nيرجى العلم أنه تم خصم مبلغ\nEGP 3000.00 من حساب\n"
+    "19:37 2026-11-30 بتاريخ إلى\nبرقم YOUSSEF M..... Y...... M\n"
+    "FT26335CD19D مرجعي\nللمزيد، يرجي الاتصال بـ 19666"
+)
 
 
 def test_a_bank_sms_photo_names_the_recipient_of_its_own_message() -> None:
@@ -1568,6 +1574,9 @@ def test_a_bank_sms_photo_names_the_recipient_of_its_own_message() -> None:
     assert read["values"]["reference_number"] == "FT26335CD19D"
     owner = ("YOUSSEF", "01003405232")
     assert recipient_check(SMS_PHOTO_TWO_MESSAGES, *owner, True) == "match"
+    mixed = signals(SMS_PHOTO_OUT_OF_ORDER)
+    assert mixed["values"]["reference_number"] == "FT26335CD19D"
+    assert mixed["parties"] == {"recipient_name": "YOUSSEF M..... Y...... M"}
 
 
 async def test_older_bank_sms_photos_are_read_again_once(client, auth_headers, app):
@@ -1607,3 +1616,10 @@ async def test_older_bank_sms_photos_are_read_again_once(client, auth_headers, a
         assert other.machine_result[VERSION]["sms_photo"] is False
     # Once only.
     assert (await sms_photo_backfill(app.state.database))["checked"] == 0
+    # An image checked under older rules is checked again.
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
+        read = dict(row.machine_result[VERSION]) | {"sms_read": 2}
+        row.machine_result = row.machine_result | {VERSION: read}
+        await session.commit()
+    assert (await sms_photo_backfill(app.state.database))["checked"] == 1
