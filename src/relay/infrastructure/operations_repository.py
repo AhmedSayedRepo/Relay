@@ -188,7 +188,9 @@ def _read_parties(machine: Any) -> dict[str, JsonValue]:
     found: dict[str, Any] = dict(listed) if isinstance(listed, dict) else {}
     handle = read.get("sender")
     paddle = latest(machine) if isinstance(machine, dict) else None
-    if paddle is not None:
+    # A photo of a bank SMS names its recipient in the message itself; the
+    # layout readers' guesses come from other messages in the photo.
+    if paddle is not None and not read.get("sms_photo"):
         text = str(paddle.get("text") or "")
         found |= parties(text)
         handle = sender(text) or handle

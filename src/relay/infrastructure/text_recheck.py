@@ -260,15 +260,21 @@ _SMS_AMOUNT = re.compile(
     re.I,
 )
 _SMS_WHEN = re.compile(r"(20\d\d)-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})")
+# Right-to-left text often comes out of the reader with the time first.
+_SMS_WHEN_TIME_FIRST = re.compile(r"(\d{1,2}):(\d{2})\s+(20\d\d)-(\d{1,2})-(\d{1,2})")
+# "... إلى YOUSSEF M..... Y...... M برقم مرجعي FT..." in the same message.
+_SMS_TO = re.compile(
+    r"(?:إلى|الى|\bto)\s+(.{2,60}?)\s*(?:برقم|رقم\s*مرجعي|مرجعي|\bref)",
+    re.I | re.S,
+)
 _SMS_REFERENCE = re.compile(
     r"(?:رقم\s*مرجعي|مرجعي|reference|ref)\D{0,6}(FT[0-9A-Z]{8,14}|\d{12})", re.I
 )
 
 
-def sms_photo(text: str) -> dict[str, str] | None:
-    """Amount, date, time and reference from a photo of a bank SMS that a
-    customer sent instead of the InstaPay receipt. A photo may hold several
-    messages: the last one with an amount is the transfer shown."""
+def _sms_message(text: str) -> tuple[str, dict[str, str]] | None:
+    """The bank SMS a photo shows, and what it says. A photo may hold
+    several messages: the last one with an amount is the transfer shown."""
     text = text.translate(_DIGITS)
     starts = [match.start() for match in _SMS_START.finditer(text)]
     if not starts:
@@ -288,16 +294,44 @@ def sms_photo(text: str) -> dict[str, str] | None:
             continue
         found = {"amount": f"{value:.2f}", "currency": "EGP"}
         when = _SMS_WHEN.search(chunk)
+        parts: tuple[int, ...] | None = None
         if when is not None:
-            year, month, day, hour, minute = (int(part) for part in when.groups())
+            parts = tuple(int(part) for part in when.groups())
+        else:
+            reverse = _SMS_WHEN_TIME_FIRST.search(chunk)
+            if reverse is not None:
+                hour, minute, year, month, day = (int(p) for p in reverse.groups())
+                parts = (year, month, day, hour, minute)
+        if parts is not None:
+            year, month, day, hour, minute = parts
             if 1 <= month <= 12 and 1 <= day <= 31 and hour < 24 and minute < 60:
                 found["date"] = f"{year:04d}-{month:02d}-{day:02d}"
                 found["time"] = f"{hour:02d}:{minute:02d}:00"
         reference = _SMS_REFERENCE.search(chunk)
         if reference is not None:
             found["reference_number"] = reference.group(1)
-        return found
+        return chunk, found
     return None
+
+
+def sms_photo(text: str) -> dict[str, str] | None:
+    """Amount, date, time and reference from a photo of a bank SMS that a
+    customer sent instead of the InstaPay receipt."""
+    message = _sms_message(text)
+    return message[1] if message is not None else None
+
+
+def sms_parties(text: str) -> dict[str, str]:
+    """The recipient named in that same SMS ("إلى ... برقم مرجعي"), never
+    one from another message in the photo."""
+    message = _sms_message(text)
+    if message is None:
+        return {}
+    match = _SMS_TO.search(message[0])
+    if match is None:
+        return {}
+    name = re.sub(r"\s+", " ", match.group(1)).strip(" ،,.")
+    return {"recipient_name": name} if re.search(r"[A-Za-z\u0621-\u064A]", name) else {}
 
 
 def signals(text: str, second: str | None = None) -> dict[str, Any]:
@@ -360,7 +394,11 @@ def signals(text: str, second: str | None = None) -> dict[str, Any]:
         "found": found,
         "values": values,
         "sender": sender(text),
-        "parties": parties(text) or (parties(other) if other is not None else {}),
+        "parties": (
+            (sms_parties(text) or (sms_parties(other) if other else {}))
+            if from_sms is not None
+            else parties(text) or (parties(other) if other is not None else {})
+        ),
         # Both readings: a phone or name missed by one is often in the other.
         "text": (text if other is None else text + "\n" + other)[:MAX_TEXT],
         "sms_photo": from_sms is not None,

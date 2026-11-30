@@ -1544,3 +1544,66 @@ async def test_a_bank_sms_photo_of_a_confirmed_transfer_is_its_copy(
         two = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
         assert one.review_status == "AUTO_ACCEPTED"
         assert two.resolution_result["copy_of"] == receipt["id"]
+
+
+SMS_PHOTO_TWO_MESSAGES = (
+    "بتاريخ 18:28 2026-11-30\nإلى ساره ا.... ع........ ا.. برقم\n"
+    "مرجعي FT26335NJSGG\nللمزيد، يرجي الاتصال بـ\n19666\n"
+    "يرجى العلم أنه تم خصم مبلغ\nEGP 3000.00 من حساب\n********3143 عبر شبكة\n"
+    "المدفوعات اللحظية (IPN) من\nخلال خدمات الإنترنت البنكية\n"
+    "بتاريخ 19:37 2026-11-30 إلى\nYOUSSEF M..... Y...... M برقم\n"
+    "مرجعي FT26335CD19D\nللمزيد، يرجي الاتصال بـ\n19666\nرسالة نصية • SMS"
+)
+
+
+def test_a_bank_sms_photo_names_the_recipient_of_its_own_message() -> None:
+    from relay.infrastructure.text_recheck import recipient_check
+
+    read = signals(SMS_PHOTO_TWO_MESSAGES)
+    # Not "NJSGG" from the end of the message above it.
+    assert read["parties"] == {"recipient_name": "YOUSSEF M..... Y...... M"}
+    # The time read before the date.
+    assert read["values"]["date"] == "2026-11-30"
+    assert read["values"]["time"] == "19:37:00"
+    assert read["values"]["reference_number"] == "FT26335CD19D"
+    owner = ("YOUSSEF", "01003405232")
+    assert recipient_check(SMS_PHOTO_TWO_MESSAGES, *owner, True) == "match"
+
+
+async def test_older_bank_sms_photos_are_read_again_once(client, auth_headers, app):
+    from relay.infrastructure.cli import sms_photo_backfill
+
+    photo, _ = await run_receipt(client, auth_headers, app, "old-sms-photo")
+    receipt, _ = await run_receipt(client, auth_headers, app, "old-normal")
+    async with app.state.database.session() as session:
+        for key, text in ((photo, SMS_PHOTO_TWO_MESSAGES), (receipt, "تم التحويل")):
+            row = await session.get(ReceiptCandidateRow, UUID(key["id"]))
+            # Read before bank SMS photos were known: no amount found.
+            row.machine_result = row.machine_result | {
+                VERSION: {"receipt": True, "values": {}, "text": text}
+            }
+            if key is photo:
+                row.review_status = "REJECTED"
+                row.receipt_type = "UNKNOWN_RECEIPT"
+                row.reviewed_result = None
+        await session.commit()
+        before = await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
+        untouched = copy.deepcopy(before.resolution_result)
+    counts = await sms_photo_backfill(app.state.database)
+    assert counts == {"checked": 2, "found": 1, "reopened": 1}
+    detail = await _detail(client, auth_headers, photo)
+    assert detail["review_status"] == "NEEDS_REVIEW"
+    fields = detail["resolution_result"]["fields"]
+    assert fields["amount"]["value"] == "3000.00"
+    assert fields["reference_number"]["value"] == "FT26335CD19D"
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        assert row.machine_result[VERSION]["parties"] == {
+            "recipient_name": "YOUSSEF M..... Y...... M"
+        }
+        other = await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
+        # Not a bank SMS: marked as checked, nothing else changes.
+        assert other.resolution_result == untouched
+        assert other.machine_result[VERSION]["sms_photo"] is False
+    # Once only.
+    assert (await sms_photo_backfill(app.state.database))["checked"] == 0
