@@ -105,3 +105,53 @@ async def test_shift_numbers_run_on_into_the_next_day(app):
         )
         assert following.day != closed.day
         assert following.number == closed.number + 1
+
+
+async def test_shifts_for_a_range_of_days_come_newest_first(client, auth_headers, app):
+    from datetime import UTC
+    from zoneinfo import ZoneInfo
+
+    from relay.infrastructure.shifts import close, current
+
+    zone = ZoneInfo(app.state.settings.receipt_timezone)
+    async with app.state.database.session() as session:
+        first = await current(session, zone)  # shift 1, today at midnight
+        first.opened_at = first.opened_at - timedelta(days=2)
+        first.day = first.day - timedelta(days=2)
+        await session.flush()
+        await close(
+            session,
+            None,
+            None,
+            zone,
+            at=(first.opened_at + timedelta(hours=8)).astimezone(UTC),
+        )
+        await session.commit()
+        today = (await current(session, zone)).opened_at.astimezone(zone).date()
+    week = await client.get(
+        "/api/v1/shifts",
+        params={
+            "date_from": (today - timedelta(days=6)).isoformat(),
+            "date_to": today.isoformat(),
+        },
+        headers=auth_headers,
+    )
+    assert week.status_code == 200, week.text
+    numbers = [item["number"] for item in week.json()["items"]]
+    assert numbers == [2, 1] and week.json()["open"]["number"] == 2
+    # A missing end, the wrong order or more than 62 days is refused.
+    for params in (
+        {"date_from": today.isoformat()},
+        {
+            "date_from": today.isoformat(),
+            "date_to": (today - timedelta(days=1)).isoformat(),
+        },
+        {
+            "date_from": (today - timedelta(days=62)).isoformat(),
+            "date_to": today.isoformat(),
+        },
+    ):
+        refused = await client.get(
+            "/api/v1/shifts", params=params, headers=auth_headers
+        )
+        assert refused.status_code == 422, params

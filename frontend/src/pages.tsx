@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError, downloadExport, query } from "./api";
 import { DateFields, LANDING, PageHeading, Pager, Status } from "./components/Layout";
@@ -16,6 +16,7 @@ import type { Messages } from "./i18n/en";
 import type { DashboardData, DuplicateGroup, Job, Json, Page, PhoneHealth, Transaction } from "./types";
 import { can, canReview, useRole } from "./role";
 import { usePersisted } from "./filters";
+import { ShiftBar, shiftBounds, validShift, type Shift } from "./shiftBar";
 
 const dash = "—";
 function formatAmount(amount: string | null, currency: string | null, locale: Locale) {
@@ -130,23 +131,32 @@ function Workload({ queue, waiting, sms, unused, role }: { queue: (readonly [key
 }
 
 export function Dashboard({ token }: { token: string }) {
-  const { locale, messages: m } = useI18n(); const role = useRole(); const d = m.dashboard;
-  // Opens on today, 12:00 AM to 11:59 PM Cairo time; every number follows the chosen range.
-  const [dateFrom, setDateFrom] = usePersisted("day.dateFrom", () => cairoDate()); const [dateTo, setDateTo] = usePersisted("day.dateTo", () => cairoDate());
-  const [timeFrom, setTimeFrom] = usePersisted("day.timeFrom", "00:00"); const [timeTo, setTimeTo] = usePersisted("day.timeTo", "23:59");
+  const { locale, messages: m } = useI18n(); const d = m.dashboard;
+  // Shifts are the only period here: nothing chosen means the open shift.
+  const [chosen, setChosen] = usePersisted<Shift | null>("dash.shift", null);
+  const [active, setActive] = useState<Shift | null | undefined>(undefined);
   const [message, setMessage] = useState(""); const [messageError, setMessageError] = useState(false);
-  const range = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined };
+  // No shifts to show (they failed to load): today, midnight to 11:59 PM.
+  const [dateFrom, dateTo, timeFrom, timeTo] = active ? shiftBounds(active) : [cairoDate(), cairoDate(), "00:00", "23:59"];
+  const range = active === undefined ? null : { date_from: dateFrom, date_to: dateTo, time_from: timeFrom, time_to: timeTo };
+  async function download() { if (!range) return; setMessage(m.reports.preparing); setMessageError(false); try { await downloadExport("/reports/export.xlsx" + query({ ...range, language: locale, shift: active?.number }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); setMessageError(true); } }
+  return <section className="dashboard"><PageHeading title={m.pages.dashboard[0]} description={m.pages.dashboard[1]} help={contextHelp.dashboard} />
+    <div className="panel dash-filters"><ShiftBar token={token} chosen={validShift(chosen) ? chosen : null} choose={setChosen} onActive={setActive} actions={<button type="button" className="with-icon range-export" aria-label={d.exportExcel} disabled={!range} onClick={() => void download()}><Icon name="download" size={18} /><span className="label-long">{d.exportExcel}</span><span className="label-short" aria-hidden="true">Excel</span></button>} />
+      {message && <p role={messageError ? "alert" : "status"} className={"status" + (messageError ? " error" : "")}>{message}</p>}</div>
+    {range ? <DashboardNumbers token={token} range={range} /> : <Status loading error="" />}
+  </section>;
+}
+
+/** Everything the dashboard counts, for one shift's period. */
+function DashboardNumbers({ token, range }: { token: string; range: { date_from: string; date_to: string; time_from: string; time_to: string } }) {
+  const { locale, messages: m } = useI18n(); const role = useRole(); const d = m.dashboard;
   const { data, error, loading } = useApi<DashboardData>("/dashboard" + query(range), token, true);
   const workload = useApi<Record<string, number>>("/review-queue/categories" + query(range), token, true).data;
   const sms = (data?.sms_by_status ?? {}) as Record<string, number>; const n = (value: unknown) => Number(value) || 0;
   const queue = (["ready", "missing", "duplicate", "in_progress", "done"] as const).map((key) => [key, n(workload?.[key])] as const);
   const waiting = queue.reduce((sum, [, value]) => sum + value, 0);
   const received = data ? data.transactions_by_device.reduce((sum, item) => sum + n(item.count), 0) : 0;
-  const [shift, setShift] = useState<number | null>(null);
-  async function download() { setMessage(m.reports.preparing); setMessageError(false); try { await downloadExport("/reports/export.xlsx" + query({ ...range, language: locale, shift: shift ?? undefined }), token); setMessage(m.reports.downloaded); } catch { setMessage(m.reports.failed); setMessageError(true); } }
-  return <section className="dashboard"><PageHeading title={m.pages.dashboard[0]} description={m.pages.dashboard[1]} help={contextHelp.dashboard} />
-    <div className="panel dash-filters"><RangePicker token={token} allowClose onShift={setShift} value={[dateFrom, dateTo, timeFrom, timeTo]} set={(from, to, tf, tt) => { setDateFrom(from); setDateTo(to); setTimeFrom(tf); setTimeTo(tt); }} hint={<>{d.filterHint} {m.reports.folderBasis}</>} extra={<button type="button" className="with-icon range-export" aria-label={d.exportExcel} onClick={() => void download()}><Icon name="download" size={18} /><span className="label-long">{d.exportExcel}</span><span className="label-short" aria-hidden="true">Excel</span></button>} />
-      {message && <p role={messageError ? "alert" : "status"} className={"status" + (messageError ? " error" : "")}>{message}</p>}</div>
+  return <>
     <Status loading={loading} error={error} />{data && <>
       <div className="metric-grid">
         <MetricCard to={can(role, "page.bank_sms") ? "/bank-sms" : ""} tone="money" label={d.smsReceived} tip={d.tips.smsReceived} value={<MoneyValue totals={data.bank_sms_received_totals} locale={locale} />} hint={formatMessage(d.smsReceivedHint, { count: n(data.bank_sms_received_count) })} />
@@ -161,68 +171,10 @@ export function Dashboard({ token }: { token: string }) {
       <article className="panel wide"><div className="section-heading"><div><h2>{d.phonesTitle}</h2><p className="subhead">{d.phonesIntro}</p></div></div>{data.transactions_by_device.length ? <div className="table-wrap flush"><table><thead><tr><th>{d.phone}</th><th>{d.received}</th><th>{d.confirmed}</th><th>{d.smsMatchedCol}</th><th>{d.total}</th><th>{d.lastPhoto}</th><th>{d.lastSeen}</th></tr></thead><tbody>{data.transactions_by_device.map((item) => <tr key={item.device_id}><td data-label={d.phone}>{item.device_name}</td><td data-label={d.received}><Bidi>{item.count}</Bidi></td><td data-label={d.confirmed}><Bidi>{n(item.confirmed_count)}</Bidi></td><td data-label={d.smsMatchedCol}><Bidi>{n(item.sms_verified_count)}</Bidi></td><td data-label={d.total}><Amount amount={item.confirmed_amount ?? null} currency="EGP" locale={locale} /></td><td data-label={d.lastPhoto}><span className={"seen " + freshness(item.last_photo_at)}>{ago(item.last_photo_at, locale) || d.never}</span></td><td data-label={d.lastSeen}><span className={"seen " + freshness(item.last_seen_at)}>{ago(item.last_seen_at, locale) || d.never}</span>{phoneNotes(item.health, d, locale).map((note) => <small key={note} className="health-note">{note}</small>)}</td></tr>)}</tbody></table></div> : <p className="empty-inline">{d.noPhones}</p>}</article>
       <article className="panel pulse-panel"><div className="section-heading"><div><h2>{d.activity}</h2><p className="subhead">{d.deviceHealth}</p></div><span className="pulse" aria-hidden="true" /></div><dl className="fact-list"><div title={d.tips.pulse.receiptImages}><dt>{d.receiptImages}</dt><dd><Bidi>{data.receipt_image_activity}</Bidi></dd></div>{data.hidden_image_count > 0 && <div title={d.tips.pulse.hiddenImages}><dt>{d.hiddenImages}</dt><dd><Bidi>{data.hidden_image_count}</Bidi></dd></div>}<div title={d.tips.pulse.smsEvents}><dt>{d.smsEvents}</dt><dd><Bidi>{data.sms_activity}</Bidi></dd></div><div title={d.tips.pulse.pendingProcessing}><dt>{d.pendingProcessing}</dt><dd><Bidi>{data.pending_processing_count}</Bidi></dd></div><div title={d.tips.pulse.failedProcessing}><dt>{d.failedProcessing}</dt><dd><Bidi>{data.processing_failure_count}</Bidi></dd></div></dl></article>
     </>}
-  </section>;
+  </>;
 }
 
-/** Shared day filter (Dashboard, Transactions, Review): when images reached the folder, Cairo time. */
-type Shift = { id: string; day: string; number: number; opened_at: string; closed_at: string | null; note: string | null; open: boolean };
-/** Cairo date (YYYY-MM-DD) and time (HH:MM) of a moment. */
-function cairoParts(moment: Date): [string, string] {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(moment);
-  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
-  return [`${get("year")}-${get("month")}-${get("day")}`, `${get("hour")}:${get("minute")}`];
-}
-
-/** The day's shifts as quick filters; on the dashboard also "Close shift". */
-function ShiftChips({ token, day, current, apply, allowClose = false, onActive, onDay }: { token: string; day: string; current: [string, string, string, string]; apply: (from: string, to: string, timeFrom: string, timeTo: string) => void; allowClose?: boolean; onActive?: (shift: number | null) => void; onDay?: (day: string | null) => void }) {
-  const { locale, messages: m } = useI18n(); const s = m.shifts; const role = useRole();
-  const { data, reload } = useApi<{ items: Shift[]; open: Shift }>("/shifts" + query({ day }), token, true);
-  const toast = useToast(); const [busy, setBusy] = useState(false);
-  const valid = (shift: unknown): shift is Shift => typeof shift === "object" && shift !== null && typeof (shift as Shift).opened_at === "string" && !Number.isNaN(Date.parse((shift as Shift).opened_at)) && ((shift as Shift).closed_at === null || !Number.isNaN(Date.parse(String((shift as Shift).closed_at))));
-  const items: Shift[] = data && Array.isArray(data.items) ? data.items.filter(valid) : []; const openShift: Shift | null = data && valid(data.open) ? data.open : null;
-  // The open shift belongs to the day it started; it also shows on today's view while it is still open.
-  const openHere = openShift !== null && (openShift.day === day || day === cairoDate());
-  const shown = [...items, ...(openShift && openHere && !items.some((item) => item.id === openShift.id) ? [openShift] : [])];
-  const bounds = (shift: Shift): [string, string, string, string] => {
-    const [from, timeFrom] = cairoParts(new Date(shift.opened_at));
-    if (!shift.closed_at) return [from, cairoDate(), timeFrom, "23:59"];
-    const [to, timeTo] = cairoParts(new Date(new Date(shift.closed_at).getTime() - 60000));
-    return [from, to, timeFrom, timeTo];
-  };
-  async function closeShift() {
-    const open = openShift; if (!open) return; setBusy(true);
-    // The new shift is selected straight away; a toast says the old one closed.
-    try { const result = await api<{ opened?: Shift }>("/shifts/close", token, { method: "POST", body: JSON.stringify({ note: null, language: locale }) }); toast(formatMessage(s.closed, { number: number(open.number) })); if (result?.opened && valid(result.opened)) apply(...bounds(result.opened)); reload(); }
-    catch (caught) { toast(caught instanceof Error ? (caught.message === "shift_just_opened" ? s.justOpened : caught.message) : s.failed, true); }
-    finally { setBusy(false); }
-  }
-  const number = (value: number) => new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-GB").format(value);
-  const listed = shown.filter((shift) => !shift.closed_at || shift.closed_at > shift.opened_at);
-  // Which shift the chosen period is (if any): the Excel export names it.
-  const matching = listed.find((shift) => { const b = bounds(shift); return b.every((value, index) => value === current[index]); });
-  const activeNumber = matching ? matching.number : null;
-  useEffect(() => { onActive?.(activeNumber); }, [activeNumber, onActive]);
-  const activeDay = matching && !(bounds(matching)[2] === "00:00" && bounds(matching)[3] === "23:59") ? matching.day : null;
-  useEffect(() => { onDay?.(activeDay); }, [activeDay, onDay]);
-  // Keep the chosen shift (else the open one) in view when the strip scrolls.
-  const strip = useRef<HTMLDivElement>(null);
-  useEffect(() => { strip.current?.querySelector<HTMLElement>(".shift-card.active, .shift-card:not(.closed)")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [listed.length, activeNumber]);
-  // "Sun 29 Nov, 09:00 PM": the day each shift started and ended, not only the time.
-  const stamp = (iso: string) => { const [day0] = cairoParts(new Date(iso)); return new Date(day0 + "T12:00:00Z").toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }).replace("،", "") + (locale === "ar" ? "، " : ", ") + cairoClock(iso, locale); };
-  if (listed.length === 0) return null;
-  return <div className="range-part shifts-part"><span className="range-label" aria-hidden="true">{s.title}</span><div className="shift-line"><div className="shift-strip" role="group" aria-label={s.title} ref={strip}>
-    {listed.map((shift, index) => {
-      // A shift that covers the whole day is the same as "Today": only "Today" lights up.
-      const b = bounds(shift); const on = b.every((value, index) => value === current[index]) && !(b[2] === "00:00" && b[3] === "23:59");
-      // Phones show the newest (the open one) first: --order reverses the strip there.
-      return <button key={shift.id} type="button" style={{ "--order": listed.length - index } as CSSProperties} className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : "")} aria-pressed={on} title={shift.note ?? undefined} onClick={() => apply(...b)}>
-        <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}</span>
-        <small className="shift-when"><span>{s.started} {stamp(shift.opened_at)}</span><span>{shift.closed_at ? <>{s.ended} {stamp(shift.closed_at)}</> : s.stillOpen}</span></small>{shift.closed_at && <span className="shift-stamp">{s.stamp}</span>}</button>;
-    })}
-  </div>
-    {allowClose && can(role, "action.close_shift") && openShift && openHere && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}><Icon name="logout" size={16} />{busy ? s.closing : formatMessage(s.close, { number: number(openShift.number) })}</button>}</div></div>;
-}
-
+/** Shared day filter (Transactions, Review): when images reached the folder, Cairo time. */
 function useDayRange() {
   const [dateFrom, setDateFrom] = usePersisted("day.dateFrom", () => cairoDate()); const [dateTo, setDateTo] = usePersisted("day.dateTo", () => cairoDate());
   const [timeFrom, setTimeFrom] = usePersisted("day.timeFrom", "00:00"); const [timeTo, setTimeTo] = usePersisted("day.timeTo", "23:59");
@@ -230,13 +182,11 @@ function useDayRange() {
 }
 
 /** One period picker everywhere: Today / Yesterday / Custom, the day's shifts, and what is applied. */
-function RangePicker({ value, set, token, allowClose = false, extra, hint, onShift, search }: { value: [string, string, string, string]; set: (from: string, to: string, timeFrom: string, timeTo: string) => void; token?: string; allowClose?: boolean; extra?: ReactNode; hint?: ReactNode; onShift?: (shift: number | null) => void; search?: ReactNode }) {
+function RangePicker({ value, set, extra, hint, search }: { value: [string, string, string, string]; set: (from: string, to: string, timeFrom: string, timeTo: string) => void; extra?: ReactNode; hint?: ReactNode; search?: ReactNode }) {
   const { locale, messages: m } = useI18n(); const d = m.dashboard; const [from, to, timeFrom, timeTo] = value;
   const presets: [string, string][] = [[d.today, cairoDate()], [d.yesterday, cairoDate(1)]];
   const preset = presets.find(([, day]) => from === day && to === day && timeFrom === "00:00" && timeTo === "23:59");
   const [custom, setCustom] = useState(false);
-  // The day the chosen shift belongs to: marked (not selected) in Today / Yesterday / its date.
-  const [shiftDay, setShiftDay] = useState<string | null>(null);
   const tag = locale === "ar" ? "ar-EG" : "en-GB";
   const day = (iso: string) => iso ? new Date(iso + "T12:00:00Z").toLocaleDateString(tag, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "";
   const clock = (hhmm: string) => hhmm ? new Date("2000-01-01T" + hhmm + ":00Z").toLocaleTimeString(tag, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) : "";
@@ -248,10 +198,9 @@ function RangePicker({ value, set, token, allowClose = false, extra, hint, onShi
       {search && <div className="range-search">{search}</div>}
       <div className="range-part"><span className="range-label" aria-hidden="true">{d.period}</span>
         <div className="segmented" role="group" aria-label={d.rangeLabel}>
-          {presets.map(([label, iso]) => { const on = !custom && preset?.[1] === iso; const of = !on && shiftDay === iso; return <button key={label} type="button" aria-pressed={on} className={on ? "active" : of ? "shift-day" : ""} title={of ? d.shiftDayHint : undefined} onClick={() => { setCustom(false); set(iso, iso, "00:00", "23:59"); }}>{label}</button>; })}
-          {(() => { const other = shiftDay !== null && !presets.some(([, iso]) => iso === shiftDay); return <button type="button" aria-pressed={custom} aria-expanded={custom} className={custom ? "active" : other ? "shift-day" : ""} title={other ? d.shiftDayHint : undefined} onClick={() => setCustom(!custom)}>{other && !custom ? day(shiftDay) : d.custom}</button>; })()}
+          {presets.map(([label, iso]) => { const on = !custom && preset?.[1] === iso; return <button key={label} type="button" aria-pressed={on} className={on ? "active" : ""} onClick={() => { setCustom(false); set(iso, iso, "00:00", "23:59"); }}>{label}</button>; })}
+          <button type="button" aria-pressed={custom} aria-expanded={custom} className={custom ? "active" : ""} onClick={() => setCustom(!custom)}>{d.custom}</button>
         </div></div>
-      {token && <ShiftChips token={token} day={from} current={value} apply={(a, b, c, e) => { setCustom(false); set(a, b, c, e); }} allowClose={allowClose} onActive={onShift} onDay={setShiftDay} />}
       {extra && <div className="range-extra">{extra}</div>}
     </div>
     <p className="range-summary"><Icon name="calendar" size={16} /><Bidi>{summary}</Bidi></p>
@@ -264,8 +213,8 @@ function RangePicker({ value, set, token, allowClose = false, extra, hint, onShi
   </div>;
 }
 
-function DayRange({ range, changed, token, search, extra }: { range: ReturnType<typeof useDayRange>; changed: () => void; token?: string; search?: ReactNode; extra?: ReactNode }) {
-  return <RangePicker token={token} search={search} extra={extra} value={[range.dateFrom, range.dateTo, range.timeFrom, range.timeTo]} set={(from, to, timeFrom, timeTo) => { range.setDateFrom(from); range.setDateTo(to); range.setTimeFrom(timeFrom); range.setTimeTo(timeTo); changed(); }} />;
+function DayRange({ range, changed, search, extra }: { range: ReturnType<typeof useDayRange>; changed: () => void; search?: ReactNode; extra?: ReactNode }) {
+  return <RangePicker search={search} extra={extra} value={[range.dateFrom, range.dateTo, range.timeFrom, range.timeTo]} set={(from, to, timeFrom, timeTo) => { range.setDateFrom(from); range.setDateTo(to); range.setTimeFrom(timeFrom); range.setTimeTo(timeTo); changed(); }} />;
 }
 
 /** A value read by a machine but not yet confirmed, shown as a suggestion. */

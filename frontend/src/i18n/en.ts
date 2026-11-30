@@ -186,6 +186,7 @@ export const en = {
     privacy: "The app password is stored encrypted on the server and is never shown again.",
   },
   shifts: {
+    showing: "Showing:", swipeHint: "Swipe for older shifts", older: "Older shifts", olderHint: "Pick a day", previousMonth: "Previous month", nextMonth: "Next month", ofDay: "Shifts on {day}: pick one", pickDay: "Days with a dot had shifts. Pick one.", noneThisMonth: "No shifts this month.", loading: "Loading…",
     title: "Shifts", label: "Shift {number}", stamp: "Closed", started: "From", ended: "To", stillOpen: "Still open", now: "now", range: "{start} → {end}", open: "Open now", close: "Close shift {number}", closeAsk: "Close shift {number} (started {start})? The next shift starts right away and the report is emailed.", notePlaceholder: "Note for the report (optional)", closing: "Closing…", cancel: "Cancel", closePrompt: "Close shift {number} now? A new shift starts right away. Add a note (optional):", closed: "Shift {number} closed. Its report is on the way by email.", justOpened: "This shift opened this minute, so there is nothing to close yet.", failed: "Could not close the shift.",
   },
   compare: {
