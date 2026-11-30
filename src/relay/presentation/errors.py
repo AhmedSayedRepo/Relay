@@ -8,6 +8,7 @@ from relay.application.errors import (
     AuthenticationFailed,
     Conflict,
     Forbidden,
+    ImageExpired,
     NotFound,
     RateLimited,
 )
@@ -59,6 +60,10 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RateLimited)
     async def rate_limited(request: Request, exc: RateLimited) -> JSONResponse:
         return error_response(429, "rate_limited", str(exc))
+
+    @app.exception_handler(ImageExpired)
+    async def image_expired(request: Request, exc: ImageExpired) -> JSONResponse:
+        return error_response(410, "image_expired", str(exc))
 
     @app.exception_handler(Conflict)
     async def conflict(request: Request, exc: Conflict) -> JSONResponse:

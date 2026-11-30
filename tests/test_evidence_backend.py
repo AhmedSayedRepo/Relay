@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from datetime import datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -631,3 +631,32 @@ async def test_invalid_native_document_never_reaches_legacy_parser(
         "items"
     ]
     assert jobs[0]["failure_code"] == "VALIDATION_FAILED"
+
+
+async def test_an_expired_image_goes_but_its_transaction_stays(
+    client, auth_headers, app
+):
+    from relay.application.binaries import BinaryService
+    from relay.infrastructure.binary_models import BinaryObjectRow
+
+    candidate, _ = await run_receipt(client, auth_headers, app, "keep-transaction")
+    object_id = candidate["object_id"]
+    async with app.state.database.session() as session:
+        row = await session.get(BinaryObjectRow, UUID(object_id))
+        image_due, record_due = row.image_delete_after, row.delete_after
+        # The record (and the transaction) is kept much longer than the image.
+        assert record_due - image_due >= timedelta(days=700)
+        result = await BinaryService(
+            SqlUnitOfWork(session), app.state.object_storage
+        ).purge_expired(image_due + timedelta(seconds=1))
+        assert (result.sessions, result.objects) == (0, 0)
+    listed = await client.get("/api/v1/receipts", headers=auth_headers)
+    assert [item["id"] for item in listed.json()["items"]] == [candidate["id"]]
+    image = await client.get(
+        f"/api/v1/objects/{object_id}/content", headers=auth_headers
+    )
+    assert image.status_code == 410
+    assert image.json()["error"]["code"] == "image_expired"
+    async with app.state.database.session() as session:
+        row = await session.get(BinaryObjectRow, UUID(object_id))
+        assert row.image_deleted_at is not None

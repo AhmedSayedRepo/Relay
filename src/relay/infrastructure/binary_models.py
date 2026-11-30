@@ -42,6 +42,7 @@ class BinaryObjectRow(Base):
         CheckConstraint("status = 'available'", name="binary_object_status"),
         Index("ix_binary_objects_device_created", "device_id", "created_at"),
         Index("ix_binary_objects_delete_after", "delete_after"),
+        Index("ix_binary_objects_image_delete_after", "image_delete_after"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id"), nullable=False)
@@ -67,6 +68,8 @@ class BinaryObjectRow(Base):
     delete_after: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    image_delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    image_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UploadSessionRow(Base):

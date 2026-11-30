@@ -92,6 +92,7 @@ async def import_images(
         uow,
         FilesystemObjectStorage(settings.object_storage_root),
         retention_days=settings.image_object_retention_days,
+        transaction_retention_days=settings.transaction_retention_days,
         receipt_evidence_enabled=settings.receipt_evidence_enabled,
     )
     counts = {"imported": 0, "duplicate": 0, "rejected": 0}
@@ -2094,6 +2095,7 @@ async def run(
                     uow,
                     FilesystemObjectStorage(settings.object_storage_root),
                     retention_days=settings.image_object_retention_days,
+                    transaction_retention_days=settings.transaction_retention_days,
                     session_hours=settings.image_upload_session_hours,
                     max_active_uploads=settings.image_max_active_uploads,
                     uploads_per_hour=settings.image_uploads_per_hour,

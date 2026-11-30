@@ -58,6 +58,8 @@ def to_object(row: BinaryObjectRow) -> BinaryObject:
         aware(row.created_at),
         aware(row.finalized_at),
         aware(row.delete_after),
+        aware(row.image_delete_after) if row.image_delete_after else None,
+        aware(row.image_deleted_at) if row.image_deleted_at else None,
     )
 
 
@@ -167,7 +169,9 @@ class SqlBinaryRepository:
     async def stored_bytes(self, device_id: UUID) -> int:
         value = await self.db.scalar(
             select(func.coalesce(func.sum(BinaryObjectRow.byte_size), 0)).where(
-                BinaryObjectRow.device_id == device_id
+                BinaryObjectRow.device_id == device_id,
+                # A deleted image file takes no room any more.
+                BinaryObjectRow.image_deleted_at.is_(None),
             )
         )
         return int(value or 0)
@@ -205,6 +209,8 @@ class SqlBinaryRepository:
             created_at=value.created_at,
             finalized_at=value.finalized_at,
             delete_after=value.delete_after,
+            image_delete_after=value.image_delete_after,
+            image_deleted_at=value.image_deleted_at,
         )
         # Finalization holds the owning device row lock, so another session for
         # this installation cannot race the preceding object_by_hash lookup.
@@ -222,6 +228,23 @@ class SqlBinaryRepository:
             )
         )
         return [to_session(row) for row in rows]
+
+    async def list_expired_images(self, before: datetime) -> list[BinaryObject]:
+        """Objects whose image file is due to go (the record stays)."""
+        rows = await self.db.scalars(
+            select(BinaryObjectRow).where(
+                BinaryObjectRow.image_delete_after <= before,
+                BinaryObjectRow.image_deleted_at.is_(None),
+            )
+        )
+        return [to_object(row) for row in rows]
+
+    async def mark_image_deleted(self, object_id: UUID, at: datetime) -> None:
+        await self.db.execute(
+            update(BinaryObjectRow)
+            .where(BinaryObjectRow.id == object_id)
+            .values(image_deleted_at=at)
+        )
 
     async def list_expired_objects(self, before: datetime) -> list[BinaryObject]:
         rows = await self.db.scalars(

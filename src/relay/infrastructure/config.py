@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     device_contact_coalesce_seconds: int = Field(default=60, ge=1, le=300)
     raw_event_retention_days: int = Field(default=30, ge=1, le=365)
     image_object_retention_days: int = Field(default=14, ge=1, le=90)
+    # How long a receipt's transaction (amount, reference, review, SMS match)
+    # is kept. Its image file goes after image_object_retention_days; the
+    # transaction stays until this many days.
+    transaction_retention_days: int = Field(default=730, ge=30, le=3650)
     image_upload_session_hours: int = Field(default=24, ge=1, le=72)
     image_max_active_uploads: int = Field(default=3, ge=1, le=10)
     image_uploads_per_hour: int = Field(default=120, ge=1, le=1000)

@@ -99,7 +99,7 @@ export const ar = {
   detail: {
     waitingWhy: "سبب الانتظار", reviewedTitle: "القيم المراجعة / النهائية", reviewedPriority: "تُعتمد القيم التي راجعها المشغّل عند توفرها.",
     receiptImage: "الإيصال الأصلي", receiptAlt: "دليل الإيصال للمرجع {reference}", imageLoading: "جارٍ تحميل الإيصال المحمي…",
-    imageFailed: "تعذر تحميل الإيصال المحمي.", facts: "بيانات التشغيل", machine: "الأدلة المستخرجة آلياً",
+    imageExpired: "صورة هذا الإيصال حُذفت بعد مدة الحفظ. بياناته بالأسفل محفوظة.", imageFailed: "تعذر تحميل الإيصال المحمي.", facts: "بيانات التشغيل", machine: "الأدلة المستخرجة آلياً",
     machineHint: "تُحفظ نتيجة الاستخراج الآلي بلا تغيير للتدقيق. دقة القراءة دليل تعرّف وليست دليلاً على الأصالة.",
     reference: "المرجع / الرقم التسلسلي", amount: "المبلغ", transactionTime: "وقت المعاملة", relayEntry: "وقت الإدخال في Relay",
     review: "المراجعة", processing: "المعالجة", device: "الجهاز", source: "المصدر", amountReader: "المبلغ اتقرا بـ", smsMatch: "اتطابق مع رسالة بنك", readers: { paddle: "PaddleOCR", tesseract: "Tesseract", model: "موديل Donut", reviewer: "المراجع", imported: "مستورد" },
