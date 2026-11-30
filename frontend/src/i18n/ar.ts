@@ -188,6 +188,7 @@ export const ar = {
     privacy: "تُحفظ كلمة مرور التطبيق مشفّرة على الخادم ولا تظهر مرة أخرى.",
   },
   shifts: {
+    fromAt: "من {day} {time}", toAt: "إلى {day} {time}", allDay: "اليوم كله", wholeDay: "{day}، اليوم كله", wholeDayHint: "اعرض كل ورديات هذا اليوم", period: "فترة", rangeHint: "من يوم إلى يوم", rangeFromTo: "من {from} إلى {to}", backToOpen: "ارجع للوردية المفتوحة", more: "ورديات أقدم · فترة", last7: "آخر ٧ أيام", thisMonth: "هذا الشهر", rangeSummary: "من {from} إلى {to} · {days} يوم", rangePick: "اضغط أول يوم، ثم آخر يوم.", showRange: "اعرض الفترة",
     showing: "معروض:", swipeHint: "اسحب لورديات أقدم", older: "ورديات أقدم", olderHint: "اختر يومًا", previousMonth: "الشهر السابق", nextMonth: "الشهر التالي", ofDay: "ورديات {day}: اختر واحدة", pickDay: "الأيام التي تحتها نقطة فيها ورديات. اختر يومًا.", noneThisMonth: "لا توجد ورديات في هذا الشهر.", loading: "جارٍ التحميل…",
     title: "الورديات", label: "وردية {number}", stamp: "مغلقة", started: "من", ended: "لحد", stillOpen: "لسه مفتوحة", now: "دلوقتي", range: "من {start} لحد {end}", open: "مفتوحة دلوقتي", close: "اقفل الوردية {number}", closeAsk: "تقفل وردية {number} (بدأت {start})؟ الوردية اللي بعدها هتبدأ على طول والتقرير هيتبعت على الإيميل.", notePlaceholder: "ملاحظة للتقرير (اختياري)", closing: "بيتقفل…", cancel: "إلغاء", closePrompt: "تقفل وردية {number} دلوقتي؟ هتبدأ وردية جديدة على طول. اكتب ملاحظة (اختياري):", closed: "وردية {number} اتقفلت. التقرير جاي على الإيميل.", justOpened: "الوردية دي لسه فاتحة الدقيقة دي، مفيش حاجة تتقفل.", failed: "ماقدرناش نقفل الوردية.",
   },

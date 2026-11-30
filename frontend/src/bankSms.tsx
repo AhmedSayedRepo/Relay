@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { usePersisted } from "./filters";
 import { Link } from "react-router-dom";
 import { query } from "./api";
-import { DateTimeFields, PageHeading, Pager, Status } from "./components/Layout";
+import { PageHeading, Pager, Status } from "./components/Layout";
+import { useOnPeriodChange, usePeriod } from "./period";
+import { PeriodBar } from "./shiftBar";
 import { SearchBar, type SearchField } from "./components/SearchBar";
 import { Bidi } from "./components/Product";
 import { contextHelp } from "./help/topics";
-import { cairoDate, useApi } from "./hooks";
+import { useApi } from "./hooks";
 import { formatMessage, useI18n } from "./i18n";
 import type { Json, Page } from "./types";
 
@@ -16,11 +18,11 @@ type BankSmsPage = Page<BankSmsRow> & { counts?: Record<string, number>; unused_
 /** Every bank SMS the SMS phone received, and whether it confirmed a receipt. */
 export function BankSms({ token }: { token: string }) {
   const { locale, messages: m } = useI18n(); const b = m.bankSms;
-  const [dateFrom, setDateFrom] = usePersisted("day.dateFrom", () => cairoDate()); const [dateTo, setDateTo] = usePersisted("day.dateTo", () => cairoDate());
-  const [timeFrom, setTimeFrom] = usePersisted("day.timeFrom", "00:00"); const [timeTo, setTimeTo] = usePersisted("day.timeTo", "23:59");
+  // The period is the shared one: the same shift, day or range as on the dashboard.
+  const { range, key: periodKey } = usePeriod();
   const [device, setDevice] = usePersisted("sms.device", ""); const [status, setStatus] = usePersisted("sms.status", ""); const [offset, setOffset] = usePersisted("sms.offset", 0); const limit = 50;
   const [search, setSearch] = usePersisted("sms.search", ""); const [field, setField] = usePersisted<SearchField>("sms.searchField", "all");
-  const filters = { date_from: dateFrom, date_to: dateTo, time_from: timeFrom || undefined, time_to: timeTo || undefined, device_id: device || undefined, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
+  const filters = { ...range, device_id: device || undefined, search: search.trim() || undefined, search_field: search.trim() ? field : undefined };
   const { data, error, loading } = useApi<BankSmsPage>("/bank-sms" + query({ ...filters, status: status || undefined, limit, offset }), token, true);
   const phones = useApi<Page<Record<string, Json>>>("/operations/devices?limit=100", token, true).data?.items ?? [];
   // SMS phones check in every 15 minutes: two missed check-ins (30 minutes) count as not connected.
@@ -37,11 +39,12 @@ export function BankSms({ token }: { token: string }) {
   const tone: Record<string, string> = { MATCHED: "success", UNUSED: "warning", NO_AMOUNT: "neutral" };
   const money = (amount: string | null, currency: string | null) => amount ? Number(amount).toLocaleString(locale === "ar" ? "ar-EG" : "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (currency || "") : "—";
   const reset = (apply: () => void) => { apply(); setOffset(0); };
+  useOnPeriodChange(periodKey, () => setOffset(0));
   // Phone status beside the title; search and every filter in one strip.
   return <section><PageHeading title={m.pages.bankSms[0]} description={m.pages.bankSms[1]} help={contextHelp.devices} actions={smsPhones.length > 0 ? <div className="phone-status" title={b.connectionHint}>{smsPhones.map((item) => { const state = connection(item.last_seen_at); return <span key={String(item.id)} className={"badge " + (state.on ? "success" : "danger")}>{String(item.name ?? "")}: {state.text}</span>; })}</div> : undefined} />
-    <div className="panel toolbar"><div className="filter-bar"><SearchBar value={search} onChange={(v) => reset(() => setSearch(v))} field={field} onField={(f) => reset(() => setField(f))} fields={["amount", "name", "device"]} /><DateTimeFields dateFrom={dateFrom} dateTo={dateTo} timeFrom={timeFrom} timeTo={timeTo} set={(df, dt, tf, tt) => reset(() => { setDateFrom(df); setDateTo(dt); setTimeFrom(tf); setTimeTo(tt); })} />
+    <div className="panel toolbar"><PeriodBar token={token}><div className="filter-bar"><SearchBar value={search} onChange={(v) => reset(() => setSearch(v))} field={field} onField={(f) => reset(() => setField(f))} fields={["amount", "name", "device"]} />
       <label>{b.phone}<select value={device} onChange={(e) => reset(() => setDevice(e.target.value))}><option value="">{b.allPhones}</option>{phones.map((item) => <option key={String(item.id)} value={String(item.id)}>{String(item.name ?? "")}</option>)}</select></label>
-      <label>{b.status}<select value={status} onChange={(e) => reset(() => setStatus(e.target.value))}><option value="">{b.allStatuses}</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
+      <label>{b.status}<select value={status} onChange={(e) => reset(() => setStatus(e.target.value))}><option value="">{b.allStatuses}</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></div></PeriodBar>
       <p className="hint">{b.hint}</p></div>
     {data && <div className="metric-grid strip">
       {(["MATCHED", "UNUSED", "NO_AMOUNT"] as const).map((key) => <article key={key} className="metric"><span>{labels[key]}</span><strong><Bidi>{Number(data.counts?.[key]) || 0}</Bidi></strong></article>)}

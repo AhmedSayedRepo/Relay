@@ -92,12 +92,13 @@ describe("Sprint 7 operator experience", () => {
   });
 
   it("renders intentional authorization, service, and empty states", async () => {
+    // The shift bar asks for /shifts too: only the list answers 403, then empty.
     const fetcher = vi.spyOn(globalThis, "fetch");
-    fetcher.mockImplementationOnce(() => json({ error: { message: "Denied" } }, 403));
+    fetcher.mockImplementation((request) => String(request).includes("/shifts") ? json({ items: [], open: null }) : json({ error: { message: "Denied" } }, 403));
     renderRelay(<Transactions token="token" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("session is invalid or expired");
     cleanup();
-    fetcher.mockImplementationOnce(() => json(page([])));
+    fetcher.mockImplementation((request) => String(request).includes("/shifts") ? json({ items: [], open: null }) : json(page([])));
     renderRelay(<Transactions token="token" />);
     expect(await screen.findByText("No transactions in this range.")).toBeInTheDocument();
     expect(screen.getByText(/Change the filters/)).toBeInTheDocument();
