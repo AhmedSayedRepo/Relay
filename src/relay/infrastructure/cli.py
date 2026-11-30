@@ -968,7 +968,7 @@ async def text_pass(
                     "text",
                     "sms_photo",
                 )
-            } | {"at": now.isoformat()}
+            } | {"at": now.isoformat(), "sms_read": SMS_READ}
             row.machine_result = machine
             row.updated_at = now
             counts["read"] += 1
@@ -1003,6 +1003,93 @@ async def text_pass(
             f"Read {counts['read']} images as text: {counts['reopened']} moved to "
             f"Review, {counts['requests']} payment requests rejected, "
             f"{counts['hidden']} non-receipt photos hidden."
+        )
+    return counts
+
+
+# Marks a text reading done with the current bank-SMS photo rules.
+SMS_READ = 2
+
+
+async def sms_photo_backfill(database: Database) -> dict[str, int]:
+    """Look again, once, at images the text reader read before the current
+    bank SMS photo rules: from the text it kept, no new OCR. Only an image whose text
+    is a bank SMS changes; every other image just gets the "checked" mark.
+    """
+    from relay.infrastructure import text_recheck
+
+    counts = {"checked": 0, "found": 0, "reopened": 0}
+    reading = ReceiptCandidateRow.machine_result[text_recheck.VERSION]
+    async with database.session() as session:
+        ids = list(
+            await session.scalars(
+                select(ReceiptCandidateRow.id)
+                .where(
+                    reading.as_string().is_not(None),
+                    ReceiptCandidateRow.machine_result[
+                        (text_recheck.VERSION, "sms_read")
+                    ]
+                    .as_string()
+                    .is_(None),
+                    or_(
+                        ReceiptCandidateRow.hidden_reason.is_(None),
+                        ReceiptCandidateRow.hidden_reason == "not_a_receipt",
+                    ),
+                )
+                .limit(500)
+            )
+        )
+    for candidate_id in ids:
+        async with database.session() as session:
+            row = await session.scalar(
+                select(ReceiptCandidateRow)
+                .where(ReceiptCandidateRow.id == candidate_id)
+                .with_for_update()
+            )
+            if row is None or not isinstance(row.machine_result, dict):
+                continue
+            machine = copy.deepcopy(row.machine_result)
+            read = machine.get(text_recheck.VERSION)
+            if not isinstance(read, dict) or "sms_read" in read:
+                continue
+            counts["checked"] += 1
+            text = str(read.get("text") or "")
+            found = text_recheck.sms_photo(text)
+            read["sms_photo"] = found is not None
+            read["sms_read"] = SMS_READ
+            if found is not None:
+                counts["found"] += 1
+                read["values"] = {**(read.get("values") or {}), **found}
+                read["parties"] = text_recheck.sms_parties(text) or {}
+                read["receipt"] = True
+            row.machine_result = machine
+            now = datetime.now(UTC)
+            open_to_change = row.review_status in (
+                ReviewStatus.NEEDS_REVIEW.value,
+                ReviewStatus.REJECTED.value,
+            )
+            if found is not None and open_to_change and _machine_only(row):
+                if row.hidden_reason == "not_a_receipt":
+                    row.hidden_reason = None
+                    row.review_status = ReviewStatus.REJECTED.value
+                if row.review_status == ReviewStatus.REJECTED.value:
+                    # The layout reader found nothing usable: the SMS values.
+                    resolution = _reopen(row, text_recheck.VERSION, now)
+                    _suggest_text(resolution, {"values": found, "sms_photo": True})
+                    row.resolution_result = resolution
+                    counts["reopened"] += 1
+                elif isinstance(row.resolution_result, dict):
+                    # Already in Review: only fill what nothing suggested yet.
+                    resolution = copy.deepcopy(row.resolution_result)
+                    if _suggest_missing(resolution, found):
+                        row.resolution_result = resolution
+                row.updated_at = now
+            await session.commit()
+    if counts["found"]:
+        print(
+            f"Bank SMS photos among older images: {counts['found']} "
+            f"({counts['reopened']} moved to Review).",
+            flush=True,
         )
     return counts
 
@@ -2295,6 +2382,7 @@ async def reader_loop(settings: Settings, interval_seconds: int = 60) -> None:
                         database, storage, provider, tuple(settings.ocr_languages), 4
                     ),
                 ),
+                ("sms_photo_backfill", lambda: sms_photo_backfill(database)),
                 ("helper_reopen", lambda: helper_reopen(database)),
                 ("review_unreadable", lambda: review_unreadable(database)),
                 ("clip_pass", lambda: clip_pass(database, storage, 10)),
