@@ -249,6 +249,57 @@ def amounts(text: str) -> set[str]:
     return found
 
 
+# A photo of the customer's own bank SMS ("يرجى العلم أنه تم خصم مبلغ EGP
+# 3000.00 من حساب ... بتاريخ 2026-11-30 19:37 ... برقم مرجعي FT26335CD19D").
+_SMS_START = re.compile(
+    r"يرجى\s*العلم|تم\s*خصم|has\s+been\s+debited|you\s+have\s+sent", re.I
+)
+_SMS_AMOUNT = re.compile(
+    r"(?:خصم|تحويل|debited|sent)\D{0,12}?(?:EGP|جنيه|ج\.?م)?\s*"
+    r"(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(?:EGP|جنيه)?",
+    re.I,
+)
+_SMS_WHEN = re.compile(r"(20\d\d)-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})")
+_SMS_REFERENCE = re.compile(
+    r"(?:رقم\s*مرجعي|مرجعي|reference|ref)\D{0,6}(FT[0-9A-Z]{8,14}|\d{12})", re.I
+)
+
+
+def sms_photo(text: str) -> dict[str, str] | None:
+    """Amount, date, time and reference from a photo of a bank SMS that a
+    customer sent instead of the InstaPay receipt. A photo may hold several
+    messages: the last one with an amount is the transfer shown."""
+    text = text.translate(_DIGITS)
+    starts = [match.start() for match in _SMS_START.finditer(text)]
+    if not starts:
+        return None
+    chunks = [
+        text[start:end]
+        for start, end in zip(starts, starts[1:] + [len(text)], strict=True)
+    ]
+    for chunk in reversed(chunks):
+        amount = _SMS_AMOUNT.search(chunk)
+        if amount is None:
+            continue
+        value = Decimal(
+            amount.group(1).replace(",", "") + "." + (amount.group(2) or "0")
+        )
+        if value <= 0:
+            continue
+        found = {"amount": f"{value:.2f}", "currency": "EGP"}
+        when = _SMS_WHEN.search(chunk)
+        if when is not None:
+            year, month, day, hour, minute = (int(part) for part in when.groups())
+            if 1 <= month <= 12 and 1 <= day <= 31 and hour < 24 and minute < 60:
+                found["date"] = f"{year:04d}-{month:02d}-{day:02d}"
+                found["time"] = f"{hour:02d}:{minute:02d}:00"
+        reference = _SMS_REFERENCE.search(chunk)
+        if reference is not None:
+            found["reference_number"] = reference.group(1)
+        return found
+    return None
+
+
 def signals(text: str, second: str | None = None) -> dict[str, Any]:
     """What the plain text says about the image.
 
@@ -289,10 +340,18 @@ def signals(text: str, second: str | None = None) -> dict[str, Any]:
     if hero is not None:
         values["amount"], values["currency"] = hero, "EGP"
         found["amount"] = True
+    # A photo of the bank SMS itself: its wording is exact, one reading is enough.
+    from_sms = sms_photo(text) or (sms_photo(other) if other else None)
+    if from_sms is not None:
+        values.update(from_sms)
+        found["amount"] = True
+        found["reference"] = found["reference"] or "reference_number" in from_sms
     # A receipt shows a reference or an amount, plus wording that says what
     # it is. A payment request looks like a receipt but moves no money.
     request = bool(_REQUEST.search(text))
-    receipt = (found["reference"] or found["amount"]) and sum(found.values()) >= 3
+    receipt = from_sms is not None or (
+        (found["reference"] or found["amount"]) and sum(found.values()) >= 3
+    )
     return {
         "receipt": receipt and not request,
         "payment_request": request,
@@ -304,6 +363,7 @@ def signals(text: str, second: str | None = None) -> dict[str, Any]:
         "parties": parties(text) or (parties(other) if other is not None else {}),
         # Both readings: a phone or name missed by one is often in the other.
         "text": (text if other is None else text + "\n" + other)[:MAX_TEXT],
+        "sms_photo": from_sms is not None,
     }
 
 
@@ -514,10 +574,14 @@ def assess(data: bytes, provider: Any, languages: tuple[str, ...]) -> dict[str, 
         return {
             "receipt": False,
             "payment_request": False,
+            "failed": False,
+            "pending": False,
             "found": {},
             "values": {},
             "sender": None,
+            "parties": {},
             "text": "",
+            "sms_photo": False,
         }
     block, sparse = texts
     return signals(block + "\n" + sparse, sparse if block else None)
