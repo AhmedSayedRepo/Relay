@@ -480,6 +480,12 @@ async def rescue_hidden(
     return rescued
 
 
+async def shift_corrections(settings: Settings, database: Database) -> int:
+    from relay.infrastructure.shift_corrections import check
+
+    return await check(settings, database)
+
+
 async def auto_close_shift(database: Database, settings: Settings) -> bool:
     """Close the open shift at the time set in Settings, and email its report
     in the language saved with that setting."""
@@ -2294,6 +2300,10 @@ async def reader_loop(settings: Settings, interval_seconds: int = 60) -> None:
                 steps.append(("model_suggest", suggest))
             steps.append(
                 ("auto_confirm", lambda: auto_confirm(database, storage, settings))
+            )
+            # After auto-confirm: a late confirmation changes a closed shift.
+            steps.append(
+                ("shift_corrections", lambda: shift_corrections(settings, database))
             )
             await run_steps(steps)
             elapsed = time.monotonic() - started

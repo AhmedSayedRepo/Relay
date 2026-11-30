@@ -17,7 +17,7 @@ import type { DashboardData, DuplicateGroup, Job, Json, Page, PhoneHealth, Trans
 import { can, canReview, useRole } from "./role";
 import { presetFilters, usePersisted } from "./filters";
 import { FilterMenu } from "./components/FilterMenu";
-import { usePeriod, useOnPeriodChange } from "./period";
+import { usePeriod, useOnPeriodChange, type Shift, type ShiftTotals } from "./period";
 import { PeriodBar } from "./shiftBar";
 
 const dash = "—";
@@ -145,8 +145,29 @@ export function Dashboard({ token }: { token: string }) {
   return <section className="dashboard"><PageHeading title={m.pages.dashboard[0]} description={m.pages.dashboard[1]} help={contextHelp.dashboard} />
     <div className="panel dash-filters"><PeriodBar token={token} allowClose actions={<button type="button" className="with-icon range-export" aria-label={d.exportExcel} onClick={() => void download()}><Icon name="download" size={18} /><span className="label-long">{d.exportExcel}</span><span className="label-short" aria-hidden="true">Excel</span></button>} />
       {message && <p role={messageError ? "alert" : "status"} className={"status" + (messageError ? " error" : "")}>{message}</p>}</div>
+    {period?.kind === "shift" && <AdjustedNote token={token} shift={period.shift} />}
     <DashboardNumbers token={token} range={range} />
   </section>;
+}
+
+/** The chosen closed shift changed after it closed: then and now. */
+function AdjustedNote({ token, shift }: { token: string; shift: Shift }) {
+  const { locale, messages: m } = useI18n(); const s = m.shifts;
+  // Fresh from the server: the chosen shift was kept from before the change.
+  const listed = useApi<{ items: Shift[] }>("/shifts" + query({ date_from: shift.day, date_to: shift.day }), token, true).data;
+  const adjusted = listed?.items.find((item) => item.id === shift.id)?.adjusted ?? shift.adjusted;
+  if (!adjusted) return null;
+  // Each amount in its own left-to-right box; the count in brackets after it.
+  const totals = (value: ShiftTotals, sign = false): ReactNode => {
+    const tag = locale === "ar" ? "ar-EG" : "en";
+    const signed = sign ? { signDisplay: "exceptZero" as const } : {};
+    const amount = (value: string, currency: string) => new Intl.NumberFormat(tag, { style: "currency", currency, currencyDisplay: "code", ...signed }).format(Number(value));
+    const money = Object.entries(value.money);
+    const count = new Intl.NumberFormat(tag, signed).format(value.count);
+    return <>{money.length ? money.map(([currency, value], index) => <span key={currency}>{index > 0 && " + "}<Bidi>{amount(value, currency)}</Bidi></span>) : <Bidi>{amount("0", "EGP")}</Bidi>} ({formatMessage(m.dashboard.receiptsCount, { count })})</>;
+  };
+  const change: ShiftTotals = { count: adjusted.after.count - adjusted.before.count, money: Object.fromEntries([...new Set([...Object.keys(adjusted.before.money), ...Object.keys(adjusted.after.money)])].map((currency) => [currency, String(Number(adjusted.after.money[currency] ?? 0) - Number(adjusted.before.money[currency] ?? 0))])) };
+  return <div className="adjusted-note" role="note"><span className="adjusted-dot" aria-hidden="true" /><div><strong>{s.adjustedTitle}</strong><p>{s.adjustedBody}</p><dl className="adjusted-facts"><div><dt>{s.adjustedBefore}</dt><dd>{totals(adjusted.before)}</dd></div><div><dt>{s.adjustedAfter}</dt><dd>{totals(adjusted.after)}</dd></div><div className="adjusted-change"><dt>{s.adjustedChange}</dt><dd>{totals(change, true)}</dd></div></dl><small>{adjusted.emailed ? s.adjustedEmailed : s.adjustedNoEmail}</small></div></div>;
 }
 
 /** Everything the dashboard counts, for one shift's period. */

@@ -41,6 +41,12 @@ async def test_the_trail_shows_who_confirmed_and_sent_back(client, auth_headers,
         "/api/v1/audit-trail", params={"actor": "automatic"}, headers=auth_headers
     )
     assert all(i["automatic"] for i in people.json()["items"])
+    # The cards count every choice, whichever one is picked.
+    assert people.json()["counts"]["people"] >= 1
+    by_people = await client.get(
+        "/api/v1/audit-trail", params={"actor": "people"}, headers=auth_headers
+    )
+    assert [i["action"] for i in by_people.json()["items"]] == ["sent_back"]
     only = await client.get(
         "/api/v1/audit-trail", params={"action": "sent_back"}, headers=auth_headers
     )

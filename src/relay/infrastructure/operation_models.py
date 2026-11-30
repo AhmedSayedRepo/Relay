@@ -79,3 +79,6 @@ class ShiftRow(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     note: Mapped[str | None] = mapped_column(String(500))
+    # Confirmed count and money when its report went out, and corrections
+    # emailed since (see shift_corrections).
+    reported: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE)

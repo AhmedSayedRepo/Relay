@@ -8,6 +8,11 @@ from io import BytesIO
 
 LANGUAGES = ("en", "ar")
 
+CORRECTION_NOTE = (
+    "A receipt of this shift was confirmed after the shift closed (for "
+    "example by a late bank SMS). The updated list is attached."
+)
+
 AR = {
     # Email and Excel labels
     "Confirmed money": "الفلوس المؤكدة",
@@ -57,6 +62,15 @@ AR = {
     "Item": "البند",
     "Value": "القيمة",
     "Shift report": "تقرير الوردية",
+    "Shift correction": "تصحيح الوردية",
+    "Changed after the shift closed": "اتغيّر بعد قفل الوردية",
+    "At the last report": "في آخر تقرير",
+    "Now": "دلوقتي",
+    "Difference": "الفرق",
+    CORRECTION_NOTE: (
+        "إيصال من الوردية دي اتأكد بعد ما الوردية اتقفلت (مثلاً برسالة بنك "
+        "اتأخرت). القايمة بعد التعديل مرفقة."
+    ),
     "Daily report": "التقرير اليومي",
     "DAILY SUMMARY": "ملخص اليوم",
     "Nothing to show.": "مفيش حاجة.",
@@ -188,7 +202,16 @@ PATTERNS: list[tuple[re.Pattern[str], Callable[[re.Match[str]], str]]] = [
         re.compile(r"^Relay daily report: (\S+)$"),
         lambda m: f"تقرير Relay اليومي: {m[1]}",
     ),
+    (
+        re.compile(r"^Relay shift correction: (\S+) shift (\d+)$"),
+        lambda m: f"تصحيح وردية Relay: {m[1]} وردية {m[2]}",
+    ),
     (re.compile(r"^SHIFT (\d+)$"), lambda m: f"وردية {m[1]}"),
+    (re.compile(r"^SHIFT (\d+) CORRECTED$"), lambda m: f"وردية {m[1]} · اتصححت"),
+    (
+        re.compile(r"^(.+) \(([+-]?\d+) receipts\)$"),
+        lambda m: f"{m[1]} ({m[2]} إيصال)",
+    ),
     (
         re.compile(r"^(.+) · Shift (\d+) \((.*) to (.*)\)$"),
         lambda m: f"{m[1]} · وردية {m[2]} (من {m[3]} لحد {m[4]})",

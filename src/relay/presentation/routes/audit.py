@@ -49,6 +49,16 @@ def _matches(item: dict[str, Any], search: str, field: str) -> bool:
     )
 
 
+def _by(item: dict[str, Any], actor: str | None) -> bool:
+    if not actor:
+        return True
+    if actor == "automatic":
+        return bool(item["automatic"])
+    if actor == "people":
+        return not item["automatic"]
+    return bool(item["actor"] == actor)
+
+
 @router.get("/audit-trail")
 async def audit_trail(
     request: Request,
@@ -65,22 +75,20 @@ async def audit_trail(
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ) -> dict[str, Any]:
     """Decisions in the range (today by default), newest first; ``actor`` is
-    a user's email or "automatic". ``actors`` lists who decided in the range."""
+    a user's email, "automatic" or "people". ``actors`` lists who decided in the range.
+    """
     everyone, _, _, _ = await _items(
         request, uow, date_from, date_to, time_from, time_to, None, action
     )
-    items = [
-        item
-        for item in everyone
-        if (
-            not actor
-            or (item["automatic"] if actor == "automatic" else item["actor"] == actor)
-        )
-        and (not search or _matches(item, search, search_field))
+    searched = [
+        item for item in everyone if not search or _matches(item, search, search_field)
     ]
+    items = [item for item in searched if _by(item, actor)]
+    # Counted before the "by" filter: the cards are that filter's choices.
     counts = {
-        "automatic": sum(item["automatic"] for item in items),
-        "people": sum(not item["automatic"] for item in items),
+        "all": len(searched),
+        "automatic": sum(item["automatic"] for item in searched),
+        "people": sum(not item["automatic"] for item in searched),
     }
     return {
         "items": items[offset : offset + limit],

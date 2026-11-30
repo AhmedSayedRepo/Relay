@@ -13,6 +13,7 @@ from relay.infrastructure.database import Database
 from relay.infrastructure.email_settings import mail_config
 from relay.infrastructure.excel_export import OpenpyxlWorkbookExporter
 from relay.infrastructure.mailer import SmtpMailer
+from relay.infrastructure.report_language import CORRECTION_NOTE
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.sms_verification_repository import (
     build_sms_verification_service,
@@ -36,6 +37,46 @@ def _number(value: Any) -> int:
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _subject(day: date, shift: dict[str, Any] | None) -> str:
+    if not shift:
+        return f"Relay daily report: {day.isoformat()}"
+    kind = "correction" if shift.get("correction") else "report"
+    return f"Relay shift {kind}: {day.isoformat()} shift {shift['number']}"
+
+
+def _amounts(money: Any, signed: bool = False) -> str:
+    items = money.items() if isinstance(money, dict) else []
+    parts = [
+        f"{float(amount):{'+' if signed else ''},.2f} {currency}"
+        for currency, amount in items
+    ]
+    return ", ".join(parts) or "0.00 EGP"
+
+
+def _changes(correction: dict[str, Any]) -> list[tuple[str, str]]:
+    """At close, now and the difference, as label and value."""
+    before, after = correction.get("before") or {}, correction.get("after") or {}
+    change = correction.get("change") or {}
+    was, now = _number(before.get("count")), _number(after.get("count"))
+    return [
+        (
+            "At the last report",
+            f"{_amounts(before.get('money'))} ({was} receipts)",
+        ),
+        (
+            "Now",
+            f"{_amounts(after.get('money'))} ({now} receipts)",
+        ),
+        (
+            "Difference",
+            # A left-to-right mark keeps the "+" in front in Arabic.
+            "\u200e"
+            f"{_amounts(change.get('money'), signed=True)} "
+            f"({_number(change.get('count')):+d} receipts)",
+        ),
+    ]
 
 
 def render(
@@ -76,13 +117,13 @@ def render(
         for item in summary.get("transactions_by_device") or []
         if isinstance(item, dict)
     ]
-    title = (
-        f"Relay shift report: {day.isoformat()} shift {shift['number']}"
-        if shift
-        else f"Relay daily report: {day.isoformat()}"
-    )
-
+    title = _subject(day, shift)
     lines = [title, ""]
+    correction = (shift or {}).get("correction")
+    if isinstance(correction, dict):
+        lines += ["Changed after the shift closed"]
+        lines += [f"  {label}: {value}" for label, value in _changes(correction)]
+        lines += [f"  {CORRECTION_NOTE}", ""]
     for heading, rows in (
         ("Summary", facts),
         ("Bank SMS matching", matching),
@@ -157,7 +198,19 @@ def _html(
             _number(summary.get("duplicate_group_count")),
         ),
     ]
-    sections = [
+    correction = (shift or {}).get("correction")
+    changed = (
+        [
+            layout.section_head("Changed after the shift closed", dot=layout.ACCENT)
+            + "<div style='margin-top:14px'>"
+            + layout.facts(_changes(correction))
+            + layout.note(CORRECTION_NOTE)
+            + "</div>"
+        ]
+        if isinstance(correction, dict)
+        else []
+    )
+    sections = changed + [
         layout.section_head("Per phone", len(phones))
         + "<div style='margin-top:14px'>"
         + layout.table(
@@ -185,12 +238,20 @@ def _html(
         + "</div>",
     ]
     return layout.page(
-        kind="Shift report" if shift else "Daily report",
+        kind=(
+            "Shift correction"
+            if correction
+            else "Shift report" if shift else "Daily report"
+        ),
         stamp=day.isoformat(),
         badge=(
-            (f"SHIFT {shift['number']}", "brand")
-            if shift
-            else ("DAILY SUMMARY", "brand")
+            (f"SHIFT {shift['number']} CORRECTED", "warn")
+            if correction and shift
+            else (
+                (f"SHIFT {shift['number']}", "brand")
+                if shift
+                else ("DAILY SUMMARY", "brand")
+            )
         ),
         title=f"{day:%A %d %B %Y}",
         subtitle=(
@@ -229,6 +290,14 @@ async def send_shift_report(
     span = f"{start.astimezone(zone):%I:%M %p} to {end.astimezone(zone):%I:%M %p}"
     window = DateWindow(start, end, folder_time=True)
     day = date.fromisoformat(str(shift["day"]))
+    if "correction" not in shift and shift.get("id"):
+        from relay.infrastructure.shift_corrections import record_close
+
+        database = Database(settings)
+        try:
+            await record_close(database, str(shift["id"]))
+        finally:
+            await database.close()
     return await send_window_report(
         settings, day, window, shift | {"span": span}, language=language
     )
@@ -283,12 +352,10 @@ async def send_window_report(
         await database.close()
     text, html = render(day, dict(summary), dict(sms), shift)
     name = f"relay-{day.isoformat()}" + (f"-shift-{shift['number']}" if shift else "")
+    if shift and shift.get("correction"):
+        name += "-corrected"
     attachment = (f"{name}.xlsx", workbook) if workbook else None
-    subject = (
-        f"Relay shift report: {day.isoformat()} shift {shift['number']}"
-        if shift
-        else f"Relay daily report: {day.isoformat()}"
-    )
+    subject = _subject(day, shift)
     if language == "ar":
         from relay.infrastructure import report_language as arabic
 

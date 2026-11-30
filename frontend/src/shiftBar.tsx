@@ -74,7 +74,7 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
   const card = (shift: Shift, onPick?: () => void) => {
     const on = !onPick && shift.id === active?.id;
     return <button key={shift.id} type="button" className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : " live")} aria-pressed={onPick ? undefined : on} title={shift.note ?? undefined} onClick={onPick ?? (() => setPeriod(shift.closed_at ? { kind: "shift", shift } : null))}>
-      <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}</span>
+      <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}{shift.adjusted && <span className="shift-adjusted" title={s.adjustedTip}>{s.adjusted}</span>}</span>
       <small className="shift-when"><span>{from(shift)}</span><span>{to(shift)}</span></small>{shift.closed_at && <span className="shift-stamp" aria-hidden="true">{s.stamp}</span>}</button>;
   };
   const showing = period?.kind === "day" ? <><strong>{formatMessage(s.wholeDay, { day: dayTitle(period.day) })}</strong></>

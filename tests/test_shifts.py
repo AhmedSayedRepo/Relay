@@ -155,3 +155,46 @@ async def test_shifts_for_a_range_of_days_come_newest_first(client, auth_headers
             "/api/v1/shifts", params=params, headers=auth_headers
         )
         assert refused.status_code == 422, params
+
+
+async def test_a_receipt_confirmed_after_its_shift_closed_corrects_it(
+    client, auth_headers, app
+):
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    from relay.infrastructure.shift_corrections import check, record_close
+    from relay.infrastructure.shifts import as_dict, close
+    from tests.test_auto_confirm import _link_sms, _now, _read_and_confirm
+    from tests.test_evidence_backend import run_receipt
+    from tests.test_sms_verification import _send_sms
+
+    zone = ZoneInfo(app.state.settings.receipt_timezone)
+    candidate, _ = await run_receipt(client, auth_headers, app, "late-shift")
+    bundle = await _link_sms(client, auth_headers, [candidate], "late-shift-phone")
+    # The shift closes while its receipt still waits for the bank SMS.
+    await _read_and_confirm(app, {"amount": "3000.00", "currency": "EGP"})
+    async with app.state.database.session() as session:
+        closed, _ = await close(
+            session, None, None, zone, at=datetime.now(UTC) + timedelta(minutes=2)
+        )
+        shift_id, closed_id = str(closed.id), closed.id
+    database, settings = app.state.database, app.state.settings
+    assert await record_close(database, shift_id) == {"count": 0, "money": {}}
+    assert await check(settings, database) == 0
+    # The SMS comes later and confirms it: the closed shift is corrected once.
+    body = "notice: You have received EGP 3,000.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    await _read_and_confirm(app, {"amount": "3000.00", "currency": "EGP"})
+    assert await check(settings, database) == 1
+    assert await check(settings, database) == 0
+    async with database.session() as session:
+        row = await session.get(ShiftRow, closed_id)
+        adjusted = as_dict(row)["adjusted"]
+        change = row.reported["corrections"][0]["change"]
+    assert adjusted["before"] == {"count": 0, "money": {}}
+    assert adjusted["after"] == {"count": 1, "money": {"EGP": "3000.00"}}
+    assert change == {"count": 1, "money": {"EGP": "3000.00"}}
+    listed = await client.get("/api/v1/shifts", headers=auth_headers)
+    shown = next(i for i in listed.json()["items"] if i["id"] == shift_id)
+    assert shown["adjusted"]["after"]["count"] == 1
