@@ -7,8 +7,10 @@ const ROWS = ".category-tabs, .shift-strip, .table-wrap, .journey";
 function mark(row: HTMLElement) {
   const hidden = row.scrollWidth - row.clientWidth;
   const done = Math.abs(row.scrollLeft);
-  row.classList.toggle("more-end", hidden > 4 && done < hidden - 4);
-  row.classList.toggle("more-start", hidden > 4 && done > 4);
+  const end = hidden > 4 && done < hidden - 4, start = hidden > 4 && done > 4;
+  // Only touch the classes when they change: a class change restyles the row.
+  if (row.classList.contains("more-end") !== end) row.classList.toggle("more-end", end);
+  if (row.classList.contains("more-start") !== start) row.classList.toggle("more-start", start);
 }
 
 /**
@@ -20,13 +22,19 @@ export function SwipeFades() {
   useEffect(() => {
     let frame = 0;
     const all = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => document.querySelectorAll<HTMLElement>(ROWS).forEach(mark)); };
-    const scrolled = (event: Event) => { const row = event.target; if (row instanceof HTMLElement && row.matches(ROWS)) mark(row); };
+    // At most once a frame per row, never inside the scroll event itself.
+    const due = new Set<HTMLElement>(); let pending = 0;
+    const scrolled = (event: Event) => {
+      const row = event.target; if (!(row instanceof HTMLElement) || !row.matches(ROWS)) return;
+      due.add(row);
+      if (!pending) pending = requestAnimationFrame(() => { pending = 0; due.forEach(mark); due.clear(); });
+    };
     document.addEventListener("scroll", scrolled, { capture: true, passive: true });
     window.addEventListener("resize", all);
     const changes = new MutationObserver(all);
     changes.observe(document.body, { childList: true, subtree: true, characterData: true });
     all();
-    return () => { cancelAnimationFrame(frame); document.removeEventListener("scroll", scrolled, { capture: true }); window.removeEventListener("resize", all); changes.disconnect(); };
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(pending); document.removeEventListener("scroll", scrolled, { capture: true }); window.removeEventListener("resize", all); changes.disconnect(); };
   }, []);
   return null;
 }
