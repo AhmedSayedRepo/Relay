@@ -184,6 +184,33 @@ async def reopen_receipt(
     return Response(status_code=204)
 
 
+class RestoreWithSms(BaseModel):
+    sms_event_id: UUID
+
+
+@router.post("/receipts/{candidate_id}/restore-with-sms", status_code=204)
+async def restore_receipt_with_sms(
+    candidate_id: UUID,
+    body: RestoreWithSms,
+    request: Request,
+    user: AuthenticatedUser,
+) -> Response:
+    """Bring a rejected receipt back and confirm it with an unused bank SMS
+    that shows its amount (audited)."""
+    from relay.infrastructure.set_aside import restore_with_sms
+
+    state = request.app.state
+    await restore_with_sms(
+        state.database,
+        state.object_storage,
+        state.settings,
+        candidate_id,
+        body.sms_event_id,
+        user.id,
+    )
+    return Response(status_code=204)
+
+
 @router.get("/shifts")
 async def shifts(
     request: Request,

@@ -1070,12 +1070,17 @@ class InstaPayReceiptParser:
     def _transfer_status(self, lines: tuple[OcrLine, ...]) -> ExtractionField:
         markers = {
             "SUCCESS": ("successful", "success", "completed", "تم التحويل", "ناجحة"),
-            "FAILED": ("failed", "declined", "فشل", "مرفوض"),
             "PENDING": ("pending", "processing", "قيد التنفيذ"),
+            "FAILED": ("failed", "declined", "فشل", "مرفوض"),
         }
+        # "في حال فشل المعاملة، سيتم رد المبلغ" on a pending transfer says what
+        # would happen if it failed; it is not a failure.
+        conditional = ("في حال", "في حالة", "if the", "in case")
         for line in lines:
             folded = str(line.text).casefold()
             for value, needles in markers.items():
+                if value == "FAILED" and any(word in folded for word in conditional):
+                    continue
                 if any(needle.casefold() in folded for needle in needles):
                     score, status = self._confidence(line.confidence)
                     return ExtractionField(

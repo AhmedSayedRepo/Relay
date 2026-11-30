@@ -162,11 +162,26 @@ async def _folder_day(
     return moment.astimezone(zone).date()
 
 
+def shows_pending(row: ReceiptCandidateRow) -> bool:
+    """The receipt says the transfer is still being settled ("قيد التنفيذ")."""
+    from relay.infrastructure.cli import _helper_read
+    from relay.infrastructure.text_recheck import VERSION, pending
+
+    machine = row.machine_result if isinstance(row.machine_result, dict) else {}
+    texts = [
+        str(reading.get("text") or "")
+        for reading in (machine.get(VERSION), _helper_read(machine))
+        if isinstance(reading, dict)
+    ]
+    return pending("\n".join(texts))
+
+
 async def unused_sms_for(
     session: AsyncSession, candidate_id: UUID, zone: ZoneInfo
 ) -> list[dict[str, Any]]:
     """Unused bank SMS from the day the receipt reached the phone with an
-    amount the receipt shows: rejecting it would leave that money uncounted."""
+    amount the receipt shows: rejecting it would leave that money uncounted.
+    A pending transfer ("قيد التنفيذ") settles later: two more days count."""
     row = await session.get(ReceiptCandidateRow, candidate_id)
     if row is None:
         raise NotFound("Receipt candidate not found.")
@@ -174,11 +189,85 @@ async def unused_sms_for(
     if not amounts:
         return []
     day = await _folder_day(session, row, zone)
+    days = [day] + (
+        [day + timedelta(days=1), day + timedelta(days=2)] if shows_pending(row) else []
+    )
     return [
         sms
-        for sms in await unused_sms(session, day, zone)
+        for one in days
+        for sms in await unused_sms(session, one, zone)
         if Decimal(sms["amount"]) in amounts
     ]
+
+
+async def restore_with_sms(
+    database: Any,
+    storage: Any,
+    settings: Any,
+    candidate_id: UUID,
+    event_id: UUID,
+    actor_id: UUID,
+) -> None:
+    """Bring a rejected receipt back and confirm it with an unused bank SMS
+    that shows its amount (a pending transfer rejected before its SMS came).
+    The SMS sets the amount; the audit records who did it."""
+    from relay.infrastructure.cli import _confirm, _tag
+    from relay.infrastructure.repositories import SqlUnitOfWork
+    from relay.infrastructure.sms_verification_repository import (
+        build_sms_verification_service,
+    )
+
+    zone = ZoneInfo(settings.receipt_timezone)
+    async with database.session() as session:
+        row = await session.get(ReceiptCandidateRow, candidate_id)
+        if row is None:
+            raise NotFound("Receipt candidate not found.")
+        if row.review_status != ReviewStatus.REJECTED.value:
+            raise Conflict("Only a rejected receipt can be restored with an SMS.")
+        offered = await unused_sms_for(session, candidate_id, zone)
+        chosen = next(
+            (sms for sms in offered if sms["event_id"] == str(event_id)), None
+        )
+        if chosen is None:
+            raise Conflict("That bank SMS cannot confirm this receipt.")
+        device_id = row.device_id
+        await reopen(session, candidate_id, actor_id)
+    at = datetime.fromisoformat(str(chosen["at"]))
+    async with database.session() as session:
+        service = build_sms_verification_service(SqlUnitOfWork(session), settings)
+        sms = await service.match_by_day(
+            device_id,
+            candidate_id,
+            str(chosen["amount"]),
+            str(chosen["currency"]),
+            at,
+            near=(at - timedelta(seconds=1), at + timedelta(seconds=1)),
+        )
+        if sms is None or sms.event_id != event_id:
+            raise Conflict("That bank SMS cannot confirm this receipt.")
+        await service.record_day_match(candidate_id, sms, actor_id)
+    await _tag(database, candidate_id, "sms_verified", {})
+    for name, value in (
+        ("currency", str(chosen["currency"])),
+        ("amount", str(chosen["amount"])),
+    ):
+        async with database.session() as session:
+            row = await session.get(ReceiptCandidateRow, candidate_id)
+            fields = (row.resolution_result or {}).get("fields") if row else None
+            field = fields.get(name) if isinstance(fields, dict) else None
+            suggested = field.get("value") if isinstance(field, dict) else None
+        # The SMS amount wins: confirmed when it is what was read, else a
+        # correction (the reading was wrong or missing).
+        await _confirm(
+            database,
+            storage,
+            actor_id,
+            candidate_id,
+            name,
+            value,
+            "sms_restore",
+            "CONFIRM" if suggested == value else "CORRECT",
+        )
 
 
 async def rejected_with_sms(

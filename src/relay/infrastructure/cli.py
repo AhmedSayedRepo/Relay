@@ -1142,6 +1142,7 @@ async def model_suggest(
 
 AUTO_REASONS = {
     "sms_day": "auto-confirmed: a bank SMS with this amount arrived the same day",
+    "sms_restore": "brought back from Rejected and confirmed by its bank SMS",
 }
 
 
@@ -1369,6 +1370,12 @@ def _local_day(moment: datetime, settings: Settings) -> str:
     return aware(moment).astimezone(zone).date().isoformat()
 
 
+# How long a transfer shown "قيد التنفيذ" (pending) waits for its bank SMS
+# before a person is told it never came. InstaPay returns a failed one's
+# money within two working days.
+PENDING_WAIT = timedelta(days=2)
+
+
 async def auto_confirm(
     database: Database, storage: FilesystemObjectStorage, settings: Settings
 ) -> dict[str, int]:
@@ -1392,6 +1399,7 @@ async def auto_confirm(
     from relay.infrastructure.models import UserRow
     from relay.infrastructure.text_recheck import (
         VERSION,
+        pending,
         recipient_check,
         shows_a_phone,
     )
@@ -1403,6 +1411,7 @@ async def auto_confirm(
         "copies": 0,
         "old": 0,
         "no_reference": 0,
+        "pending": 0,
     }
     wait = _primary_wait()
     async with database.session() as session:
@@ -1733,6 +1742,18 @@ async def auto_confirm(
         if scaled is not None:
             core = core | {"amount": scaled}
         day = _local_day(folder_at, settings)
+        # "قيد التنفيذ": sent, not settled yet. Its bank SMS may come hours
+        # (up to two days) later, so any SMS in that span backs it.
+        is_pending = pending(
+            str(text.get("text") or "")
+            + "\n"
+            + (str(helper["text"]) if helper is not None else "")
+        )
+        pending_span = (
+            (aware(folder_at) - timedelta(hours=1), aware(folder_at) + PENDING_WAIT)
+            if is_pending
+            else None
+        )
         repeat = (
             None
             if isinstance(resolution.get("repeat_cleared"), dict)
@@ -1803,12 +1824,24 @@ async def auto_confirm(
                     aware(folder_at),
                     frozenset(used),
                     evening_before(candidate_id, folder_at, day, resolution, amount),
+                    pending_span,
                 )
             if sms is not None:
                 break
         if sms is None:
             if no_reference:
                 counts["no_reference"] += 1
+            if is_pending:
+                # Still settling: waits for its SMS; after two days a person
+                # is told it never came (the bank returns failed ones by then).
+                late = datetime.now(UTC) - aware(folder_at) >= PENDING_WAIT
+                counts["pending"] += 1
+                await waiting(
+                    candidate_id,
+                    resolution,
+                    "pending_no_sms" if late else "pending_transfer",
+                )
+                continue
             await waiting(candidate_id, resolution, "no_sms")
             continue
         if lifted is not None:
@@ -1841,6 +1874,7 @@ async def auto_confirm(
                     "trained_fields": _verified_fields(values, machine),
                 }
                 | ({"recipient": "unclear"} if unclear else {})
+                | ({"pending": True} if is_pending else {})
                 | ({"no_reference": True} if no_reference else {})
                 | (
                     {"retry": str(resolution[RETRY_READ].get("rule"))}
