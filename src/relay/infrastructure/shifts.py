@@ -75,6 +75,19 @@ async def of_day(session: AsyncSession, day: date, zone: ZoneInfo) -> list[Shift
     return list(rows)
 
 
+async def of_days(
+    session: AsyncSession, first: date, last: date, zone: ZoneInfo
+) -> list[ShiftRow]:
+    """Every shift that started from ``first`` to ``last``, newest first."""
+    await current(session, zone)
+    rows = await session.scalars(
+        select(ShiftRow)
+        .where(ShiftRow.day >= first, ShiftRow.day <= last)
+        .order_by(ShiftRow.opened_at.desc())
+    )
+    return list(rows)
+
+
 async def close(
     session: AsyncSession,
     actor_id: UUID | None,

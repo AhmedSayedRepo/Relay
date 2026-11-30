@@ -4,7 +4,15 @@ from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from pydantic import BaseModel, Field
 
 from relay.application.operations import date_window
@@ -181,11 +189,28 @@ async def shifts(
     request: Request,
     uow: Annotated[SqlUnitOfWork, Depends(unit_of_work)],
     day: date | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> dict[str, JsonValue]:
-    """A day's shifts (today by default); the open one included."""
-    from relay.infrastructure.shifts import as_dict, current, of_day
+    """A day's shifts (today by default), oldest first; or, with ``date_from``
+    and ``date_to`` (at most 62 days), every shift in those days, newest
+    first. The open one is always included as ``open``."""
+    from relay.infrastructure.shifts import as_dict, current, of_day, of_days
 
     zone = ZoneInfo(cast(Settings, request.app.state.settings).receipt_timezone)
+    if date_from is not None or date_to is not None:
+        if date_from is None or date_to is None or date_to < date_from:
+            raise HTTPException(422, "date_from and date_to go together, in order.")
+        if (date_to - date_from).days > 61:
+            raise HTTPException(422, "At most 62 days of shifts at a time.")
+        rows = await of_days(uow.session, date_from, date_to, zone)
+        open_shift = await current(uow.session, zone)
+        return {
+            "date_from": date_from.isoformat(),
+            "date_to": date_to.isoformat(),
+            "items": [as_dict(row) for row in rows],
+            "open": cast(JsonValue, as_dict(open_shift)),
+        }
     chosen = day or datetime.now(UTC).astimezone(zone).date()
     rows = await of_day(uow.session, chosen, zone)
     open_shift = await current(uow.session, zone)
