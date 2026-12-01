@@ -1672,3 +1672,35 @@ async def test_a_bank_sms_photo_in_review_gets_its_bank_reference_and_is_a_copy(
         two = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
         assert two.review_status == "REJECTED"
         assert two.resolution_result["copy_of"] == receipt["id"]
+
+
+# The photo as Tesseract reads it (block, then sparse twice), with the
+# direction marks it puts around Arabic words and misread words.
+SMS_PHOTO_AS_READ = (
+    "ع........ ا.. برقم\u200e wl إلى سارة\u200e\nFT26335NJSGG مرجعي\u200e\n"
+    "يرجي الاتصال ب\u200e sy jou\n19666\neho العلم أنه تم خصم\u200e oy\n"
+    "من حساب\u200e EGP 3000.00\nبتاريخ 2026-11-30 19:37 إلى\u200e\n"
+    "برقم\u200e YOUSSEF M..... Y......M\nFT26335CD19D مرجعي\u200e\n"
+    "يرجي الاتصال ب\u200e jad\n"
+)
+SMS_PHOTO_SPARSE = (
+    "إلى سارة E reel\u200f 0 برقم\nFT26335NJSGG مرجعي\u200e\n19666\n"
+    "برحى العلم أنه تم خصم Slo\u200f\nEGP 0\u200f من حساب\n"
+    "بتاريخ 2026-11-30 19:37 إلى\nFT26335CD19D مرجعي\u200e\n"
+    "للمزيد؛ يرجي الاتصال ب\n"
+)
+
+
+def test_a_bank_sms_photo_as_tesseract_reads_it() -> None:
+    from relay.infrastructure.text_recheck import sms_parties, sms_photo
+
+    kept = SMS_PHOTO_AS_READ + "\n" + SMS_PHOTO_SPARSE + "\n" + SMS_PHOTO_SPARSE
+    # The other message's FT26335NJSGG (in the next reading) stays out.
+    assert sms_photo(kept) == {
+        "amount": "3000.00",
+        "currency": "EGP",
+        "date": "2026-11-30",
+        "time": "19:37:00",
+        "reference_number": "FT26335CD19D",
+    }
+    assert sms_parties(kept) == {"recipient_name": "YOUSSEF M..... Y......M"}

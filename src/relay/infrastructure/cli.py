@@ -1013,7 +1013,7 @@ async def text_pass(
 
 
 # Marks a text reading done with the current bank-SMS photo rules.
-SMS_READ = 4
+SMS_READ = 5
 
 
 async def sms_photo_backfill(database: Database) -> dict[str, int]:
