@@ -267,6 +267,8 @@ _SMS_TO = re.compile(
     r"(?:إلى|الى|\bto)\s+(.{2,60}?)\s*(?:برقم|رقم\s*مرجعي|مرجعي|\bref)",
     re.I | re.S,
 )
+_BIDI_MARKS = re.compile("[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]")
+_SMS_END = re.compile(r"للمزيد|ي[رح][جح][يى]\s*الاتصال|for\s+more|please\s+call", re.I)
 _SMS_FILLER = re.compile(r"(?<!\S)(?:برقم|رقم|مرجعي|إلى|الى|بتاريخ)(?!\S)")
 _SMS_REFERENCE = re.compile(
     r"(?:رقم\s*مرجعي|مرجعي|reference|ref)\D{0,6}(FT[0-9A-Z]{8,14}|\d{12})", re.I
@@ -276,14 +278,19 @@ _SMS_REFERENCE = re.compile(
 def _sms_message(text: str) -> tuple[str, dict[str, str]] | None:
     """The bank SMS a photo shows, and what it says. A photo may hold
     several messages: the last one with an amount is the transfer shown."""
-    text = text.translate(_DIGITS)
+    # Direction marks the reader puts around Arabic words hide word ends.
+    text = _BIDI_MARKS.sub("", text.translate(_DIGITS))
     starts = [match.start() for match in _SMS_START.finditer(text)]
     if not starts:
         return None
-    chunks = [
-        text[start:end]
-        for start, end in zip(starts, starts[1:] + [len(text)], strict=True)
-    ]
+    # A message runs from its opening words to its closing line ("للمزيد،
+    # يرجى الاتصال") or the next message. The kept text holds the photo read
+    # twice, so without the closing line the next copy's other messages (and
+    # their references) ran into this one.
+    chunks = []
+    for start, following in zip(starts, starts[1:] + [len(text)], strict=True):
+        end = _SMS_END.search(text, start, following)
+        chunks.append(text[start : end.start() if end else following])
     for chunk in reversed(chunks):
         amount = _SMS_AMOUNT.search(chunk)
         if amount is None:
@@ -342,6 +349,10 @@ def sms_parties(text: str) -> dict[str, str]:
     name = _REFERENCE.sub(" ", match.group(1))
     name = _SMS_FILLER.sub(" ", name)
     name = re.sub(r"\s+", " ", name).strip(" ،,.")
+    # A Latin name (as banks print it) without the misread Arabic around it.
+    latin = re.search(r"[A-Za-z].*", name)
+    if latin is not None:
+        name = latin.group(0).strip(" ،,.")
     if not re.search(r"[A-Za-z\u0621-\u064A]", name) or re.search(r"\d{3}", name):
         return {}
     return {"recipient_name": name}
