@@ -253,15 +253,7 @@ export const en = {
     resetFailed: "This link is invalid or has expired. Ask for a new one.", unavailable: "Relay couldn’t be reached. Try again in a moment.",
     signIn: "Sign in",
   },
-  diagnostics: {
-    title: "Speed check", intro: "For a phone that stutters: turn on the meter and swipe, then try each switch alone and swipe again. Saved on this device only.",
-    meter: ["Swipe meter", "Shows, at the bottom, the slow frames of the last swipe and how busy the page was."],
-    noBlur: ["No blur", "Takes the blur off the top bar and the bottom menu."],
-    noShadow: ["No shadows", "Takes the shadows off cards and panels."],
-    noEffects: ["No motion or glow", "Takes the motion and glow off the cards."],
-    noFades: ["No edge fades", "Takes the fades off the edges of rows that swipe."],
-    reset: "Put everything back", frames: "frames", slow: "slow", worst: "worst", page: "page busy", longest: "longest", style: "style", swipe: "Swipe to measure",
-  },
+
   account: {
     signedInAs: "Signed in as", passwordTitle: "Password", currentPassword: "Current password", newPassword: "New password", confirmPassword: "Confirm new password",
     change: "Change password", changing: "Saving…", changed: "Password changed.", wrongPassword: "The current password isn’t right.",

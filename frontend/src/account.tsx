@@ -1,5 +1,4 @@
 import { FormEvent, useState } from "react";
-import { DiagnosticsCard } from "./diagnostics";
 import { ApiError, send } from "./api";
 import { PageHeading, Status } from "./components/Layout";
 import { useApi } from "./hooks";
@@ -42,7 +41,6 @@ export function Account({ token }: { token: string }) {
     {data && <p className="signed-in">{m.account.signedInAs} <strong dir="ltr">{data.email}</strong></p>}
     <div className="two-column">
       <PasswordCard token={token} />
-      <DiagnosticsCard />
     </div>
   </section>;
 }

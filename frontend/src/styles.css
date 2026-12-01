@@ -674,15 +674,9 @@ td { font-variant-numeric: tabular-nums; }
 .shift-card small { font-size: .8rem; color: var(--ink-soft); white-space: nowrap; }
 .shift-card.active small { color: inherit; opacity: .85; }
 .shift-card:focus-visible, .close-shift:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.live-dot { position: relative; width: .5rem; height: .5rem; border-radius: 50%; background: var(--success); flex: none; }
-/* The pulse is a ring that grows and fades: transform and opacity only, so
-   the phone's compositor runs it. (A growing box-shadow repainted the whole
-   shift bar every frame, which made swiping back to the open shift stutter.) */
-.live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--success); opacity: 0; pointer-events: none; }
-/* A few pulses when it appears, then still: a never-ending animation kept the
-   page redrawing (about 2 style passes a second) even when nothing changed. */
-@media (prefers-reduced-motion: no-preference) { .live-dot::after { animation: live-pulse 2.2s ease-out 3; } }
-@keyframes live-pulse { 0% { transform: scale(1); opacity: .45; } 70%, 100% { transform: scale(2.8); opacity: 0; } }
+.live-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--success); flex: none; }
+@media (prefers-reduced-motion: no-preference) { .live-dot { animation: live-pulse 2.2s ease-out infinite; } }
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 .45rem transparent; } }
 .close-shift { flex: none; display: inline-flex; align-items: center; gap: .4rem; justify-self: start; align-self: center; padding: .5rem 1rem; border-radius: 999px; border: 1.5px solid var(--danger); background: transparent; color: var(--danger); font-weight: 700; white-space: nowrap; cursor: pointer; transition: background-color .18s ease, color .18s ease; }
 .close-shift:hover { background: var(--danger); color: #fff; border-style: solid; }
 .shift-strip .status { align-self: center; margin: 0; font-size: .85rem; white-space: nowrap; }
@@ -735,7 +729,7 @@ td { font-variant-numeric: tabular-nums; }
 }
 /* Shift cards keep their own colours on hover (not the dark button hover). */
 .shift-card:hover:not(.active) { background: var(--surface-soft); color: var(--ink); }
-.shift-card.active:hover { background: color-mix(in srgb, var(--brand) 92%, #fff); color: #fff; }
+.shift-card.active:hover { background: var(--brand); color: #fff; filter: brightness(1.08); }
 /* Users page: each action has its own colour, so they can be told apart. */
 .user-action { padding: .42rem .85rem; border-radius: 999px; border: 1px solid currentColor; background: transparent; font-weight: 700; font-size: .85rem; cursor: pointer; transition: background-color .18s ease, color .18s ease; }
 .user-action.ok { color: var(--success); }
@@ -976,12 +970,6 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 @media (hover: none), (prefers-reduced-motion: reduce) {
   .shift-bar .shift-card:hover, .shift-sheet .shift-card:hover, .older-shifts:hover { transform: none; }
 }
-/* Phones: a finger on a card while swiping is not a hover; no lift, glow or
-   shadow to repaint under a moving row. */
-@media (hover: none) {
-  .shift-bar .shift-card:hover:not(.active), .shift-bar .shift-card:active { transform: none; box-shadow: none; }
-  .shift-bar .shift-card:hover::after { opacity: 0; }
-}
 
 /* ── Shared period bar (every page with a list) ── */
 .shift-when { display: grid; gap: .05rem; }
@@ -1110,49 +1098,7 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 .adjusted-note small { display: block; margin-top: .35rem; color: var(--ink-soft); }
 .adjusted-dot { flex: none; width: .65rem; height: .65rem; margin-top: .35rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 .3rem color-mix(in srgb, var(--accent) 22%, transparent); }
 
-/* The shift row's edge fades sit on a frame that does not scroll, not
-   inside the row: a sticky overlay inside a sideways scroller makes phones
-   (right to left above all) work out its place on every frame of a swipe. */
-.strip-frame { position: relative; min-width: 0; --toward-end: right; }
-[dir="rtl"] .strip-frame { --toward-end: left; }
-.shift-strip.by-day::before, .shift-strip.by-day::after { display: none; }
-.strip-frame::before, .strip-frame::after { content: ""; position: absolute; z-index: 3; inset-block: 0; width: 2.75rem; pointer-events: none; opacity: 0; transition: opacity .2s ease; background: linear-gradient(to var(--toward-end), var(--surface), color-mix(in srgb, var(--surface) 0%, transparent)); }
-.strip-frame::before { inset-inline-start: 0; }
-.strip-frame::after { inset-inline-end: 0; transform: scaleX(-1); }
-.strip-frame:has(> .shift-strip.more-start)::before, .strip-frame:has(> .shift-strip.more-end)::after { opacity: 1; }
-/* Phones: touching a card or panel to swipe or scroll is not hovering.
-   No glow, lift or shadow fading in under the finger while things move. */
-@media (hover: none) {
-  .panel:hover::after, .metric:hover::after, .record-card:hover::after { opacity: 0; }
-  .panel:hover { border-color: var(--line); }
-  .metric:hover, .record-card:hover { transform: none; box-shadow: var(--shadow); border-color: var(--line); }
-}
 
-/* The chosen card on phones: a tap leaves it "hovered". Its lift, shadow
-   and glow then sat over the open shift's pulsing dot, so the phone redrew
-   that card on every frame of a swipe (only while the open shift was the
-   chosen one). No hover look on touch screens, and the pulse rests while
-   the row moves. */
-@media (hover: none) {
-  .shift-card.active:hover, .shift-bar .shift-card.active:hover { transform: none; box-shadow: none; background: var(--brand); }
-  .shift-bar .shift-card.active:hover::after { opacity: 0; }
-}
-.shift-strip.scrolling .live-dot::after { animation-play-state: paused; }
-
-/* Speed check (Account page): each switch takes one drawing effect off. */
-.diagnostics-card { display: grid; gap: .6rem; align-content: start; }
-.diagnostics-card h2 { margin: 0; }
-.diag-switch { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem .2rem; border-top: 1px solid var(--line); cursor: pointer; }
-.diag-switch input { margin-top: .25rem; width: 1.15rem; height: 1.15rem; flex: none; }
-.diag-switch span { display: grid; gap: .1rem; }
-.diag-switch small { color: var(--ink-soft); }
-.swipe-meter { position: fixed; z-index: 60; inset-inline-start: .5rem; inset-block-end: calc(5.2rem + env(safe-area-inset-bottom)); display: grid; gap: .1rem; max-width: calc(100vw - 1rem); padding: .35rem .55rem; border-radius: .5rem; background: rgb(0 0 0 / .82); color: #fff; font: 600 .72rem/1.35 ui-monospace, monospace; pointer-events: none; }
-.swipe-meter .bad { color: #ff8a80; }
-.diag-no-blur *, .diag-no-blur *::before, .diag-no-blur *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-.diag-no-shadow *, .diag-no-shadow *::before, .diag-no-shadow *::after { box-shadow: none !important; text-shadow: none !important; }
-.diag-no-effects *, .diag-no-effects *::before, .diag-no-effects *::after { transition: none !important; animation: none !important; }
-.diag-no-effects .panel::after, .diag-no-effects .metric::after, .diag-no-effects .shift-card::after, .diag-no-effects .record-card::after, .diag-no-effects .older-shifts::after { display: none !important; }
-.diag-no-fades .strip-frame::before, .diag-no-fades .strip-frame::after, .diag-no-fades .category-tabs::before, .diag-no-fades .category-tabs::after { display: none !important; }
 
 /* A finger on a shift card or a day's title starts a swipe at once: these
    are for tapping and swiping only (no double-tap zoom, no text selection
