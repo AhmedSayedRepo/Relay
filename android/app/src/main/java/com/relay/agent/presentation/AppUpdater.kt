@@ -192,6 +192,7 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
     var job by remember { mutableStateOf<Job?>(null) }
     var dismissed by remember { mutableStateOf(false) }
     var checkFailed by remember { mutableStateOf(false) }
+    var noInternet by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     // Back from the background (the app was not closed), check again at most
     // this often, so a new version shows without swiping the app away; such a
@@ -213,7 +214,10 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
                     dismissed = false
                 }
             }
-            .onFailure { if (!quiet) checkFailed = true }
+            .onFailure {
+                noInternet = offline(it)
+                if (!quiet) checkFailed = true
+            }
     }
     LifecycleResumeEffect(Unit) {
         val idle = state == UpdateState.Ready && !(checkFailed && !dismissed)
@@ -229,6 +233,7 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
     if (found == null) {
         if (checkFailed && !dismissed) {
             CheckFailed(
+                noInternet = noInternet,
                 retry = {
                     quiet = false
                     attempt += 1
@@ -485,16 +490,28 @@ private fun megabytes(bytes: Long): String =
     String.format(Locale.getDefault(), "%.1f", bytes / 1_048_576.0)
 
 private const val RETRY_DELAY_MS = 5_000L
+
+/** The phone had no working internet (no network, no DNS, no answer). */
+private fun offline(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.any {
+        it is java.net.UnknownHostException ||
+            it is java.net.ConnectException ||
+            it is java.net.NoRouteToHostException ||
+            it is java.net.SocketTimeoutException
+    }
 private const val AGAIN_MS = 10 * 60 * 1000L
 
 /** The update check could not reach the server: say so instead of staying
  *  silent, since a missed update can leave a phone unable to sync. */
 @Composable
-private fun CheckFailed(retry: () -> Unit, later: () -> Unit) {
+private fun CheckFailed(noInternet: Boolean, retry: () -> Unit, later: () -> Unit) {
+    // No internet at all says so; "couldn't check" is for a server problem.
+    val title = if (noInternet) R.string.no_internet_title else R.string.update_check_failed_title
+    val body = if (noInternet) R.string.no_internet_body else R.string.update_check_failed_body
     AlertDialog(
         onDismissRequest = later,
-        title = { Text(stringResource(R.string.update_check_failed_title)) },
-        text = { Text(stringResource(R.string.update_check_failed_body)) },
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(body)) },
         confirmButton = {
             TextButton(onClick = retry) { Text(stringResource(R.string.update_retry)) }
         },

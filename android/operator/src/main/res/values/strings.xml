@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Relay Operator</string>
     <string name="offline_title">Can\'t reach Relay</string>
+    <string name="no_internet_title">No internet connection</string>
+    <string name="no_internet_body">This phone isn’t connected to the internet. Turn on Wi‑Fi or mobile data and try again.</string>
     <string name="offline_body">Check the internet connection, then try again.</string>
     <string name="retry">Try again</string>
     <string name="saved_download">Saved to Downloads: %1$s</string>

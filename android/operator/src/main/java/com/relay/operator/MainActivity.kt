@@ -34,6 +34,8 @@ class MainActivity : FragmentActivity() {
     private lateinit var web: WebView
     private lateinit var refresh: SideSwipeRefresh
     private lateinit var offline: View
+    private lateinit var offlineTitle: TextView
+    private lateinit var offlineBody: TextView
     private val portal: Uri = (BuildConfig.RELAY_BASE_URL + "operator/").toUri()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -127,6 +129,7 @@ class MainActivity : FragmentActivity() {
         setPadding(pad, pad, pad, pad)
         addView(
             TextView(context).apply {
+                offlineTitle = this
                 setText(R.string.offline_title)
                 textSize = 22f
                 setTextColor(getColor(R.color.brand))
@@ -135,6 +138,7 @@ class MainActivity : FragmentActivity() {
         )
         addView(
             TextView(context).apply {
+                offlineBody = this
                 setText(R.string.offline_body)
                 textSize = 16f
                 gravity = Gravity.CENTER
@@ -169,6 +173,8 @@ class MainActivity : FragmentActivity() {
 
         override fun onPageFinished(view: WebView, url: String?) {
             refresh.isRefreshing = false
+            // Back online after a check that found no internet: check now.
+            if (offline.visibility != View.VISIBLE) UpdateCheck.runAgain(this@MainActivity)
         }
 
         override fun onReceivedError(
@@ -178,6 +184,13 @@ class MainActivity : FragmentActivity() {
         ) {
             if (request.isForMainFrame) {
                 refresh.isRefreshing = false
+                // No network at all reads as "no internet"; anything else as
+                // Relay itself not answering.
+                val noInternet = error.errorCode == ERROR_HOST_LOOKUP ||
+                    error.errorCode == ERROR_CONNECT ||
+                    error.errorCode == ERROR_TIMEOUT
+                offlineTitle.setText(if (noInternet) R.string.no_internet_title else R.string.offline_title)
+                offlineBody.setText(if (noInternet) R.string.no_internet_body else R.string.offline_body)
                 offline.visibility = View.VISIBLE
             }
         }

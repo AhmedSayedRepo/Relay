@@ -17,8 +17,12 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.File
 import java.lang.ref.WeakReference
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.Locale
 import org.json.JSONArray
 
@@ -83,11 +87,24 @@ object UpdateCheck {
                             !quiet -> askInstalls(activity)
                         }
                     }
-                    // A quiet check (on returning to the app) says nothing when offline.
-                    .onFailure { if (!quiet) checkFailed(activity) }
+                    // No internet: the app's own "no internet" screen says so
+                    // (not "couldn't check for updates"), and the check runs
+                    // again once the page loads. A quiet check says nothing.
+                    .onFailure { error ->
+                        if (offline(error)) checkedAt = 0L else if (!quiet) checkFailed(activity)
+                    }
             }
         }.start()
     }
+
+    /** The phone had no working internet (no network, no DNS, no answer). */
+    private fun offline(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any {
+            it is UnknownHostException ||
+                it is ConnectException ||
+                it is NoRouteToHostException ||
+                it is SocketTimeoutException
+        }
 
     /** On returning to the app: check again if the last check is old. */
     fun runAgain(activity: Activity) {

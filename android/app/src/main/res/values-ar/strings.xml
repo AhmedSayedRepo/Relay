@@ -104,6 +104,8 @@
     <string name="update_version_new">الجديدة</string>
     <string name="update_megabytes">%1$s من %2$s م.ب</string>
     <string name="update_now">حدّث دلوقتي</string>
+    <string name="no_internet_title">مفيش اتصال بالإنترنت</string>
+    <string name="no_internet_body">الموبايل ده مش متوصل بالإنترنت. شغّل الواي فاي أو الداتا وجرّب تاني.</string>
     <string name="update_check_failed_title">مقدرناش نشوف التحديثات</string>
     <string name="update_check_failed_body">Relay مقدرش يوصل لسيرفر التحديثات. اتأكد من النت وجرّب تاني: النسخة القديمة ممكن توقف مزامنة الموبايل ده.</string>
     <string name="update_retry">جرّب تاني</string>

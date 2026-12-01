@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Relay Operator</string>
     <string name="offline_title">مش قادر يوصل لـ Relay</string>
+    <string name="no_internet_title">مفيش اتصال بالإنترنت</string>
+    <string name="no_internet_body">الموبايل ده مش متوصل بالإنترنت. شغّل الواي فاي أو الداتا وجرّب تاني.</string>
     <string name="offline_body">اتأكد من الإنترنت وجرّب تاني.</string>
     <string name="retry">جرّب تاني</string>
     <string name="saved_download">اتحفظ في التنزيلات: %1$s</string>
