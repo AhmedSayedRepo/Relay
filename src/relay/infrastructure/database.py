@@ -63,13 +63,18 @@ class Database:
         self.session_factory = async_sessionmaker(self.engine, expire_on_commit=False)
 
     @asynccontextmanager
-    async def session(self, tenant_id: Any = None) -> AsyncIterator[AsyncSession]:
+    async def session(
+        self, tenant_id: Any = None, branch_id: Any = None
+    ) -> AsyncIterator[AsyncSession]:
         """A session; with ``tenant_id`` it reads and writes only that company's
-        rows (see tenancy). Without, it works for the request's company, or
-        for all companies in a background job."""
+        rows (see tenancy), and with ``branch_id`` only that branch's receipts
+        and shifts. Without, it works for the request's company and branch,
+        or for all of them in a background job."""
         async with self.session_factory() as session:
             if tenant_id is not None:
                 session.sync_session.info["relay.tenant_id"] = tenant_id
+            if branch_id is not None:
+                session.sync_session.info["relay.branch_id"] = branch_id
             try:
                 yield session
             finally:

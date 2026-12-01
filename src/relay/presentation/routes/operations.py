@@ -219,19 +219,31 @@ async def shifts(
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> dict[str, JsonValue]:
-    """A day's shifts (today by default), oldest first; or, with ``date_from``
-    and ``date_to`` (at most 62 days), every shift in those days, newest
-    first. The open one is always included as ``open``."""
+    """A branch's shifts: a day's (today by default), oldest first; or, with
+    ``date_from`` and ``date_to`` (at most 62 days), every shift in those
+    days, newest first. The open one is always included as ``open``.
+
+    With several branches and none chosen: no shifts, only each branch's
+    open one (``open_by_branch``); shifts are per branch."""
     from relay.infrastructure.shifts import as_dict, current, of_day, of_days
+    from relay.infrastructure.tenancy import branches_of, shift_branch
 
     zone = ZoneInfo(cast(Settings, request.app.state.settings).receipt_timezone)
+    branch = await shift_branch(uow.session)
+    if branch is None:
+        opens: list[JsonValue] = []
+        for row in await branches_of(uow.session):
+            if row.active:
+                shift = await current(uow.session, zone, row.id)
+                opens.append(cast(JsonValue, as_dict(shift) | branch_names(row)))
+        return {"items": [], "open": None, "open_by_branch": opens}
     if date_from is not None or date_to is not None:
         if date_from is None or date_to is None or date_to < date_from:
             raise HTTPException(422, "date_from and date_to go together, in order.")
         if (date_to - date_from).days > 61:
             raise HTTPException(422, "At most 62 days of shifts at a time.")
-        rows = await of_days(uow.session, date_from, date_to, zone)
-        open_shift = await current(uow.session, zone)
+        rows = await of_days(uow.session, date_from, date_to, zone, branch)
+        open_shift = await current(uow.session, zone, branch)
         return {
             "date_from": date_from.isoformat(),
             "date_to": date_to.isoformat(),
@@ -239,13 +251,17 @@ async def shifts(
             "open": cast(JsonValue, as_dict(open_shift)),
         }
     chosen = day or datetime.now(UTC).astimezone(zone).date()
-    rows = await of_day(uow.session, chosen, zone)
-    open_shift = await current(uow.session, zone)
+    rows = await of_day(uow.session, chosen, zone, branch)
+    open_shift = await current(uow.session, zone, branch)
     return {
         "day": chosen.isoformat(),
         "items": [as_dict(row) for row in rows],
         "open": cast(JsonValue, as_dict(open_shift)),
     }
+
+
+def branch_names(row: Any) -> dict[str, JsonValue]:
+    return {"branch_name": row.name, "branch_name_ar": row.name_ar}
 
 
 class CloseShift(BaseModel):
@@ -263,16 +279,24 @@ async def close_shift(
     background: BackgroundTasks,
     uow: Annotated[SqlUnitOfWork, Depends(unit_of_work)],
 ) -> dict[str, JsonValue]:
-    """Close the open shift now and open the next; the closed shift's report
-    is emailed with its Excel list."""
+    """Close the branch's open shift now and open the next; the closed
+    shift's report is emailed with its Excel list."""
     from relay.application.errors import Conflict
     from relay.infrastructure.daily_report import send_shift_report
     from relay.infrastructure.shifts import ShiftJustOpened, as_dict, close
+    from relay.infrastructure.tenancy import shift_branch
 
     settings = cast(Settings, request.app.state.settings)
+    branch = await shift_branch(uow.session)
+    if branch is None:
+        raise HTTPException(422, "Choose a branch: shifts are per branch.")
     try:
         closed, opened = await close(
-            uow.session, user.id, body.note, ZoneInfo(settings.receipt_timezone)
+            uow.session,
+            user.id,
+            body.note,
+            ZoneInfo(settings.receipt_timezone),
+            branch,
         )
     except ShiftJustOpened:
         raise Conflict("shift_just_opened") from None

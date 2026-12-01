@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
+import { BranchesCard } from "./components/BranchesCard";
 import { PageHeading, Status } from "./components/Layout";
+import { branchName, useBranches } from "./branches";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
 import { formatMessage, useI18n } from "./i18n";
@@ -74,7 +76,7 @@ export function EmailSettingsPage({ token }: { token: string }) {
       <details className="how-to"><summary>{e.howTitle}</summary><ol className="steps">{e.how.map((step) => <li key={step}>{step}</li>)}</ol><p className="hint">{e.privacy}</p></details>
     </form>}
     <div className="settings-side"><RecipientCard token={token} />
-    <ShiftCloseCard token={token} /></div></div>
+    <ShiftCloseCard token={token} /><BranchesCard token={token} /></div></div>
   </section>;
 }
 
@@ -111,7 +113,9 @@ type ShiftClose = { time: string | null; enabled: boolean; language: "en" | "ar"
 
 /** The open shift closes by itself every day at this time when switched on; its report is emailed. */
 function ShiftCloseCard({ token }: { token: string }) {
-  const { locale, messages: m } = useI18n(); const c = m.shiftCloseSettings;
+  const { locale, messages: m } = useI18n(); const c = m.shiftCloseSettings; const { active, chosen, reload } = useBranches();
+  // Per branch: with several branches, the one chosen at the top.
+  const branch = active.find((item) => item.id === chosen); const pickFirst = active.length > 1 && !branch;
   const { data } = useApi<ShiftClose>("/settings/shift-close", token);
   const [time, setTime] = useState(""); const [enabled, setEnabled] = useState(false); const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -124,10 +128,11 @@ function ShiftCloseCard({ token }: { token: string }) {
     try {
       const saved = await api<ShiftClose>("/settings/shift-close", token, { method: "PUT", body: JSON.stringify({ time: nextTime || null, enabled: nextOn, language: locale }) });
       setTime(saved.time ?? ""); setEnabled(saved.enabled);
-      setNotice({ text: saved.enabled && saved.time ? formatMessage(c.saved, { time: saved.time }) : c.off, error: false });
+      setNotice({ text: saved.enabled && saved.time ? formatMessage(c.saved, { time: saved.time }) : c.off, error: false }); reload();
     } catch { setNotice({ text: c.saveFailed, error: true }); } finally { setBusy(false); }
   }
-  return <form className="panel form-panel" onSubmit={(event) => { event.preventDefault(); void save(time, enabled); }}><h2>{c.title}</h2><p className="hint">{c.hint}</p>
+  if (pickFirst) return <div className="panel form-panel"><h2>{c.title}</h2><p className="hint">{m.branches.pickForClose}</p></div>;
+  return <form className="panel form-panel" onSubmit={(event) => { event.preventDefault(); void save(time, enabled); }}><h2>{c.title}{branch && <span className="title-branch"> · {branchName(branch, locale)}</span>}</h2><p className="hint">{c.hint}</p>
     <label className="checkbox"><input type="checkbox" checked={enabled} disabled={busy || (!enabled && !time)} onChange={(event) => void save(time, event.target.checked)} />{enabled ? c.on : c.offLabel}</label>
     <label>{c.time}<input type="time" dir="ltr" value={time} disabled={busy} onChange={(event) => setTime(event.target.value)} /></label>
     <div className="form-actions"><button type="submit" disabled={busy || !time}>{c.save}</button></div>

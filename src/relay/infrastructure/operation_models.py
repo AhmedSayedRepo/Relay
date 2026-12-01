@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.database import Base
 from relay.infrastructure.processing_models import JSON_TYPE
-from relay.infrastructure.tenancy import TenantScoped
+from relay.infrastructure.tenancy import BranchFiltered, TenantScoped
 
 
 class OperatorAuditRow(TenantScoped, Base):
@@ -66,13 +66,16 @@ class OperatorAuditRow(TenantScoped, Base):
     )
 
 
-class ShiftRow(TenantScoped, Base):
-    """A cashier shift: open until someone closes it; closing opens the next.
-    Numbers run on across days (Shift 1, 2, 3 ...); ``day`` is the day it opened."""
+class ShiftRow(TenantScoped, BranchFiltered, Base):
+    """A cashier shift of one branch: open until someone closes it; closing
+    opens the next. Numbers run on across days per branch (Shift 1, 2, 3
+    ...); ``day`` is the day it opened."""
 
     __tablename__ = "shifts"
     __table_args__ = (
-        UniqueConstraint("day", "number", name="uq_shifts_day_number"),
+        UniqueConstraint(
+            "branch_id", "day", "number", name="uq_shifts_branch_day_number"
+        ),
         Index("ix_shifts_opened", "opened_at"),
     )
 

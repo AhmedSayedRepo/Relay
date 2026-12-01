@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 
 from relay.application.auth import AuthService
 from relay.application.devices import DeviceService
@@ -13,7 +14,13 @@ from relay.domain.users import User
 from relay.infrastructure.database import Database
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.security import Argon2Passwords, JwtTokens
-from relay.infrastructure.tenancy import set_request_tenant, tenants_of
+from relay.infrastructure.tenancy import (
+    BranchRow,
+    all_tenants,
+    set_request_branch,
+    set_request_tenant,
+    tenants_of,
+)
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -74,6 +81,22 @@ async def _use_company(request: Request, service: AuthService, user: User) -> No
     else:
         raise Forbidden("Your account is not in any company yet.")
     set_request_tenant(chosen)
+    # The branch the portal shows (none: all branches).
+    branch = request.headers.get("x-relay-branch")
+    if branch:
+        try:
+            branch_id = UUID(branch)
+        except ValueError as error:
+            raise Forbidden("That branch is not in this company.") from error
+        found = await session.scalar(
+            select(BranchRow.id).where(
+                BranchRow.id == branch_id, BranchRow.tenant_id == chosen
+            ),
+            execution_options=all_tenants(),
+        )
+        if found is None:
+            raise Forbidden("That branch is not in this company.")
+        set_request_branch(branch_id)
 
 
 AuthenticatedUser = Annotated[User, Depends(current_user)]

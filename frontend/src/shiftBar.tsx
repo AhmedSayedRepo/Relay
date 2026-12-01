@@ -7,8 +7,11 @@ import { cairoDate, useApi } from "./hooks";
 import { formatMessage, useI18n } from "./i18n";
 import { addDays, cairoParts, usePeriod, validShift, type Shift } from "./period";
 import { can, useRole } from "./role";
+import { useBranches } from "./branches";
 
-type ShiftList = { items: Shift[]; open: Shift };
+type BranchShift = Shift & { branch_id?: string; branch_name?: string; branch_name_ar?: string | null };
+/** With several branches and none chosen: no shifts, each branch's open one. */
+type ShiftList = { items: Shift[]; open: Shift | null; open_by_branch?: BranchShift[] };
 type Range = { from: string; to: string };
 
 /** How many days the bar shows before "Older shifts". */
@@ -23,7 +26,7 @@ const WEEK = 7;
  */
 export function PeriodBar({ token, actions, children, allowClose = false }: { token: string; actions?: ReactNode; children?: ReactNode; allowClose?: boolean }) {
   const { locale, messages: m } = useI18n(); const s = m.shifts; const d = m.dashboard; const role = useRole(); const toast = useToast();
-  const { period, setPeriod, setOpen } = usePeriod();
+  const { period, setPeriod, setOpen } = usePeriod(); const { choose } = useBranches();
   const tag = locale === "ar" ? "ar-EG" : "en-GB";
   const today = cairoDate(); const firstShown = addDays(today, 1 - WEEK);
   const week = useApi<ShiftList>("/shifts" + query({ date_from: firstShown, date_to: today }), token, true);
@@ -35,6 +38,8 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
     return all.filter((shift) => !shift.closed_at || shift.closed_at > shift.opened_at).sort((a, b) => b.opened_at.localeCompare(a.opened_at));
   }, [week.data]);
   const open = listed.find((shift) => !shift.closed_at) ?? null;
+  // All branches: shifts are per branch, so each branch's open shift is a way into it.
+  const perBranch = week.data && Array.isArray(week.data.open_by_branch) ? week.data.open_by_branch.filter((shift): shift is BranchShift => validShift(shift)) : null;
   // Every page counts the open shift until something else is chosen: keep it known to them.
   const openKey = open ? open.id + open.opened_at : week.data ? "none" : "";
   useEffect(() => { if (openKey) setOpen(open); }, [openKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -77,18 +82,23 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
       <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}{shift.adjusted && <span className="shift-adjusted" title={s.adjustedTip}>{s.adjusted}</span>}</span>
       <small className="shift-when"><span>{from(shift)}</span><span>{to(shift)}</span></small>{shift.closed_at && <span className="shift-stamp" aria-hidden="true">{s.stamp}</span>}</button>;
   };
-  const showing = period?.kind === "day" ? <><strong>{formatMessage(s.wholeDay, { day: dayTitle(period.day) })}</strong></>
+  const showing = perBranch && period === null ? <><strong>{d.today}</strong> · {s.allBranches}</>
+    : period?.kind === "day" ? <><strong>{formatMessage(s.wholeDay, { day: dayTitle(period.day) })}</strong></>
     : period?.kind === "range" ? <><strong>{s.period}</strong> · {formatMessage(s.rangeFromTo, { from: dayName(period.from), to: dayName(period.to) })}</>
     : active ? <><strong>{formatMessage(s.label, { number: number(active.number) })}</strong> · {from(active)} · {to(active)}</> : null;
   // A day or range beyond the bar shows as a chip that goes back to the open shift.
   const chip = period?.kind === "range" ? `${shortDay(period.from)} – ${shortDay(period.to)}` : period?.kind === "day" && !groups.some(([day]) => day === period.day) ? shortDay(period.day) : "";
   return <div className="shift-bar">
     <div className="shift-bar-head"><h2>{s.title}</h2>{groups.length > 1 && <span className="hint">{s.swipeHint}</span>}</div>
-    <div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
+    {perBranch ? <><p className="shift-branches-note">{s.perBranch}</p><div className="shift-strip shift-branches" role="group" aria-label={s.title}>
+      {perBranch.map((shift) => <button key={shift.id} type="button" className="shift-card live" title={s.openBranch} onClick={() => { setPeriod(null); setOpen(null); if (shift.branch_id) choose(shift.branch_id); }}>
+        <span className="shift-name"><span className="live-dot" aria-hidden="true" />{(locale === "ar" ? shift.branch_name_ar || shift.branch_name : shift.branch_name) ?? ""} · {formatMessage(s.label, { number: number(shift.number) })}</span>
+        <small className="shift-when"><span>{from(shift)}</span><span>{s.openBranch}</span></small></button>)}
+    </div></> : <div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
       {groups.map(([day, shifts]) => { const whole = period?.kind === "day" && period.day === day; return <div key={day} className={"shift-day" + (whole ? " whole" : "")}>
         <button type="button" className="shift-day-title" aria-pressed={whole} title={s.wholeDayHint} onClick={() => setPeriod(whole ? null : { kind: "day", day })}>{dayTitle(day)}<span className="whole-day">{s.allDay}</span></button>
         <div className="shift-day-cards">{shifts.map((shift) => card(shift))}</div></div>; })}
-    </div>
+    </div>}
     <div className="shift-chosen">
       {showing && <p><span className="muted">{s.showing}</span> {showing}</p>}
       <div className="shift-actions">
@@ -99,7 +109,7 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
       </div>
     </div>
     <div id="period-more" className={"period-more" + (more ? " open" : "")} hidden={!more}>
-      <OlderShifts token={token} tag={tag} today={today} firstShown={firstShown} pickShift={(shift) => setPeriod({ kind: "shift", shift })} pickDay={(day) => setPeriod({ kind: "day", day })} card={card} />
+      {!perBranch && <OlderShifts token={token} tag={tag} today={today} firstShown={firstShown} pickShift={(shift) => setPeriod({ kind: "shift", shift })} pickDay={(day) => setPeriod({ kind: "day", day })} card={card} />}
       <PeriodRange tag={tag} today={today} current={period?.kind === "range" ? { from: period.from, to: period.to } : null} apply={(range) => setPeriod(range ? { kind: "range", ...range } : null)} />
     </div>
     {children && <div className="period-filters">{children}</div>}

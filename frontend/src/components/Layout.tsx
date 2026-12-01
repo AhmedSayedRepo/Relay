@@ -3,6 +3,8 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useI18n, type Locale } from "../i18n";
 import { can, useRole } from "../role";
 import { useTheme, type Theme } from "../preferences";
+import { branchName, useBranches } from "../branches";
+import { usePeriod } from "../period";
 import { Icon, RelayMark } from "./Brand";
 import { HelpDialog } from "./HelpDialog";
 import { SwipeFades } from "./SwipeFades";
@@ -67,9 +69,9 @@ const HelpTopic = createContext<(id: string) => void>(() => undefined);
 
 const initial = (email?: string) => (email?.trim()[0] ?? "R").toUpperCase();
 
-/** "My account": password, the phone apps, and signing out, in one menu. */
-function AccountMenu({ email, signOut }: { email?: string; signOut: () => void }) {
-  const { locale, messages: m } = useI18n(); const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null);
+/** A small menu that closes on a tap outside or Escape. */
+function usePopover() {
+  const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (event: Event) => { if (box.current && !box.current.contains(event.target as Node)) setOpen(false); };
@@ -77,10 +79,20 @@ function AccountMenu({ email, signOut }: { email?: string; signOut: () => void }
     document.addEventListener("pointerdown", away); document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", escape); };
   }, [open]);
+  return { open, setOpen, box };
+}
+
+/** "My account": who is signed in (email and role) opens password, the
+ * phone apps, language and theme (on phones), and signing out. */
+function AccountMenu({ email, role, signOut }: { email?: string; role: string; signOut: () => void }) {
+  const { locale, messages: m } = useI18n(); const { open, setOpen, box } = usePopover();
   return <div className="account-menu" ref={box}>
-    <button type="button" className="account-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}><span className="avatar small" aria-hidden="true">{initial(email)}</span><span className="account-label">{m.navigation.account}</span><Icon name="chevron" size={16} /></button>
+    <button type="button" className="account-button" aria-haspopup="menu" aria-expanded={open} aria-label={m.navigation.account} onClick={() => setOpen((value) => !value)}>
+      <span className="avatar" aria-hidden="true">{initial(email)}</span>
+      <span className="account-who"><strong>{m.common.workspace}</strong><span className="who-line"><bdi>{email ?? m.common.operator}</bdi><span className="role-chip">{role}</span></span></span>
+      <Icon name="chevron" size={16} /></button>
     {open && <div className="account-popover" role="menu">
-      {email && <p className="account-email"><bdi>{email}</bdi></p>}
+      {email && <p className="account-email"><bdi>{email}</bdi><small>{role}</small></p>}
       <NavLink role="menuitem" to="/account" onClick={() => setOpen(false)}><Icon name="account" size={18} />{m.navigation.account}</NavLink>
       <a role="menuitem" href={locale === "en" ? LANDING + "en/" : LANDING} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}><Icon name="devices" size={18} />{m.common.getApps}</a>
       <div className="account-prefs"><PreferenceControls compact /></div>
@@ -90,18 +102,39 @@ function AccountMenu({ email, signOut }: { email?: string; signOut: () => void }
   </div>;
 }
 
+/** The branch the portal shows; only when the company has more than one. */
+function BranchMenu({ manage }: { manage: boolean }) {
+  const { locale, messages: m } = useI18n(); const { active, chosen, choose } = useBranches(); const { open, setOpen, box } = usePopover(); const { setPeriod, setOpen: setOpenShift } = usePeriod();
+  if (active.length < 2) return null;
+  const current = active.find((branch) => branch.id === chosen);
+  // Shifts are per branch: a new branch starts at its own open shift.
+  const pick = (id: string | null) => { setOpen(false); if (id === chosen) return; setPeriod(null); setOpenShift(null); choose(id); };
+  const phones = (count: number) => count === 1 ? m.branches.onePhone : m.branches.phones.replace("{count}", new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-GB").format(count));
+  return <div className="branch-menu" ref={box}>
+    <button type="button" className="branch-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <span className="branch-icon" aria-hidden="true"><Icon name="branch" size={16} /></span>
+      <span className="branch-label"><small>{m.branches.branch}</small><span>{current ? branchName(current, locale) : m.branches.all}</span></span>
+      <Icon name="chevron" size={16} /></button>
+    {open && <div className="branch-popover" role="menu">
+      <button role="menuitemradio" aria-checked={!current} type="button" className={!current ? "on" : ""} onClick={() => pick(null)}><span>{m.branches.all}</span><small>{m.branches.combined}</small></button>
+      {active.map((branch) => <button key={branch.id} role="menuitemradio" aria-checked={branch.id === chosen} type="button" className={branch.id === chosen ? "on" : ""} onClick={() => pick(branch.id)}><span>{branchName(branch, locale)}</span><small>{branch.id === chosen && <Icon name="check" size={14} />}{phones(branch.device_count)}</small></button>)}
+      {manage && <><hr /><NavLink role="menuitem" className="manage" to="/email-settings" onClick={() => setOpen(false)}>{m.branches.manage}</NavLink></>}
+    </div>}
+  </div>;
+}
+
 export function Layout({ signOut }: { signOut: () => void }) {
-  const { messages: m } = useI18n(); const [open, setOpen] = useState(false); const [topic, setTopic] = useState("dashboard-overview"); const access = useRole(); const role = access.role; const { pathname } = useLocation(); const narrow = useNarrow();
+  const { messages: m } = useI18n(); const { chosen } = useBranches(); const [open, setOpen] = useState(false); const [topic, setTopic] = useState("dashboard-overview"); const access = useRole(); const role = access.role; const { pathname } = useLocation(); const narrow = useNarrow();
   const visible = (key: string) => can(access, pageKey[key]);
   const current = routes.find((key, index) => index > 0 && (pathname === paths[index] || pathname.startsWith(paths[index] + "/")));
   const blocked = current !== undefined && !visible(current);
   return <div className="app-shell"><a className="skip-link" href="#main-content">{m.common.skip}</a>
     <aside className={"side-rail" + (open ? " open" : "")}><NavLink className="brand" to="/" aria-label={m.common.appName + " " + m.navigation.dashboard} onClick={() => setOpen(false)}><RelayMark /><b>{m.common.appName}</b></NavLink><p className="rail-caption">{m.common.secureEvidence}</p><nav className="primary-nav" aria-label={m.common.workspace}>{routes.map((key, index) => visible(key) && <NavLink end={index === 0} key={key} to={paths[index]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}</nav><AppsLink /><RailArt /><div className="signal-mark"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /><small className="app-version" dir="ltr">v{__APP_VERSION__}</small>{operatorApp && <small className="version-tag operator-version" dir="ltr" title="Relay Operator">{"Operator v" + operatorApp}</small>}</div></aside>
     <header className="topbar"><button className="menu-button" type="button" aria-label={m.common.menu} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /></button>
-      <div className="top-context"><span className="avatar" aria-hidden="true">{initial(access.email)}</span><div><strong>{m.common.workspace}</strong><span className="who-line"><bdi>{access.email ?? m.common.operator}</bdi><span className="role-chip">{m.users.roles[role]}</span></span></div></div>
-      <div className="top-actions"><PreferenceControls /><span className="top-sep" aria-hidden="true" /><HelpDialog key={topic} topicId={topic} iconOnly /><AccountMenu email={access.email} signOut={signOut} /></div></header>
+      <div className="top-context"><AccountMenu email={access.email} role={m.users.roles[role]} signOut={signOut} /><BranchMenu manage={visible("emailSettings")} /></div>
+      <div className="top-actions"><PreferenceControls /><span className="top-sep" aria-hidden="true" /><HelpDialog key={topic} topicId={topic} iconOnly /></div></header>
     {open && <button className="rail-scrim" aria-label={m.common.close} onClick={() => setOpen(false)} />}
-    <main id="main-content"><SwipeFades /><HelpTopic.Provider value={setTopic}><div className="page-enter" key={pathname}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main><WhatsNew />
+    <main id="main-content"><SwipeFades /><HelpTopic.Provider value={setTopic}><div className="page-enter" key={pathname + "|" + (chosen ?? "")}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main><WhatsNew />
     {/* Phones: the main places sit under the thumb; "More" opens the full menu. */}
     {narrow && <nav className="tab-bar" aria-label={m.common.mainPages}>{tabs.filter(visible).map((key) => <NavLink end={key === "dashboard"} key={key} to={paths[routes.indexOf(key)]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}<button type="button" className={open ? "active" : ""} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /><span>{m.common.more}</span></button></nav>}
   </div>;

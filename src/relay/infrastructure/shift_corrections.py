@@ -23,6 +23,7 @@ from relay.infrastructure.config import Settings
 from relay.infrastructure.database import Database
 from relay.infrastructure.operation_models import ShiftRow
 from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.tenancy import bind_branch, unbind
 
 # Shifts closed longer ago than this are not watched any more.
 WATCH = timedelta(days=14)
@@ -66,6 +67,7 @@ async def record_close(database: Database, shift_id: str) -> dict[str, Any] | No
         row = await session.get(ShiftRow, _uuid(shift_id))
         if row is None or row.closed_at is None or row.reported is not None:
             return None
+        await bind_branch(session, row.branch_id)
         now = await totals(session, row)
         row.reported = {
             "first": now,
@@ -107,7 +109,10 @@ async def check(
             last = reported.get("last")
             if not isinstance(last, dict):
                 continue
+            # Count this shift's branch only.
+            await bind_branch(session, row.branch_id)
             current = await totals(session, row)
+            unbind(session)
             if current == last:
                 continue
             correction: dict[str, Any] = {

@@ -53,18 +53,20 @@ class DeviceCreateRequest(InputModel):
     platform: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")
     app_version: Version | None = None
     status: DeviceStatus = DeviceStatus.PENDING
+    branch_id: UUID | None = None
 
 
 class DeviceUpdateRequest(InputModel):
     name: Name | None = None
     app_version: Version | None = None
     status: DeviceStatus | None = None
+    branch_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_patch(self) -> Self:
         if not self.model_fields_set:
             raise ValueError("At least one mutable field is required.")
-        for key in ("name", "status"):
+        for key in ("name", "status", "branch_id"):
             if key in self.model_fields_set and getattr(self, key) is None:
                 raise ValueError("Only app_version can be null.")
         return self
@@ -81,6 +83,7 @@ class DeviceResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     last_seen_at: datetime | None
+    branch_id: UUID | None = None
 
 
 class DeviceListResponse(BaseModel):

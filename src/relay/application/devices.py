@@ -14,6 +14,7 @@ class CreateDevice:
     platform: str
     app_version: str | None = None
     status: DeviceStatus = DeviceStatus.PENDING
+    branch_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,7 @@ class UpdateDevice:
     status: DeviceStatus | None = None
     app_version: str | None = None
     app_version_supplied: bool = False
+    branch_id: UUID | None = None  # move the phone; its past receipts stay
 
 
 class DeviceService:
@@ -56,10 +58,12 @@ class DeviceService:
             status=command.status,
             created_at=now,
             updated_at=now,
+            branch_id=command.branch_id,
         )
         await self.uow.devices.add(device)
         await self.uow.commit()
-        return device
+        # As stored: its branch is given when the request names none.
+        return await self.uow.devices.get(device.id) or device
 
     async def get(self, device_id: UUID) -> Device:
         device = await self.uow.devices.get(device_id)
@@ -92,6 +96,7 @@ class DeviceService:
                 else device.app_version
             ),
             updated_at=datetime.now(UTC),
+            branch_id=command.branch_id or device.branch_id,
         )
         if updated.status == DeviceStatus.DISABLED:
             await self.uow.agents.revoke(updated.id, updated.updated_at)

@@ -56,6 +56,7 @@ def to_device(row: DeviceRow) -> Device:
         aware(row.created_at),
         aware(row.updated_at),
         aware(row.last_seen_at) if row.last_seen_at else None,
+        row.branch_id,
     )
 
 
@@ -282,6 +283,7 @@ class SqlDeviceRepository:
                 created_at=device.created_at,
                 updated_at=device.updated_at,
                 last_seen_at=device.last_seen_at,
+                branch_id=device.branch_id,
             )
         )
         await flush_unique(
@@ -305,6 +307,7 @@ class SqlDeviceRepository:
                 status=device.status,
                 app_version=device.app_version,
                 updated_at=device.updated_at,
+                **({"branch_id": device.branch_id} if device.branch_id else {}),
             )
         )
 
