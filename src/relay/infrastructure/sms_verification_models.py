@@ -15,9 +15,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.database import Base
+from relay.infrastructure.tenancy import TenantScoped
 
 
-class SmsSourceLinkRow(Base):
+class SmsSourceLinkRow(TenantScoped, Base):
     """Receipts collected on one device are verified against another's SMS."""
 
     __tablename__ = "sms_verification_links"
@@ -44,7 +45,7 @@ class SmsSourceLinkRow(Base):
     )
 
 
-class SmsVerificationRow(Base):
+class SmsVerificationRow(TenantScoped, Base):
     """Latest verification decision; SMS facts are snapshotted to outlive purges."""
 
     __tablename__ = "receipt_sms_verifications"

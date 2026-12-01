@@ -24,6 +24,12 @@ from relay.infrastructure.sms_verification_models import SmsSourceLinkRow
 from relay.infrastructure.sms_verification_repository import (
     SqlSmsVerificationRepository,
 )
+from relay.infrastructure.tenancy import (
+    DEFAULT_TENANT_ID,
+    MembershipRow,
+    current_tenant,
+    ensure_default_tenant,
+)
 from relay.infrastructure.training_repository import SqlTrainingRepository
 
 
@@ -78,6 +84,12 @@ class SqlUserRepository:
 
     async def get(self, user_id: UUID) -> User | None:
         row = await self.session.get(UserRow, user_id)
+        company = current_tenant(self.session)
+        if row is not None and company is not None:
+            # Within a company's request, only its own people.
+            member = await self.session.get(MembershipRow, (user_id, company))
+            if member is None:
+                return None
         return to_user(row) if row else None
 
     async def add(self, user: User) -> None:
@@ -94,11 +106,33 @@ class SqlUserRepository:
         await flush_unique(
             self.session, constraint="uq_users_email", column="users.email"
         )
+        # A new person joins the company of whoever adds them (the company
+        # today's data belongs to for the first administrator).
+        company = current_tenant(self.session)
+        if company is None:
+            await ensure_default_tenant(self.session)
+            company = DEFAULT_TENANT_ID
+        self.session.add(
+            MembershipRow(
+                user_id=user.id,
+                tenant_id=company,
+                role=user.role.value,
+                created_at=user.created_at,
+            )
+        )
+        await self.session.flush()
 
     async def list_all(self) -> list[User]:
-        rows = await self.session.scalars(
-            select(UserRow).where(UserRow.deleted_at.is_(None)).order_by(UserRow.email)
-        )
+        query = select(UserRow).where(UserRow.deleted_at.is_(None))
+        company = current_tenant(self.session)
+        if company is not None:
+            # People are listed by the company they belong to.
+            query = query.join(
+                MembershipRow,
+                (MembershipRow.user_id == UserRow.id)
+                & (MembershipRow.tenant_id == company),
+            )
+        rows = await self.session.scalars(query.order_by(UserRow.email))
         return [to_user(row) for row in rows]
 
     async def update(

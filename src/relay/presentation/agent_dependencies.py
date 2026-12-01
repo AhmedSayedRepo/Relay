@@ -2,13 +2,16 @@ from typing import Annotated, cast
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials
+from sqlalchemy import select
 
 from relay.application.agent import AgentService
 from relay.application.errors import AuthenticationFailed
 from relay.domain.agent import DevicePrincipal
 from relay.infrastructure.config import Settings
 from relay.infrastructure.device_security import DeviceTokens
+from relay.infrastructure.models import DeviceRow
 from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.tenancy import all_tenants, set_request_tenant
 from relay.presentation.dependencies import bearer, unit_of_work
 
 
@@ -34,7 +37,16 @@ async def current_device(
 ) -> DevicePrincipal:
     if credentials is None or len(credentials.credentials) > 4096:
         raise AuthenticationFailed("Device authentication required.")
-    return await service.authenticate(credentials.credentials)
+    principal = await service.authenticate(credentials.credentials)
+    # The phone works for its company only.
+    session = cast(SqlUnitOfWork, service.uow).session
+    company = await session.scalar(
+        select(DeviceRow.tenant_id)
+        .where(DeviceRow.id == principal.device_id)
+        .execution_options(**all_tenants())
+    )
+    set_request_tenant(company)
+    return principal
 
 
 AuthenticatedDevice = Annotated[DevicePrincipal, Depends(current_device)]

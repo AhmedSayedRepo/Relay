@@ -9,6 +9,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from relay.infrastructure.logging import request_id_context
+from relay.infrastructure.tenancy import reset_request_tenant, restore_request_tenant
 from relay.presentation.errors import error_response
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,8 @@ class RequestMiddleware:
             else str(uuid4())
         )
         context_token = request_id_context.set(request_id)
+        # Each request starts with no company; authentication sets it.
+        tenant_token = reset_request_tenant()
         started = time.monotonic()
         status_code = 500
         response_started = False
@@ -143,6 +146,7 @@ class RequestMiddleware:
                 },
             )
             request_id_context.reset(context_token)
+            restore_request_tenant(tenant_token)
 
 
 class HostValidationMiddleware:

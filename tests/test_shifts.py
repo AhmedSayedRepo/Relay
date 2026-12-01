@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from relay.infrastructure.operation_models import ShiftRow
+from relay.infrastructure.tenancy import DEFAULT_TENANT_ID
 
 
 @pytest.mark.asyncio
@@ -16,7 +17,7 @@ async def test_closing_a_shift_opens_the_next_one(client, auth_headers, app):
     assert [item["number"] for item in items] == [1] and items[0]["open"] is True
     # Shift 1 opens at midnight; right after midnight closing it would be "the
     # same minute" (shift_just_opened), so start it a few minutes earlier.
-    async with app.state.database.session() as session:
+    async with app.state.database.session(DEFAULT_TENANT_ID) as session:
         row = await session.scalar(select(ShiftRow))
         row.opened_at = row.opened_at - timedelta(minutes=5)
         await session.commit()
@@ -75,7 +76,7 @@ async def test_the_shift_closes_by_itself_at_the_set_time(app):
     from relay.infrastructure.shifts import close_when_due, current
 
     zone = ZoneInfo(app.state.settings.receipt_timezone)
-    async with app.state.database.session() as session:
+    async with app.state.database.session(DEFAULT_TENANT_ID) as session:
         opened = await current(session, zone)  # opens at midnight
         midnight = opened.opened_at.astimezone(zone)
         at = time(0, 30)
@@ -97,7 +98,7 @@ async def test_shift_numbers_run_on_into_the_next_day(app):
     from relay.infrastructure.shifts import close, current
 
     zone = ZoneInfo(app.state.settings.receipt_timezone)
-    async with app.state.database.session() as session:
+    async with app.state.database.session(DEFAULT_TENANT_ID) as session:
         first = await current(session, zone)  # opens at midnight today
         tomorrow = first.opened_at.astimezone(zone) + timedelta(days=1, hours=9)
         closed, following = await close(
@@ -114,7 +115,7 @@ async def test_shifts_for_a_range_of_days_come_newest_first(client, auth_headers
     from relay.infrastructure.shifts import close, current
 
     zone = ZoneInfo(app.state.settings.receipt_timezone)
-    async with app.state.database.session() as session:
+    async with app.state.database.session(DEFAULT_TENANT_ID) as session:
         first = await current(session, zone)  # shift 1, today at midnight
         first.opened_at = first.opened_at - timedelta(days=2)
         first.day = first.day - timedelta(days=2)
@@ -174,7 +175,7 @@ async def test_a_receipt_confirmed_after_its_shift_closed_corrects_it(
     bundle = await _link_sms(client, auth_headers, [candidate], "late-shift-phone")
     # The shift closes while its receipt still waits for the bank SMS.
     await _read_and_confirm(app, {"amount": "3000.00", "currency": "EGP"})
-    async with app.state.database.session() as session:
+    async with app.state.database.session(DEFAULT_TENANT_ID) as session:
         closed, _ = await close(
             session, None, None, zone, at=datetime.now(UTC) + timedelta(minutes=2)
         )
@@ -188,7 +189,7 @@ async def test_a_receipt_confirmed_after_its_shift_closed_corrects_it(
     await _read_and_confirm(app, {"amount": "3000.00", "currency": "EGP"})
     assert await check(settings, database) == 1
     assert await check(settings, database) == 0
-    async with database.session() as session:
+    async with database.session(DEFAULT_TENANT_ID) as session:
         row = await session.get(ShiftRow, closed_id)
         adjusted = as_dict(row)["adjusted"]
         change = row.reported["corrections"][0]["change"]

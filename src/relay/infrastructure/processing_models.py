@@ -22,11 +22,12 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.database import Base
+from relay.infrastructure.tenancy import TenantScoped
 
 JSON_TYPE = JSON().with_variant(JSONB(), "postgresql")
 
 
-class ProcessingJobRow(Base):
+class ProcessingJobRow(TenantScoped, Base):
     __tablename__ = "processing_jobs"
     __table_args__ = (
         UniqueConstraint(
@@ -86,7 +87,7 @@ class ProcessingJobRow(Base):
     )
 
 
-class ProcessingAttemptRow(Base):
+class ProcessingAttemptRow(TenantScoped, Base):
     __tablename__ = "processing_attempts"
     __table_args__ = (
         UniqueConstraint(
@@ -123,7 +124,7 @@ class ProcessingAttemptRow(Base):
     )
 
 
-class OcrResultRow(Base):
+class OcrResultRow(TenantScoped, Base):
     __tablename__ = "ocr_results"
     __table_args__ = (
         UniqueConstraint("job_id", name="uq_ocr_results_job"),
@@ -163,7 +164,7 @@ class OcrResultRow(Base):
     )
 
 
-class ReceiptCandidateRow(Base):
+class ReceiptCandidateRow(TenantScoped, Base):
     __tablename__ = "receipt_candidates"
     __table_args__ = (
         UniqueConstraint("job_id", name="uq_receipt_candidates_job"),
@@ -276,7 +277,7 @@ class ReceiptCandidateRow(Base):
     )
 
 
-class ReceiptReviewAuditRow(Base):
+class ReceiptReviewAuditRow(TenantScoped, Base):
     __tablename__ = "receipt_review_audit"
     __table_args__ = (
         CheckConstraint(
@@ -305,7 +306,7 @@ class ReceiptReviewAuditRow(Base):
     )
 
 
-class ReceiptReviewedFieldRow(Base):
+class ReceiptReviewedFieldRow(TenantScoped, Base):
     """Append-only operator decision; never an extraction result."""
 
     __tablename__ = "receipt_reviewed_fields"
@@ -340,7 +341,7 @@ class ReceiptReviewedFieldRow(Base):
     )
 
 
-class ReceiptEvidenceRow(Base):
+class ReceiptEvidenceRow(TenantScoped, Base):
     __tablename__ = "receipt_evidence"
     candidate_id: Mapped[UUID] = mapped_column(
         ForeignKey("receipt_candidates.id", ondelete="CASCADE"), primary_key=True
@@ -355,7 +356,7 @@ class ReceiptEvidenceRow(Base):
     )
 
 
-class ReceiptExceptionCommandRow(Base):
+class ReceiptExceptionCommandRow(TenantScoped, Base):
     __tablename__ = "receipt_exception_commands"
     id: Mapped[UUID] = mapped_column(primary_key=True)
     candidate_id: Mapped[UUID] = mapped_column(
