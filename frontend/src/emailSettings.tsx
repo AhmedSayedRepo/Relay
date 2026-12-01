@@ -65,7 +65,7 @@ export function EmailSettingsPage({ token }: { token: string }) {
   }
   return <section><PageHeading title={m.pages.emailSettings[0]} description={m.pages.emailSettings[1]} help={contextHelp.help} />
     <Status loading={loading && !current} error={error} />
-    <div className="settings-grid">{current && <form className="panel form-panel settings-mail" onSubmit={(event) => void submit(event)}>
+    <div className="settings-grid"><div className="settings-side">{current && <form className="panel form-panel settings-mail" onSubmit={(event) => void submit(event)}>
       <p className={"badge " + (current.source === "none" ? "warning" : "success")}>{e.source[current.source]}</p>
       <div className="form-row"><label>{e.senderName}<input value={form.sender_name} maxLength={120} required disabled={busy} placeholder="Relay - Ahmed" onChange={(event) => change({ sender_name: event.target.value })} /></label>
       <label>{e.senderEmail}<input type="email" dir="ltr" value={form.sender_email} maxLength={254} required disabled={busy} placeholder="name@gmail.com" onChange={(event) => change({ sender_email: event.target.value })} /></label></div>
@@ -75,8 +75,10 @@ export function EmailSettingsPage({ token }: { token: string }) {
       {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
       <details className="how-to"><summary>{e.howTitle}</summary><ol className="steps">{e.how.map((step) => <li key={step}>{step}</li>)}</ol><p className="hint">{e.privacy}</p></details>
     </form>}
+    {/* Branches under the mail settings, so the two columns stay even. */}
+    <BranchesCard token={token} /></div>
     <div className="settings-side"><RecipientCard token={token} />
-    <ShiftCloseCard token={token} /><BranchesCard token={token} /></div></div>
+    <ShiftCloseCard token={token} /></div></div>
   </section>;
 }
 
