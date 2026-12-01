@@ -98,7 +98,7 @@ export const ar = {
     to: "إلى", openEvidence: "فتح أدلة المعاملة", canonical: "المعاملة الأساسية", copies: "النسخ والإيصالات القديمة", duplicateItem: "معاملة مكررة", unique: "فريدة",
   },
   detail: {
-    machineRead: "اتقرا آليًا", rejectedWhy: "سبب الرفض", openOriginal: "افتح الإيصال الأصلي", waitingWhy: "سبب الانتظار", reviewedTitle: "القيم المراجعة / النهائية", reviewedPriority: "تُعتمد القيم التي راجعها المشغّل عند توفرها.",
+    sources: { saf_tree: "فولدر الصور على الموبايل" }, machineRead: "اتقرا آليًا", rejectedWhy: "سبب الرفض", openOriginal: "افتح الإيصال الأصلي", waitingWhy: "سبب الانتظار", reviewedTitle: "القيم المراجعة / النهائية", reviewedPriority: "تُعتمد القيم التي راجعها المشغّل عند توفرها.",
     receiptImage: "الإيصال الأصلي", receiptAlt: "دليل الإيصال للمرجع {reference}", imageLoading: "جارٍ تحميل الإيصال المحمي…",
     imageExpired: "صورة هذا الإيصال حُذفت بعد مدة الحفظ. بياناته بالأسفل محفوظة.", imageFailed: "تعذر تحميل الإيصال المحمي.", facts: "بيانات التشغيل", machine: "الأدلة المستخرجة آلياً",
     machineHint: "تُحفظ نتيجة الاستخراج الآلي بلا تغيير للتدقيق. دقة القراءة دليل تعرّف وليست دليلاً على الأصالة.",

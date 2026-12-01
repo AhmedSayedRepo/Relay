@@ -96,7 +96,7 @@ export const en = {
     to: "to", openEvidence: "Open transaction evidence", canonical: "Canonical", copies: "Copies & old receipts", duplicateItem: "Duplicate", unique: "Unique",
   },
   detail: {
-    machineRead: "Read by machine", rejectedWhy: "Why it was rejected", openOriginal: "Open the original receipt", waitingWhy: "Why it waits", reviewedTitle: "Reviewed / final values", reviewedPriority: "Operator-reviewed values take priority when present.",
+    sources: { saf_tree: "Photo folder on the phone" }, machineRead: "Read by machine", rejectedWhy: "Why it was rejected", openOriginal: "Open the original receipt", waitingWhy: "Why it waits", reviewedTitle: "Reviewed / final values", reviewedPriority: "Operator-reviewed values take priority when present.",
     receiptImage: "Original receipt", receiptAlt: "Receipt evidence for {reference}", imageLoading: "Loading protected receipt…",
     imageExpired: "This receipt\u2019s image was deleted after the retention period. Its details below are kept.", imageFailed: "The protected receipt could not be loaded.", facts: "Operational facts", machine: "Machine-extracted evidence",
     machineHint: "Machine output is retained unchanged for audit. Confidence is recognition evidence, not authenticity.",
