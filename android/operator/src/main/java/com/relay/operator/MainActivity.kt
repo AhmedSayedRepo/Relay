@@ -102,10 +102,19 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back on screen: the page's timers run again and it is told it is
+        // visible, so it refreshes once at once.
+        web.resumeTimers()
+        web.onResume()
         UpdateCheck.runAgain(this)
     }
 
     override fun onPause() {
+        // Off screen: without this the page went on refreshing its lists
+        // every 30 seconds and animating, all the time the app sat in the
+        // background, as if it were open in front of you.
+        web.onPause()
+        web.pauseTimers()
         super.onPause()
         CookieManager.getInstance().flush()
     }
