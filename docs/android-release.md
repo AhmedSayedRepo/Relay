@@ -55,3 +55,18 @@ means all three. Each app looks through the recent releases for its own file,
 so an app left out of a release keeps its version and shows no update.
 Stable download links for the landing page: the fixed releases
 `receipts-app`, `operator-app` and `bank-sms` always hold each app's newest APK.
+
+## Releasing from a phone
+
+In the GitHub app: Actions → Android release → Run workflow. Leave the version
+empty for the next one after the newest release (0.9.5 → 0.9.6), or write it.
+In apps write `all`, or the apps you want, comma separated (`operator`,
+`receipts,operator`). The run warns when `WhatsNew.kt` has no notes for that
+version.
+
+## Deploying the server
+
+Actions → Deploy → Run workflow (from a phone too) backs up the database first
+(`/var/backups/relay/db-<date>-<time>-deploy.dump`, kept 14 days), stops if
+that backup fails, then pulls, rebuilds, restarts, and prints the migration the
+database is on.

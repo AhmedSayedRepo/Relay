@@ -1,6 +1,8 @@
 # Deploy main to the server with one button (Actions → Deploy → Run workflow),
-# from the GitHub app on a phone too. Needs the repository secret
-# RELAY_SSH_KEY: the whole private key file used for `ssh ubuntu@<server>`.
+# from the GitHub app on a phone too. It backs up the database first (kept
+# 14 days in /var/backups/relay) and stops if that backup fails. Needs the
+# repository secret RELAY_SSH_KEY: the whole private key file used for
+# `ssh ubuntu@<server>`.
 name: Deploy
 
 on:
@@ -13,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Pull, rebuild and restart on the server
+      - name: Back up the database, pull, rebuild and restart on the server
         env:
           KEY: ${{ secrets.RELAY_SSH_KEY }}
           HOST: 84.235.254.121
@@ -24,4 +26,4 @@ jobs:
           chmod 600 ~/.ssh/relay
           ssh -i ~/.ssh/relay -o StrictHostKeyChecking=accept-new \
             -o ServerAliveInterval=30 "ubuntu@$HOST" \
-            'cd ~/Relay && sudo git pull && sudo ./deploy/update.sh && sudo ./deploy/dc.sh ps'
+            'cd ~/Relay && sudo git pull && sudo ./deploy/backup.sh --db-only && sudo ./deploy/update.sh && sudo ./deploy/dc.sh ps && sudo ./deploy/dc.sh exec -T backend python -m alembic current'

@@ -2,8 +2,9 @@ name: Android release
 
 # Builds the signed Relay APKs and publishes them as a GitHub Release. Each
 # app can be released on its own: Relay Receipts, Relay Bank SMS (full flavor)
-# and Relay Operator. Start it from release.bat, manually with a version and
-# the apps, or by pushing a tag:
+# and Relay Operator. Start it from release.bat, from the GitHub app on a
+# phone (Actions → Android release → Run workflow: leave the version empty
+# for the next one, and write the apps or "all"), or by pushing a tag:
 #   agent-v0.9.0                      Receipts + Operator
 #   agent-v0.9.0-bank                 Receipts + Operator + Bank SMS
 #   agent-v0.9.0-only-operator        only the listed apps (any of receipts,
@@ -14,10 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version name, e.g. 0.5.0"
-        required: true
+        description: "Version, e.g. 0.9.6 (empty: the next after the last release)"
+        required: false
+        default: ""
       apps:
-        description: "Apps to release, comma separated: receipts, bank, operator"
+        description: "Apps: all, or any of receipts, bank, operator (comma separated)"
         default: "receipts,operator"
       bank_sms:
         description: "Also release Relay Bank SMS (older way of asking)"
@@ -32,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      VERSION: ${{ inputs.version || github.ref_name }}
+      VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
       APPS_INPUT: ${{ inputs.apps }}
       BANK_INPUT: ${{ inputs.bank_sms && 'true' || 'false' }}
     steps:
@@ -53,6 +55,32 @@ jobs:
             echo "::error title=release-settings::RELAY_BASE_URL must be an https origin ending with /"
             exit 1 ;;
           esac
+      - name: Choose the version
+        env:
+          RELEASE_REPO: ${{ vars.RELAY_RELEASE_REPO || github.repository }}
+          GH_TOKEN: ${{ secrets.RELAY_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION// /}"
+          if [ -z "$VERSION" ]; then
+            # Empty from the phone: one more than the newest release (0.9.5 -> 0.9.6).
+            last=$(gh api "repos/$RELEASE_REPO/releases?per_page=100" -q '.[].tag_name' \
+              | sed -n 's/^agent-v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1)
+            if [ -z "$last" ]; then
+              echo "::error title=release-version::No earlier release found; write the version, e.g. 0.9.6."
+              exit 1
+            fi
+            VERSION="${last%.*}.$(( ${last##*.} + 1 ))"
+            echo "::notice title=release-version::Last release $last, this one $VERSION"
+          fi
+          case "${VERSION#agent-v}" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error title=release-version::Version must look like 0.9.6, not '$VERSION'."; exit 1 ;;
+          esac
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          plain="${VERSION#agent-v}"; plain="${plain%%-*}"
+          grep -q "\"$plain\" to" android/app/src/main/java/com/relay/agent/presentation/WhatsNew.kt \
+            || echo "::warning title=release-notes::No notes for $plain in WhatsNew.kt; the apps will not show What's new."
       - name: Choose the apps
         run: |
           set -euo pipefail
@@ -61,6 +89,8 @@ jobs:
           suffix=""; [ "$raw" != "$version" ] && suffix="-${raw#*-}-"
           if [ -n "${APPS_INPUT:-}" ]; then
             apps=",${APPS_INPUT// /},"
+            apps="${apps,,}"
+            [[ "$apps" == *,all,* ]] && apps=",receipts,bank,operator,"
           elif [[ "$suffix" == *-only-* ]]; then
             apps=",${suffix//-/,},"
           else
