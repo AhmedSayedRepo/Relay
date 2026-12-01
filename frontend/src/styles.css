@@ -679,7 +679,9 @@ td { font-variant-numeric: tabular-nums; }
    the phone's compositor runs it. (A growing box-shadow repainted the whole
    shift bar every frame, which made swiping back to the open shift stutter.) */
 .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--success); opacity: 0; pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) { .live-dot::after { will-change: transform, opacity; animation: live-pulse 2.2s ease-out infinite; } }
+/* A few pulses when it appears, then still: a never-ending animation kept the
+   page redrawing (about 2 style passes a second) even when nothing changed. */
+@media (prefers-reduced-motion: no-preference) { .live-dot::after { animation: live-pulse 2.2s ease-out 3; } }
 @keyframes live-pulse { 0% { transform: scale(1); opacity: .45; } 70%, 100% { transform: scale(2.8); opacity: 0; } }
 .close-shift { flex: none; display: inline-flex; align-items: center; gap: .4rem; justify-self: start; align-self: center; padding: .5rem 1rem; border-radius: 999px; border: 1.5px solid var(--danger); background: transparent; color: var(--danger); font-weight: 700; white-space: nowrap; cursor: pointer; transition: background-color .18s ease, color .18s ease; }
 .close-shift:hover { background: var(--danger); color: #fff; border-style: solid; }
