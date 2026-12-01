@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.domain.devices import DeviceStatus
 from relay.infrastructure.database import Base
-from relay.infrastructure.tenancy import TenantScoped
+from relay.infrastructure.tenancy import BranchScoped, TenantScoped
 
 
 class UserRow(Base):
@@ -44,7 +44,7 @@ class UserRow(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class DeviceRow(TenantScoped, Base):
+class DeviceRow(TenantScoped, BranchScoped, Base):
     __tablename__ = "devices"
     __table_args__ = (
         CheckConstraint(

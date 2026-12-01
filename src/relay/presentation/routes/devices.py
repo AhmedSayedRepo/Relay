@@ -1,10 +1,13 @@
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
 from relay.application.devices import CreateDevice, DeviceService, UpdateDevice
+from relay.application.errors import NotFound
+from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.tenancy import BranchRow
 from relay.presentation.dependencies import current_user, device_service
 from relay.presentation.schemas import (
     DeviceCreateRequest,
@@ -19,10 +22,21 @@ router = APIRouter(
 Service = Annotated[DeviceService, Depends(device_service)]
 
 
+async def _active_branch(service: DeviceService, branch_id: UUID | None) -> None:
+    """A phone goes only to an active branch of this company."""
+    if branch_id is None:
+        return
+    session = cast(SqlUnitOfWork, service.uow).session
+    row = await session.get(BranchRow, branch_id)  # this company's only
+    if row is None or not row.active:
+        raise NotFound("Branch not found.")
+
+
 @router.post("", response_model=DeviceResponse, status_code=201)
 async def create_device(
     body: DeviceCreateRequest, service: Service, response: Response
 ) -> DeviceResponse:
+    await _active_branch(service, body.branch_id)
     device = await service.create(CreateDevice(**body.model_dump()))
     response.headers["Location"] = f"/api/v1/devices/{device.id}"
     return DeviceResponse.model_validate(device)
@@ -60,10 +74,12 @@ async def delete_device(device_id: UUID, service: Service) -> DeviceDeleteRespon
 async def update_device(
     device_id: UUID, body: DeviceUpdateRequest, service: Service
 ) -> DeviceResponse:
+    await _active_branch(service, body.branch_id)
     command = UpdateDevice(
         name=body.name,
         status=body.status,
         app_version=body.app_version,
         app_version_supplied="app_version" in body.model_fields_set,
+        branch_id=body.branch_id,
     )
     return DeviceResponse.model_validate(await service.update(device_id, command))

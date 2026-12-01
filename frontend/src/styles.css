@@ -150,11 +150,12 @@ a:hover { color: var(--accent); }
   display: flex; align-items: center; justify-content: space-between; gap: 1rem; color: var(--ink); background: color-mix(in srgb, var(--canvas) 88%, transparent);
   border-block-end: 1px solid var(--line); backdrop-filter: blur(12px);
 }
-/* Top bar: who is signed in (avatar, workspace, email and role badge), then
-   one-tap language and theme, help, and the "My account" menu. */
-.top-context { display: flex; align-items: center; gap: .7rem; min-width: 0; }
-.top-context > div { display: grid; min-width: 0; }
-.top-context strong { font-size: 1rem; }
+/* Top bar: who is signed in (avatar, workspace, email and role badge) opens
+   "My account"; beside it the branch (only with several branches); then
+   one-tap language and theme, and help. */
+.top-context { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.account-who { display: grid; min-width: 0; text-align: start; }
+.account-who strong { font-size: 1rem; }
 .who-line { display: flex; align-items: center; gap: .45rem; min-width: 0; color: var(--ink-faint); font-size: .8rem; }
 .who-line bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role-chip { flex: none; padding: 0 .55rem; border-radius: 999px; background: color-mix(in srgb, var(--brand-2) 14%, transparent); color: var(--brand-2); font-size: .72rem; font-weight: 800; line-height: 1.5; }
@@ -169,17 +170,33 @@ a:hover { color: var(--accent); }
 .pref-toggle button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .round-icon { display: inline-grid; place-items: center; width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft); }
 .round-icon:hover { color: var(--ink); background: var(--surface-strong); }
-.account-menu { position: relative; }
-.account-button { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.6rem; padding: .25rem .7rem .25rem .3rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 750; }
-[dir="rtl"] .account-button { padding: .25rem .3rem .25rem .7rem; }
-.account-button[aria-expanded="true"] { background: var(--surface-soft); color: var(--ink); border-color: var(--brand-2); }
-.account-button[aria-expanded="true"] svg { transform: rotate(180deg); }
-.account-popover { position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + .5rem); z-index: 40; width: 16rem; padding: .4rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-strong); animation: page-enter .18s var(--ease-out) both; }
+.account-menu, .branch-menu { position: relative; min-width: 0; }
+.account-button, .branch-button { display: inline-flex; align-items: center; gap: .55rem; max-width: 100%; min-height: 2.6rem; padding: .25rem .8rem .25rem .3rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-weight: 750; }
+[dir="rtl"] .account-button, [dir="rtl"] .branch-button { padding: .25rem .3rem .25rem .8rem; }
+.account-button > svg, .branch-button > svg { flex: none; color: var(--ink-faint); transition: transform .18s ease; }
+.account-button[aria-expanded="true"], .branch-button[aria-expanded="true"] { background: var(--surface-soft); color: var(--ink); border-color: var(--brand-2); }
+.account-button[aria-expanded="true"] > svg, .branch-button[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.branch-button { padding-inline: .35rem .8rem; white-space: nowrap; }
+.account-button:hover, .branch-button:hover, .branch-popover button:hover, .branch-popover button.on:hover { background: var(--surface-soft); color: var(--ink); }
+.account-popover button:hover { color: inherit; }
+.branch-icon { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--surface-soft); color: var(--brand-2); }
+.branch-label { display: grid; min-width: 0; text-align: start; line-height: 1.2; }
+.branch-label small { color: var(--ink-faint); font-size: .7rem; font-weight: 650; }
+.branch-label span { overflow: hidden; text-overflow: ellipsis; }
+.branch-popover { position: absolute; inset-inline-start: 0; inset-block-start: calc(100% + .5rem); z-index: 40; width: 17rem; padding: .4rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-strong); animation: page-enter .18s var(--ease-out) both; }
+.branch-popover button, .branch-popover a { display: flex; align-items: center; justify-content: space-between; gap: .5rem; width: 100%; padding: .6rem .75rem; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-weight: 650; text-align: start; text-decoration: none; }
+.branch-popover button:hover, .branch-popover a:hover { background: var(--surface-soft); }
+.branch-popover button.on { background: var(--surface-soft); font-weight: 800; }
+.branch-popover small { display: inline-flex; align-items: center; gap: .25rem; color: var(--ink-faint); font-weight: 600; }
+.branch-popover .manage { color: var(--brand-2); font-weight: 750; }
+.branch-popover hr { margin: .3rem 0; border: 0; border-block-start: 1px solid var(--line); }
+.account-popover { position: absolute; inset-inline-start: 0; inset-block-start: calc(100% + .5rem); z-index: 40; width: 16rem; padding: .4rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-strong); animation: page-enter .18s var(--ease-out) both; }
 .account-popover a, .account-popover button { display: flex; align-items: center; gap: .65rem; width: 100%; padding: .65rem .75rem; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-weight: 650; text-align: start; text-decoration: none; }
 .account-popover a:hover, .account-popover button:hover { background: var(--surface-soft); }
 .account-popover .sign-out { color: var(--danger); }
 .account-popover hr { margin: .3rem 0; border: 0; border-block-start: 1px solid var(--line); }
-.account-email { margin: .2rem .75rem .45rem; color: var(--ink-faint); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-email { display: grid; justify-items: start; text-align: start; margin: .3rem .75rem .45rem; color: var(--ink); font-weight: 800; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-email small { color: var(--ink-faint); font-weight: 650; font-size: .78rem; }
 .account-prefs { display: none; padding: .4rem .75rem; }
 .account-prefs .preferences { flex-wrap: wrap; }
 .menu-button { display: none; min-height: 2.75rem; padding: .35rem .65rem; color: var(--ink); background: var(--surface); border-color: var(--line); }
@@ -412,10 +429,16 @@ pre { max-height: 24rem; overflow: auto; padding: 1rem; color: #dcebea; backgrou
   .journey { overflow-x: auto; }.journey ol { min-width: 42rem; }
 }
 @media (max-width: 680px) {
-  /* Phones: who is signed in on the first line, the controls on the second. */
-  .topbar { flex-wrap: wrap; gap: .6rem; padding-block: .6rem; }
-  .top-context { width: 100%; }.top-context .avatar { width: 2.2rem; height: 2.2rem; }
-  .top-actions { width: 100%; gap: .4rem; }.account-menu { margin-inline-start: auto; }.account-label { display: none; }.top-sep { display: none; }
+  /* Phones: one line. The account shows its avatar and role (email, language
+     and theme are in its menu), the branch beside it, then help. */
+  .topbar { flex-wrap: nowrap; gap: .45rem; padding-block: .6rem; min-height: 0; }
+  .top-context { flex: 1 1 0; gap: .4rem; }.top-context .avatar { width: 2.2rem; height: 2.2rem; }
+  .account-menu { flex: none; }.account-who strong, .account-who bdi { display: none; }
+  .account-button { padding-inline: .2rem .55rem; gap: .35rem; }[dir="rtl"] .account-button { padding-inline: .2rem .55rem; }
+  .branch-menu { flex: 0 1 auto; }.branch-label small { display: none; }.branch-icon { width: 1.6rem; height: 1.6rem; }
+  .branch-button { padding-inline: .25rem .6rem; gap: .35rem; }[dir="rtl"] .branch-button { padding-inline: .25rem .6rem; }
+  .top-actions { flex: none; gap: .4rem; }.top-actions > .preferences, .top-sep { display: none; }.account-prefs { display: block; }
+  .account-popover, .branch-popover { position: fixed; inset-block-start: 3.6rem; inset-inline: .75rem; width: auto; }
   .pref-toggle button { min-width: 2rem; min-height: 1.95rem; padding: 0 .55rem; font-size: .78rem; }.round-icon { width: 2.3rem; height: 2.3rem; }
   .page-heading { flex-direction: column; gap: .7rem; }.page-heading .quiet-button { align-self: flex-start; }
   .metric-grid { grid-template-columns: 1fr 1fr; }.record-card, .login-top { flex-direction: column; }.duplicate-row > div:last-child { text-align: start; }
@@ -423,8 +446,7 @@ pre { max-height: 24rem; overflow: auto; padding: 1rem; color: #dcebea; backgrou
   main { padding: 1rem; }.pager { flex-wrap: wrap; }.pager > span { width: 100%; margin: 0; }
 }
 @media (max-width: 430px) { .metric-grid { grid-template-columns: 1fr; }}
-/* Very narrow phones: language and theme move into "My account". */
-@media (max-width: 340px) { .top-actions > .preferences { display: none; }.account-prefs { display: block; } }
+/* Phones: language and theme are in "My account" (see 680px). */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
 
 .category-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 1rem; }
@@ -679,6 +701,9 @@ td { font-variant-numeric: tabular-nums; }
 @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 .45rem transparent; } }
 .close-shift { flex: none; display: inline-flex; align-items: center; gap: .4rem; justify-self: start; align-self: center; padding: .5rem 1rem; border-radius: 999px; border: 1.5px solid var(--danger); background: transparent; color: var(--danger); font-weight: 700; white-space: nowrap; cursor: pointer; transition: background-color .18s ease, color .18s ease; }
 .close-shift:hover { background: var(--danger); color: #fff; border-style: solid; }
+.shift-branches-note { margin: .1rem 0 .55rem; color: var(--ink-soft); font-size: .9rem; }
+.shift-branches .shift-card { min-width: 13rem; }
+@media (max-width: 680px) { .shift-branches { flex-wrap: wrap; overflow: visible; } .shift-branches .shift-card { min-width: 0; flex: 1 1 9rem; } .shift-branches .shift-name { white-space: normal; } }
 .shift-strip .status { align-self: center; margin: 0; font-size: .85rem; white-space: nowrap; }
 .range-summary { display: flex; align-items: center; gap: .45rem; margin: 0; font-size: .9rem; font-weight: 600; color: var(--ink-soft); }
 .range-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; padding: .85rem; border-radius: var(--radius); background: var(--surface-soft); border: 1px solid var(--line); }
@@ -1116,3 +1141,15 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 .read-value { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem .5rem; min-width: 0; }
 .read-chip { padding: .05rem .45rem; border: 1px dashed var(--line-strong); border-radius: 999px; color: var(--ink-soft); font-size: .72rem; font-weight: 650; white-space: nowrap; }
 .original-link { font-size: .85rem; font-weight: 700; white-space: nowrap; }
+/* Branches: a phone's branch, the settings list, the chosen branch in titles. */
+.branch-chip { flex: none; padding: 0 .6rem; border-radius: 999px; background: var(--surface-soft); color: var(--brand-2); font-size: .78rem; font-weight: 800; line-height: 1.7; }
+.device-branch { display: flex; align-items: center; gap: .5rem; font-weight: 700; }
+.device-branch select { min-width: 10rem; }
+.title-branch { color: var(--ink-faint); font-weight: 650; }
+.branch-list { display: grid; gap: 0; margin: .4rem 0 .8rem; padding: 0; list-style: none; }
+.branch-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .15rem .8rem; padding: .7rem 0; border-block-end: 1px solid var(--line); }
+.branch-list > li.off { opacity: .7; }
+.branch-row-name { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.branch-row-meta { grid-column: 1; color: var(--ink-faint); font-size: .85rem; }
+.branch-list > li > .text-button { grid-column: 2; grid-row: 1 / span 2; }
+.branch-edit { grid-column: 1 / -1; display: grid; gap: .6rem; }

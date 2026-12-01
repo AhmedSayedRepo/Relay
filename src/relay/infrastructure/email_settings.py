@@ -49,43 +49,50 @@ class AppSettingRow(Base):
 
 RECIPIENT_NAME = "recipient_name"
 RECIPIENT_PHONE = "recipient_phone"
-SHIFT_CLOSE_AT = "shift_close_at"  # "HH:MM" local time; empty: off
-SHIFT_CLOSE_LANGUAGE = "shift_close_language"  # its report's language
-SHIFT_CLOSE_ON = "shift_close_on"  # "1": on; anything else: off (time kept)
+# The automatic close time is per branch (branches.close_at/close_on); the
+# report language is the company's.
+SHIFT_CLOSE_LANGUAGE = "shift_close_language"
 
 
-async def shift_close(session: AsyncSession) -> tuple[str | None, bool, str]:
-    """(time "HH:MM" or None, on, report language). A saved time stays when
-    it is turned off."""
-    keys = (SHIFT_CLOSE_AT, SHIFT_CLOSE_LANGUAGE, SHIFT_CLOSE_ON)
-    rows = {
-        row.key: row.value
-        for row in await session.scalars(
-            select(AppSettingRow).where(AppSettingRow.key.in_(keys))
-        )
-    }
-    at = rows.get(SHIFT_CLOSE_AT) or None
-    # Saved before the switch existed: a time meant on.
-    on = rows.get(SHIFT_CLOSE_ON, "1" if at else "0") == "1"
-    return at, on, rows.get(SHIFT_CLOSE_LANGUAGE) or "en"
+async def shift_close(
+    session: AsyncSession, branch: UUID | None = None
+) -> tuple[str | None, bool, str]:
+    """(time "HH:MM" or None, on, report language) of a branch's automatic
+    shift close. A saved time stays when it is turned off. The report
+    language is the company's."""
+    from relay.infrastructure.tenancy import BranchRow
+
+    language = await session.scalar(
+        select(AppSettingRow.value).where(AppSettingRow.key == SHIFT_CLOSE_LANGUAGE)
+    )
+    row = await session.get(BranchRow, branch) if branch is not None else None
+    if row is None:
+        return None, False, language or "en"
+    return row.close_at or None, bool(row.close_on and row.close_at), language or "en"
 
 
 async def save_shift_close(
-    session: AsyncSession, at: str | None, on: bool, language: str, actor_id: UUID
+    session: AsyncSession,
+    branch: UUID,
+    at: str | None,
+    on: bool,
+    language: str,
+    actor_id: UUID,
 ) -> None:
+    from relay.infrastructure.tenancy import BranchRow
+
     now = datetime.now(UTC)
-    for key, value in (
-        (SHIFT_CLOSE_AT, at or ""),
-        (SHIFT_CLOSE_LANGUAGE, language),
-        (SHIFT_CLOSE_ON, "1" if on else "0"),
-    ):
-        row = await session.get(AppSettingRow, key)
-        if row is None:
-            row = AppSettingRow(key=key)
-            session.add(row)
-        row.value = value
-        row.updated_at = now
-        row.updated_by = actor_id
+    row = await session.get(BranchRow, branch)
+    if row is not None:
+        row.close_at = at or None
+        row.close_on = on
+    setting = await session.get(AppSettingRow, SHIFT_CLOSE_LANGUAGE)
+    if setting is None:
+        setting = AppSettingRow(key=SHIFT_CLOSE_LANGUAGE)
+        session.add(setting)
+    setting.value = language
+    setting.updated_at = now
+    setting.updated_by = actor_id
     await session.commit()
 
 

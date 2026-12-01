@@ -18,6 +18,13 @@ credential (``current_device``) for a request, and from
 ``Database.session(tenant_id)`` for a background job working for one company.
 Background jobs that work across all companies open their sessions without
 one, which reads all companies (as before companies existed).
+
+Branches: a company has one or more branches. Devices, shifts and receipts
+belong to one (``BranchScoped``); a receipt takes its phone's branch. While a
+session has a current branch (the portal's chosen branch, ``X-Relay-Branch``),
+receipts and shifts of other branches are left out the same way
+(``BranchFiltered``). Devices are listed by branch on purpose, not by this
+filter, so a bank-SMS phone still serves every branch.
 """
 
 from __future__ import annotations
@@ -34,6 +41,7 @@ from sqlalchemy import (
     String,
     Uuid,
     event,
+    false,
     func,
     inspect,
     select,
@@ -60,10 +68,13 @@ DEFAULT_BRANCH_NAME = "Main branch"
 DEFAULT_BRANCH_NAME_AR = "الفرع الرئيسي"
 
 SESSION_KEY = "relay.tenant_id"
+BRANCH_KEY = "relay.branch_id"
 ALL_TENANTS = "relay_all_tenants"  # execution option: read across companies
 
 # The company of the request being handled (set at authentication).
 _request_tenant: ContextVar[UUID | None] = ContextVar("relay_tenant", default=None)
+# The branch the portal shows (none: all branches).
+_request_branch: ContextVar[UUID | None] = ContextVar("relay_branch", default=None)
 
 
 class TenantMissing(RuntimeError):
@@ -82,24 +93,6 @@ class TenantRow(Base):
     name_ar: Mapped[str | None] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="ACTIVE")
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-
-
-class BranchRow(Base):
-    __tablename__ = "branches"
-
-    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
-    tenant_id: Mapped[UUID] = mapped_column(
-        Uuid, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
-    )
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_ar: Mapped[str | None] = mapped_column(String(120))
-    timezone: Mapped[str] = mapped_column(
-        String(64), nullable=False, default="Africa/Cairo"
-    )
-    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -142,6 +135,46 @@ class TenantScoped:
         )
 
 
+class BranchRow(TenantScoped, Base):
+    """A place where a company works. Shifts, their automatic close and
+    their reports are per branch."""
+
+    __tablename__ = "branches"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_ar: Mapped[str | None] = mapped_column(String(120))
+    timezone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="Africa/Cairo"
+    )
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # The automatic shift close: "HH:MM" local time (kept when switched off).
+    close_at: Mapped[str | None] = mapped_column(String(5))
+    close_on: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class BranchScoped:
+    """A row that belongs to one branch: devices, shifts, receipts."""
+
+    @declared_attr
+    def branch_id(cls) -> Mapped[UUID]:  # noqa: N805 - declared_attr
+        return mapped_column(
+            Uuid,
+            ForeignKey("branches.id", ondelete="RESTRICT"),
+            nullable=False,
+            index=True,
+        )
+
+
+class BranchFiltered(BranchScoped):
+    """A branch row left out while a session works for another branch."""
+
+
 def current_tenant(session: Session | AsyncSession | None = None) -> UUID | None:
     """The company a session works for: its own, else the request's."""
     if session is not None:
@@ -153,8 +186,31 @@ def current_tenant(session: Session | AsyncSession | None = None) -> UUID | None
     return _request_tenant.get()
 
 
+def current_branch(session: Session | AsyncSession | None = None) -> UUID | None:
+    """The branch a session works for (none: all branches)."""
+    if session is not None:
+        info = (
+            session.info if isinstance(session, Session) else session.sync_session.info
+        )
+        if BRANCH_KEY in info:
+            return info[BRANCH_KEY]  # type: ignore[no-any-return]
+    return _request_branch.get()
+
+
 def set_request_tenant(tenant_id: UUID | None) -> None:
     _request_tenant.set(tenant_id)
+
+
+def set_request_branch(branch_id: UUID | None) -> None:
+    _request_branch.set(branch_id)
+
+
+def reset_request_branch() -> Any:
+    return _request_branch.set(None)
+
+
+def restore_request_branch(token: Any) -> None:
+    _request_branch.reset(token)
 
 
 def reset_request_tenant() -> Any:
@@ -178,22 +234,30 @@ def _only_this_tenant(state: ORMExecuteState) -> None:
     if not (state.is_select or state.is_update or state.is_delete):
         return
     tenant = current_tenant(state.session)
-    if tenant is None:
-        return
-    state.statement = state.statement.options(
-        with_loader_criteria(
-            TenantScoped,
-            lambda cls: cls.tenant_id == tenant,
-            include_aliases=True,
+    if tenant is not None:
+        state.statement = state.statement.options(
+            with_loader_criteria(
+                TenantScoped,
+                lambda cls: cls.tenant_id == tenant,
+                include_aliases=True,
+            )
         )
-    )
+    branch = current_branch(state.session)
+    if branch is not None:
+        state.statement = state.statement.options(
+            with_loader_criteria(
+                BranchFiltered,
+                lambda cls: cls.branch_id == branch,
+                include_aliases=True,
+            )
+        )
 
 
-def _class_of_table() -> dict[str, type]:
+def _class_of_table(kind: type = TenantScoped) -> dict[str, type]:
     return {
         str(getattr(mapper.local_table, "name", "")): mapper.class_
         for mapper in Base.registry.mappers
-        if issubclass(mapper.class_, TenantScoped)
+        if issubclass(mapper.class_, kind)
     }
 
 
@@ -202,10 +266,14 @@ def _key(row: Any) -> list[str]:
     return [str(part) for part in mapper.primary_key_from_instance(row)]
 
 
-def _parent_tenant(session: Session, row: Any, classes: dict[str, type]) -> UUID | None:
-    """The company of a tenant row this row points to, if any yet."""
+def _parent_tenant(
+    session: Session, row: Any, classes: dict[str, type], field: str = "tenant_id"
+) -> UUID | None:
+    """The company (or ``field``) of a row this row points to, if any yet."""
     mapper = inspect(row).mapper
-    links: list[tuple[str, str]] = list(type(row).__tenant_parents__.items())
+    links: list[tuple[str, str]] = list(
+        getattr(type(row), "__tenant_parents__", {}).items()
+    )
     for prop in mapper.column_attrs:
         for column in prop.columns:
             for key in column.foreign_keys:
@@ -227,13 +295,19 @@ def _parent_tenant(session: Session, row: Any, classes: dict[str, type]) -> UUID
         if parent is None:
             options: dict[str, Any] = {ALL_TENANTS: True}
             parent = session.get(parent_class, value, execution_options=options)
-        if parent is not None and parent.tenant_id is not None:
-            return parent.tenant_id  # type: ignore[no-any-return]
+        found = getattr(parent, field, None) if parent is not None else None
+        if found is not None:
+            return found  # type: ignore[no-any-return]
     return None
 
 
 @event.listens_for(Session, "before_flush")
-def _stamp_tenant(session: Session, _context: Any, _instances: Any) -> None:
+def _stamp(session: Session, _context: Any, _instances: Any) -> None:
+    _stamp_tenant(session)
+    _stamp_branch(session)
+
+
+def _stamp_tenant(session: Session) -> None:
     tenant = current_tenant(session)
     new = [row for row in session.new if isinstance(row, TenantScoped)]
     if tenant is not None:
@@ -259,6 +333,38 @@ def _stamp_tenant(session: Session, _context: Any, _instances: Any) -> None:
                     progress = True
     if pending:
         raise TenantMissing(", ".join(sorted({type(row).__name__ for row in pending})))
+
+
+def _stamp_branch(session: Session) -> None:
+    """A new branch row takes its parent's branch (a receipt its phone's),
+    else the session's branch, else its company's first branch."""
+    pending = [
+        row
+        for row in session.new
+        if isinstance(row, BranchScoped) and row.branch_id is None
+    ]
+    if not pending:
+        return
+    classes = _class_of_table(BranchScoped)
+    branch = current_branch(session)
+    with session.no_autoflush:
+        for row in pending:
+            found = _parent_tenant(session, row, classes, "branch_id")
+            if found is None:
+                found = branch
+            if found is None:
+                found = session.scalar(
+                    select(BranchRow.id)
+                    .where(BranchRow.tenant_id == getattr(row, "tenant_id", None))
+                    .order_by(
+                        BranchRow.active.desc(), BranchRow.created_at, BranchRow.id
+                    )
+                    .limit(1),
+                    execution_options=all_tenants(),
+                )
+            if found is None:
+                raise TenantMissing(f"{type(row).__name__} (no branch)")
+            row.branch_id = found
 
 
 async def ensure_default_tenant(session: AsyncSession) -> None:
@@ -291,6 +397,40 @@ async def ensure_default_tenant(session: AsyncSession) -> None:
         )
     )
     await session.flush()
+
+
+async def branches_of(session: AsyncSession) -> list[BranchRow]:
+    """The session's company's branches, oldest first."""
+    rows = await session.scalars(
+        select(BranchRow).order_by(BranchRow.created_at, BranchRow.id)
+    )
+    return list(rows)
+
+
+async def shift_branch(session: AsyncSession) -> UUID | None:
+    """The branch shift actions work on: the chosen one, else the company's
+    only active branch. None: several branches and none chosen."""
+    chosen = current_branch(session)
+    if chosen is not None:
+        return chosen
+    active = [row.id for row in await branches_of(session) if row.active]
+    return active[0] if len(active) == 1 else None
+
+
+async def bind_branch(session: AsyncSession, branch_id: UUID) -> BranchRow | None:
+    """Make a session work for one branch (and its company), as a
+    background job reporting on that branch does."""
+    row = await session.get(BranchRow, branch_id, execution_options=all_tenants())
+    if row is not None:
+        session.sync_session.info[SESSION_KEY] = row.tenant_id
+        session.sync_session.info[BRANCH_KEY] = row.id
+    return row
+
+
+def unbind(session: AsyncSession) -> None:
+    """Undo ``bind_branch``: back to all companies and branches."""
+    session.sync_session.info.pop(SESSION_KEY, None)
+    session.sync_session.info.pop(BRANCH_KEY, None)
 
 
 async def tenants_of(session: AsyncSession, user_id: UUID) -> list[UUID]:

@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.database import Base
-from relay.infrastructure.tenancy import TenantScoped
+from relay.infrastructure.tenancy import BranchFiltered, TenantScoped
 
 JSON_TYPE = JSON().with_variant(JSONB(), "postgresql")
 
@@ -164,7 +164,7 @@ class OcrResultRow(TenantScoped, Base):
     )
 
 
-class ReceiptCandidateRow(TenantScoped, Base):
+class ReceiptCandidateRow(TenantScoped, BranchFiltered, Base):
     __tablename__ = "receipt_candidates"
     __table_args__ = (
         UniqueConstraint("job_id", name="uq_receipt_candidates_job"),

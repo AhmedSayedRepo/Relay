@@ -11,6 +11,7 @@ from relay.infrastructure.processing_models import ReceiptCandidateRow
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.tenancy import (
     DEFAULT_TENANT_ID,
+    BranchRow,
     MembershipRow,
     TenantMissing,
     TenantRow,
@@ -28,6 +29,15 @@ async def _other_company(app) -> tuple[UUID, dict[str, str]]:
                 name="Other Co",
                 slug="other-co",
                 status="ACTIVE",
+                created_at=datetime.now(UTC),
+            )
+        )
+        await session.flush()
+        session.add(
+            BranchRow(
+                id=uuid4(),
+                tenant_id=other,
+                name="Head office",
                 created_at=datetime.now(UTC),
             )
         )

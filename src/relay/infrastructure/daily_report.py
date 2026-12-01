@@ -303,6 +303,19 @@ async def send_shift_report(
     )
 
 
+async def _bind_shift_branch(session: Any, branch_id: str, language: str) -> str | None:
+    """Bind the session to the shift's branch; its name for the subject when
+    the company has more than one branch."""
+    from uuid import UUID
+
+    from relay.infrastructure.tenancy import bind_branch, branches_of
+
+    row = await bind_branch(session, UUID(branch_id))
+    if row is None or len(await branches_of(session)) < 2:
+        return None
+    return (row.name_ar or row.name) if language == "ar" else row.name
+
+
 async def send_window_report(
     settings: Settings,
     day: date,
@@ -314,8 +327,14 @@ async def send_window_report(
     portal language when they close a shift)."""
     zone = ZoneInfo(settings.receipt_timezone)
     database = Database(settings)
+    branch_name: str | None = None
     try:
         async with database.session() as session:
+            if shift and shift.get("branch_id"):
+                # A shift's report counts its own branch's receipts only.
+                branch_name = await _bind_shift_branch(
+                    session, str(shift["branch_id"]), language
+                )
             config = await mail_config(session, settings)
             if config is None or not config.report_email:
                 print("Report email is not configured; nothing sent.")
@@ -366,5 +385,7 @@ async def send_window_report(
         )
         if attachment is not None:
             attachment = (attachment[0], arabic.arabic_workbook(attachment[1]))
+    if branch_name:
+        subject = f"{subject} · {branch_name}"
     await mailer.send_report(recipient, subject, text, html, attachment)
     return True

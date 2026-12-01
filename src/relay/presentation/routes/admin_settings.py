@@ -205,7 +205,11 @@ class ShiftCloseRequest(InputModel):
 
 @router.get("/shift-close", response_model=ShiftCloseSettings)
 async def get_shift_close(uow: Uow) -> ShiftCloseSettings:
-    at, on, language = await shift_close(uow.session)
+    """The chosen branch's automatic close (the only branch's when there is
+    one)."""
+    from relay.infrastructure.tenancy import shift_branch
+
+    at, on, language = await shift_close(uow.session, await shift_branch(uow.session))
     return ShiftCloseSettings(
         time=at, enabled=on, language="ar" if language == "ar" else "en"
     )
@@ -215,5 +219,12 @@ async def get_shift_close(uow: Uow) -> ShiftCloseSettings:
 async def put_shift_close(
     body: ShiftCloseRequest, uow: Uow, user: AuthenticatedUser
 ) -> ShiftCloseSettings:
-    await save_shift_close(uow.session, body.time, body.enabled, body.language, user.id)
+    from relay.infrastructure.tenancy import shift_branch
+
+    branch = await shift_branch(uow.session)
+    if branch is None:
+        raise HTTPException(422, "Choose a branch: the automatic close is per branch.")
+    await save_shift_close(
+        uow.session, branch, body.time, body.enabled, body.language, user.id
+    )
     return await get_shift_close(uow)

@@ -488,35 +488,38 @@ async def shift_corrections(settings: Settings, database: Database) -> int:
 
 
 async def auto_close_shift(database: Database, settings: Settings) -> bool:
-    """Close the open shift at the time set in Settings, and email its report
-    in the language saved with that setting."""
+    """Close each branch's open shift at the time set for that branch, and
+    email its report in the company's report language."""
     from datetime import time as clock
 
     from relay.infrastructure.daily_report import send_shift_report
     from relay.infrastructure.email_settings import shift_close
     from relay.infrastructure.shifts import as_dict, close_when_due
+    from relay.infrastructure.tenancy import branches_of
 
     zone = ZoneInfo(settings.receipt_timezone)
     async with database.session() as session:
-        at, on, language = await shift_close(session)
         companies = await active_tenants(session)
-    if not at or not on:
-        return False  # no time, or switched off (the time stays saved)
-    hour, minute = (int(part) for part in at.split(":"))
     closed_any = False
-    # Each company has its own shifts.
     for company in companies:
         async with database.session(company) as session:
-            done = await close_when_due(session, zone, clock(hour, minute))
-        if done is None:
-            continue
-        closed, _ = done
-        closed_any = True
-        print(f"Closed shift {closed.number} automatically at {at}.", flush=True)
-        try:
-            await send_shift_report(settings, as_dict(closed), language)
-        except Exception as error:  # noqa: BLE001 - the close stands; mail may fail
-            print(f"Shift report not sent ({type(error).__name__}).", flush=True)
+            branches = [row.id for row in await branches_of(session) if row.active]
+        for branch in branches:
+            async with database.session(company) as session:
+                at, on, language = await shift_close(session, branch)
+                if not at or not on:
+                    continue  # no time, or switched off (the time stays saved)
+                hour, minute = (int(part) for part in at.split(":"))
+                done = await close_when_due(session, zone, clock(hour, minute), branch)
+            if done is None:
+                continue
+            closed, _ = done
+            closed_any = True
+            print(f"Closed shift {closed.number} automatically at {at}.", flush=True)
+            try:
+                await send_shift_report(settings, as_dict(closed), language)
+            except Exception as error:  # noqa: BLE001 - the close stands; mail may fail
+                print(f"Shift report not sent ({type(error).__name__}).", flush=True)
     return closed_any
 
 

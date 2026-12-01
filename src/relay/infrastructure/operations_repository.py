@@ -1368,6 +1368,7 @@ class SqlOperationsRepository:
                     "id": str(device.id),
                     "external_device_id": device.external_device_id,
                     "name": device.name,
+                    "branch_id": str(device.branch_id) if device.branch_id else None,
                     "platform": device.platform,
                     "app_version": device.app_version,
                     "status": str(device.status),

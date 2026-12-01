@@ -24,6 +24,7 @@ class Device:
     created_at: datetime
     updated_at: datetime
     last_seen_at: datetime | None = None
+    branch_id: UUID | None = None  # None: the session's (or first) branch
 
     def __post_init__(self) -> None:
         for value, maximum in ((self.external_device_id, 128), (self.name, 120)):

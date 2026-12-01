@@ -6,7 +6,9 @@ import pytest
 from sqlalchemy import select
 
 from relay.infrastructure.operation_models import ShiftRow
-from relay.infrastructure.tenancy import DEFAULT_TENANT_ID
+from relay.infrastructure.tenancy import DEFAULT_BRANCH_ID, DEFAULT_TENANT_ID
+
+MAIN = DEFAULT_BRANCH_ID
 
 
 @pytest.mark.asyncio
@@ -77,18 +79,18 @@ async def test_the_shift_closes_by_itself_at_the_set_time(app):
 
     zone = ZoneInfo(app.state.settings.receipt_timezone)
     async with app.state.database.session(DEFAULT_TENANT_ID) as session:
-        opened = await current(session, zone)  # opens at midnight
+        opened = await current(session, zone, MAIN)  # opens at midnight
         midnight = opened.opened_at.astimezone(zone)
         at = time(0, 30)
         early = (midnight + timedelta(minutes=10)).astimezone(UTC)
-        assert await close_when_due(session, zone, at, early) is None
+        assert await close_when_due(session, zone, at, MAIN, early) is None
         late = (midnight + timedelta(minutes=45)).astimezone(UTC)
-        closed, following = await close_when_due(session, zone, at, late)
+        closed, following = await close_when_due(session, zone, at, MAIN, late)
         assert closed.closed_at.astimezone(zone).strftime("%H:%M") == "00:30"
         assert closed.closed_by is None and "automatically" in closed.note
         assert following.number == closed.number + 1
         # Once closed for today, the next pass leaves the new shift alone.
-        assert await close_when_due(session, zone, at, late) is None
+        assert await close_when_due(session, zone, at, MAIN, late) is None
 
 
 async def test_shift_numbers_run_on_into_the_next_day(app):
@@ -99,10 +101,10 @@ async def test_shift_numbers_run_on_into_the_next_day(app):
 
     zone = ZoneInfo(app.state.settings.receipt_timezone)
     async with app.state.database.session(DEFAULT_TENANT_ID) as session:
-        first = await current(session, zone)  # opens at midnight today
+        first = await current(session, zone, MAIN)  # opens at midnight today
         tomorrow = first.opened_at.astimezone(zone) + timedelta(days=1, hours=9)
         closed, following = await close(
-            session, None, None, zone, at=tomorrow.astimezone(UTC)
+            session, None, None, zone, MAIN, at=tomorrow.astimezone(UTC)
         )
         assert following.day != closed.day
         assert following.number == closed.number + 1
@@ -116,7 +118,7 @@ async def test_shifts_for_a_range_of_days_come_newest_first(client, auth_headers
 
     zone = ZoneInfo(app.state.settings.receipt_timezone)
     async with app.state.database.session(DEFAULT_TENANT_ID) as session:
-        first = await current(session, zone)  # shift 1, today at midnight
+        first = await current(session, zone, MAIN)  # shift 1, today at midnight
         first.opened_at = first.opened_at - timedelta(days=2)
         first.day = first.day - timedelta(days=2)
         await session.flush()
@@ -125,10 +127,11 @@ async def test_shifts_for_a_range_of_days_come_newest_first(client, auth_headers
             None,
             None,
             zone,
+            MAIN,
             at=(first.opened_at + timedelta(hours=8)).astimezone(UTC),
         )
         await session.commit()
-        today = (await current(session, zone)).opened_at.astimezone(zone).date()
+        today = (await current(session, zone, MAIN)).opened_at.astimezone(zone).date()
     week = await client.get(
         "/api/v1/shifts",
         params={
@@ -177,7 +180,7 @@ async def test_a_receipt_confirmed_after_its_shift_closed_corrects_it(
     await _read_and_confirm(app, {"amount": "3000.00", "currency": "EGP"})
     async with app.state.database.session(DEFAULT_TENANT_ID) as session:
         closed, _ = await close(
-            session, None, None, zone, at=datetime.now(UTC) + timedelta(minutes=2)
+            session, None, None, zone, MAIN, at=datetime.now(UTC) + timedelta(minutes=2)
         )
         shift_id, closed_id = str(closed.id), closed.id
     database, settings = app.state.database, app.state.settings
