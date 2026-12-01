@@ -1704,3 +1704,45 @@ def test_a_bank_sms_photo_as_tesseract_reads_it() -> None:
         "reference_number": "FT26335CD19D",
     }
     assert sms_parties(kept) == {"recipient_name": "YOUSSEF M..... Y......M"}
+
+
+async def test_paddle_reading_of_a_bank_sms_photo_comes_first(
+    client, auth_headers, app
+):
+    from relay.infrastructure import ppocr_reader
+    from relay.infrastructure.cli import HELPER_READER, TEXT_READER, sms_photo_backfill
+
+    photo, _ = await run_receipt(client, auth_headers, app, "paddle-sms-photo")
+    # Tesseract misread the amount's first digit; PaddleOCR did not.
+    misread = SMS_PHOTO_TWO_MESSAGES.replace("3000.00", "8000.00")
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        row.review_status = "REJECTED"
+        row.receipt_type = "UNKNOWN_RECEIPT"
+        row.reviewed_result = None
+        row.machine_result = row.machine_result | {
+            VERSION: {"receipt": True, "values": {}, "text": misread}
+        }
+        await session.commit()
+    # First without PaddleOCR's reading: Tesseract's values for now.
+    await sms_photo_backfill(app.state.database)
+    fields = (await _detail(client, auth_headers, photo))["resolution_result"]["fields"]
+    assert fields["amount"]["value"] == "8000.00"
+    assert fields["amount"]["candidates"][0]["adapter"] == TEXT_READER
+    # PaddleOCR reads it later: its values come first, Tesseract's fill in.
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(photo["id"]))
+        paddle_text = SMS_PHOTO_TWO_MESSAGES.replace("بتاريخ 19:37 2026-11-30", "")
+        row.machine_result = row.machine_result | {
+            ppocr_reader.VERSION: {"text": paddle_text}
+        }
+        await session.commit()
+    counts = await sms_photo_backfill(app.state.database)
+    assert counts["checked"] == 1
+    fields = (await _detail(client, auth_headers, photo))["resolution_result"]["fields"]
+    assert fields["amount"]["value"] == "3000.00"
+    assert fields["amount"]["candidates"][0]["adapter"] == HELPER_READER
+    assert fields["reference_number"]["value"] == "FT26335CD19D"
+    assert fields["date"]["candidates"][0]["adapter"] == TEXT_READER
+    # Checked once with PaddleOCR's reading: not again.
+    assert (await sms_photo_backfill(app.state.database))["checked"] == 0

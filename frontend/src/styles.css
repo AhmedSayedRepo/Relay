@@ -1106,3 +1106,8 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
    see which one a touch on them is. */
 .shift-strip { touch-action: pan-x pan-y; }
 .shift-strip .shift-card, .shift-strip .shift-day-title { touch-action: pan-x pan-y; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* A rejected receipt's values as the readers read them (never reviewed). */
+.read-value { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem .5rem; min-width: 0; }
+.read-chip { padding: .05rem .45rem; border: 1px dashed var(--line-strong); border-radius: 999px; color: var(--ink-soft); font-size: .72rem; font-weight: 650; white-space: nowrap; }
+.original-link { font-size: .85rem; font-weight: 700; white-space: nowrap; }
