@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
 from relay.application.auth import create_admin, disable_user
 from relay.application.binaries import BinaryService
@@ -973,7 +973,7 @@ async def text_pass(
                     "text",
                     "sms_photo",
                 )
-            } | {"at": now.isoformat(), "sms_read": SMS_READ}
+            } | {"at": now.isoformat()}
             row.machine_result = machine
             row.updated_at = now
             counts["read"] += 1
@@ -1013,28 +1013,61 @@ async def text_pass(
 
 
 # Marks a text reading done with the current bank-SMS photo rules.
-SMS_READ = 5
+SMS_READ = 6
+
+
+def _apply_sms(
+    resolution: dict[str, Any],
+    tesseract: dict[str, str] | None,
+    paddle: dict[str, str] | None,
+) -> int:
+    """A bank SMS photo's values on a resolution: classic PaddleOCR's first
+    (far fewer misread digits), Tesseract's for what PaddleOCR did not read.
+    Both replace machine guesses; decisions stay."""
+    applied = 0
+    rest = {
+        name: value
+        for name, value in (tesseract or {}).items()
+        if name not in (paddle or {})
+    }
+    if rest:
+        applied += apply_suggestions(
+            resolution, rest, TEXT_READER, "text", bank_reference=True
+        )[0]
+    if paddle:
+        applied += apply_suggestions(
+            resolution, paddle, HELPER_READER, "text", bank_reference=True
+        )[0]
+    return applied
 
 
 async def sms_photo_backfill(database: Database) -> dict[str, int]:
-    """Look again, once, at images the text reader read before the current
-    bank SMS photo rules: from the text it kept, no new OCR. Only an image whose text
-    is a bank SMS changes; every other image just gets the "checked" mark.
+    """Bank SMS photos, from the text already kept (no new OCR): each image
+    is checked once under the current rules, and once more when classic
+    PaddleOCR has read it (its values come first). Only an image whose text
+    is a bank SMS changes; every other image just gets the "checked" marks.
     """
-    from relay.infrastructure import text_recheck
+    from relay.infrastructure import ppocr_reader, text_recheck
 
     counts = {"checked": 0, "found": 0, "reopened": 0}
-    reading = ReceiptCandidateRow.machine_result[text_recheck.VERSION]
-    checked = ReceiptCandidateRow.machine_result[
-        (text_recheck.VERSION, "sms_read")
-    ].as_integer()
+    machine_json = ReceiptCandidateRow.machine_result
+    reading = machine_json[text_recheck.VERSION]
+    checked = machine_json[(text_recheck.VERSION, "sms_read")].as_integer()
+    paddle_seen = machine_json[(text_recheck.VERSION, "sms_paddle")].as_string()
+    paddle_read = or_(
+        *(machine_json[key].as_string().is_not(None) for key in ppocr_reader.KEYS)
+    )
     async with database.session() as session:
         ids = list(
             await session.scalars(
                 select(ReceiptCandidateRow.id)
                 .where(
                     reading.as_string().is_not(None),
-                    or_(checked.is_(None), checked < SMS_READ),
+                    or_(
+                        checked.is_(None),
+                        checked < SMS_READ,
+                        and_(paddle_seen.is_(None), paddle_read),
+                    ),
                     or_(
                         ReceiptCandidateRow.hidden_reason.is_(None),
                         ReceiptCandidateRow.hidden_reason == "not_a_receipt",
@@ -1054,17 +1087,36 @@ async def sms_photo_backfill(database: Database) -> dict[str, int]:
                 continue
             machine = copy.deepcopy(row.machine_result)
             read = machine.get(text_recheck.VERSION)
-            if not isinstance(read, dict) or read.get("sms_read") == SMS_READ:
+            if not isinstance(read, dict):
+                continue
+            paddle_reading = ppocr_reader.latest(machine)
+            paddle_known = any(key in machine for key in ppocr_reader.KEYS)
+            if read.get("sms_read") == SMS_READ and (
+                read.get("sms_paddle") or not paddle_known
+            ):
                 continue
             counts["checked"] += 1
             text = str(read.get("text") or "")
-            found = text_recheck.sms_photo(text)
+            paddle_text = str((paddle_reading or {}).get("text") or "")
+            tesseract = text_recheck.sms_photo(text)
+            paddle = text_recheck.sms_photo(paddle_text) if paddle_text else None
+            found = paddle or tesseract
             read["sms_photo"] = found is not None
             read["sms_read"] = SMS_READ
+            if paddle_known:
+                read["sms_paddle"] = True
             if found is not None:
                 counts["found"] += 1
-                read["values"] = {**(read.get("values") or {}), **found}
-                read["parties"] = text_recheck.sms_parties(text) or {}
+                read["values"] = {
+                    **(read.get("values") or {}),
+                    **(tesseract or {}),
+                    **(paddle or {}),
+                }
+                read["parties"] = (
+                    text_recheck.sms_parties(paddle_text)
+                    or text_recheck.sms_parties(text)
+                    or {}
+                )
                 read["receipt"] = True
             row.machine_result = machine
             now = datetime.now(UTC)
@@ -1079,20 +1131,19 @@ async def sms_photo_backfill(database: Database) -> dict[str, int]:
                 if row.review_status == ReviewStatus.REJECTED.value:
                     # The layout reader found nothing usable: the SMS values.
                     resolution = _reopen(row, text_recheck.VERSION, now)
-                    _suggest_text(resolution, {"values": found, "sms_photo": True})
+                    _apply_sms(resolution, tesseract, paddle)
                     row.resolution_result = resolution
                     counts["reopened"] += 1
                 elif isinstance(row.resolution_result, dict):
-                    # Already in Review: the SMS's own values, as the text
-                    # reader gives them for a new photo (decisions stay).
+                    # Already in Review: the SMS's own values (decisions stay).
                     resolution = copy.deepcopy(row.resolution_result)
-                    if _suggest_text(resolution, {"values": found, "sms_photo": True}):
+                    if _apply_sms(resolution, tesseract, paddle):
                         row.resolution_result = resolution
                 row.updated_at = now
             await session.commit()
     if counts["found"]:
         print(
-            f"Bank SMS photos among older images: {counts['found']} "
+            f"Bank SMS photos checked: {counts['found']} "
             f"({counts['reopened']} moved to Review).",
             flush=True,
         )
