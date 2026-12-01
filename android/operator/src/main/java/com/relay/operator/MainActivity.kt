@@ -28,12 +28,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.fragment.app.FragmentActivity
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 /** The operator portal as an app: one WebView kept to the Relay server. */
 class MainActivity : FragmentActivity() {
     private lateinit var web: WebView
-    private lateinit var refresh: SwipeRefreshLayout
+    private lateinit var refresh: SideSwipeRefresh
     private lateinit var offline: View
     private val portal: Uri = (BuildConfig.RELAY_BASE_URL + "operator/").toUri()
 
@@ -58,7 +57,7 @@ class MainActivity : FragmentActivity() {
             webViewClient = PortalClient()
         }
         CookieManager.getInstance().setAcceptCookie(true)
-        refresh = SwipeRefreshLayout(this).apply {
+        refresh = SideSwipeRefresh(this).apply {
             setColorSchemeColors("#E2934D".toColorInt())
             setOnChildScrollUpCallback { _, _ -> web.scrollY > 0 }
             setOnRefreshListener { web.reload() }
