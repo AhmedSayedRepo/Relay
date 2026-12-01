@@ -24,6 +24,12 @@ from relay.domain.sms_verification import (
     SmsFacts,
     VerificationStatus,
 )
+from relay.infrastructure.bank_accounts import (
+    give_account,
+    sms_branches,
+    sms_phones_by_device,
+    sms_phones_for,
+)
 from relay.infrastructure.config import Settings
 from relay.infrastructure.datetime_utils import aware
 from relay.infrastructure.event_models import RawEventRow
@@ -33,6 +39,7 @@ from relay.infrastructure.sms_verification_models import (
     SmsSourceLinkRow,
     SmsVerificationRow,
 )
+from relay.infrastructure.tenancy import current_branch
 
 
 def _amounts(resolution: object) -> frozenset[Decimal]:
@@ -139,12 +146,8 @@ class SqlSmsVerificationRepository:
         return set(rows)
 
     async def sms_sources(self, device_id: UUID) -> list[UUID]:
-        rows = await self.session.scalars(
-            select(SmsSourceLinkRow.sms_device_id)
-            .where(SmsSourceLinkRow.receipt_device_id == device_id)
-            .order_by(SmsSourceLinkRow.created_at, SmsSourceLinkRow.sms_device_id)
-        )
-        return list(rows)
+        """Bank SMS phones of the accounts serving this phone's branch."""
+        return await sms_phones_for(self.session, device_id)
 
     async def sms_devices(self) -> list[UUID]:
         """Phones that have sent bank SMS, for receipt phones not linked to one."""
@@ -165,11 +168,9 @@ class SqlSmsVerificationRepository:
 
     async def sms_direction(self, device_id: UUID) -> SmsDirection:
         value = await self.session.scalar(
-            select(SmsSourceLinkRow.direction)
-            .where(SmsSourceLinkRow.receipt_device_id == device_id)
-            .limit(1)
+            select(DeviceRow.sms_direction).where(DeviceRow.id == device_id)
         )
-        return SmsDirection(value) if value else SmsDirection.IN
+        return SmsDirection(value) if value in ("IN", "OUT") else SmsDirection.IN
 
     async def set_sms_sources(
         self,
@@ -184,7 +185,12 @@ class SqlSmsVerificationRepository:
                 SmsSourceLinkRow.receipt_device_id == device_id
             )
         )
+        device = await self.session.get(DeviceRow, device_id)
+        if device is not None:
+            device.sms_direction = direction.value
         for source in sources:
+            # Naming a bank SMS phone gives it an account for all branches.
+            await give_account(self.session, source)
             self.session.add(
                 SmsSourceLinkRow(
                     receipt_device_id=device_id,
@@ -207,19 +213,18 @@ class SqlSmsVerificationRepository:
     async def eligible_receipts(
         self, *, since: datetime | None = None, candidate_id: UUID | None = None
     ) -> list[ReceiptFacts]:
-        links: dict[UUID, set[UUID]] = {}
-        directions: dict[UUID, SmsDirection] = {}
-        for receipt_device, sms_device, direction in (
-            await self.session.execute(
-                select(
-                    SmsSourceLinkRow.receipt_device_id,
-                    SmsSourceLinkRow.sms_device_id,
-                    SmsSourceLinkRow.direction,
+        # Each phone's receipts against its branch's bank accounts.
+        links = await sms_phones_by_device(self.session)
+        directions = {
+            device: SmsDirection(value) if value in ("IN", "OUT") else SmsDirection.IN
+            for device, value in (
+                await self.session.execute(
+                    select(DeviceRow.id, DeviceRow.sms_direction).where(
+                        DeviceRow.id.in_(links)
+                    )
                 )
-            )
-        ).tuples():
-            links.setdefault(receipt_device, set()).add(sms_device)
-            directions[receipt_device] = SmsDirection(direction)
+            ).tuples()
+        }
         if not links:
             return []
         statement = select(ReceiptCandidateRow).where(
@@ -306,6 +311,13 @@ class SqlSmsVerificationRepository:
                     bool((row.metadata_json or {}).get("instapay_seen")),
                 )
             )
+        if current_branch(self.session) is not None:
+            # One branch shown: its own bank SMS only (see bank_accounts).
+            owner = await sms_branches(
+                self.session, [(sms.event_id, sms.device_id) for sms in found]
+            )
+            branch = current_branch(self.session)
+            found = [sms for sms in found if owner.get(sms.event_id) == branch]
         return found
 
     async def sms_origin(self, event_id: UUID) -> tuple[str | None, bool] | None:

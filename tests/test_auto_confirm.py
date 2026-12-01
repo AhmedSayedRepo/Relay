@@ -1538,7 +1538,7 @@ async def test_a_bank_sms_photo_of_a_confirmed_transfer_is_its_copy(
     counts = await auto_confirm(
         app.state.database, app.state.object_storage, app.state.settings
     )
-    assert counts["sms_day"] == 1 and counts["copies"] == 1
+    assert counts["sms_day"] == 1 and counts["copies"] == 1, counts
     async with app.state.database.session() as session:
         one = await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
         two = await session.get(ReceiptCandidateRow, UUID(photo["id"]))

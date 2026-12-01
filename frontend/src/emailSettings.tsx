@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
+import { BankAccountsCard } from "./components/BankAccountsCard";
 import { BranchesCard } from "./components/BranchesCard";
 import { PageHeading, Status } from "./components/Layout";
 import { branchName, useBranches } from "./branches";
@@ -77,7 +78,7 @@ export function EmailSettingsPage({ token }: { token: string }) {
     </form>}
     {/* Branches under the mail settings, so the two columns stay even. */}
     <BranchesCard token={token} /></div>
-    <div className="settings-side"><RecipientCard token={token} />
+    <div className="settings-side"><BankAccountsCard token={token} /><RecipientCard token={token} />
     <ShiftCloseCard token={token} /></div></div>
   </section>;
 }

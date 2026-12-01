@@ -35,7 +35,7 @@ def test_migration_upgrade_check_downgrade_roundtrip(tmp_path):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
         assert {"users", "devices", "alembic_version"} <= tables
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0024",
+            "0025",
         )
         assert "receipt_reviewed_fields" in tables
         assert {"training_examples", "training_capture_consents"} <= tables
@@ -93,7 +93,7 @@ def test_sprint_1_database_upgrades_in_place_to_sprint_3(tmp_path):
             "raw_events",
         } <= after
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0024",
+            "0025",
         )
 
 
@@ -129,7 +129,7 @@ def test_sprint_2_database_upgrades_without_modifying_prior_schema(tmp_path):
         after = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
         assert "device_installations" in after and "raw_events" in after
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (
-            "0024",
+            "0025",
         )
 
 
@@ -168,3 +168,68 @@ def test_offline_postgresql_migration_compiles():
     assert "resolution_result" in result.stdout
     assert "CREATE TABLE operator_audit" in result.stdout
     assert "JSONB" in result.stdout
+
+
+def test_bank_sms_phones_become_accounts_for_all_branches(tmp_path):
+    """0025: a phone linked as a bank SMS phone becomes an account for all
+    branches (same id, its name); money in / out moves onto the receipts phone."""
+    database = tmp_path / "accounts.sqlite"
+    env = dict(
+        os.environ,
+        APP_ENV="test",
+        DATABASE_URL=f"sqlite+aiosqlite:///{database}",
+        JWT_SECRET=secrets.token_urlsafe(48),
+        PYDANTIC_SETTINGS_DEBUG="0",
+    )
+    root = Path(__file__).parents[1]
+
+    def alembic(*args):
+        result = subprocess.run(
+            [sys.executable, "-m", "alembic", *args],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    alembic("upgrade", "0024")
+    tenant = "a0b0a75a00004000800000000000000" + "1"
+    branch = "a0b0a75a00004000800000000000000" + "2"
+    cashier, bank, user = "c" * 32, "b" * 32, "e" * 32
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO users (id, email, password_hash, role, created_at) "
+            "VALUES (?, 'a@x.io', 'h', 'ADMIN', '2026-01-01')",
+            (user,),
+        )
+        for device, name in ((cashier, "Cashier"), (bank, "Bank phone")):
+            conn.execute(
+                "INSERT INTO devices (id, external_device_id, name, platform, "
+                "status, created_at, updated_at, tenant_id, branch_id) VALUES "
+                "(?, ?, ?, 'android', 'ACTIVE', '2026-01-01', '2026-01-01', ?, ?)",
+                (device, device, name, tenant, branch),
+            )
+        conn.execute(
+            "INSERT INTO sms_verification_links (direction, receipt_device_id, "
+            "sms_device_id, created_by, created_at, tenant_id) VALUES "
+            "('OUT', ?, ?, ?, '2026-01-01', ?)",
+            (cashier, bank, user, tenant),
+        )
+    alembic("upgrade", "head")
+    with sqlite3.connect(database) as conn:
+        accounts = conn.execute(
+            "SELECT id, name, all_branches, active, tenant_id FROM bank_accounts"
+        ).fetchall()
+        assert accounts == [(bank, "Bank phone", 1, 1, tenant)]
+        devices = dict(
+            conn.execute(
+                "SELECT id, bank_account_id || '/' || sms_direction FROM devices"
+            ).fetchall()
+        )
+        assert devices == {cashier: None, bank: bank + "/IN"}
+        assert conn.execute(
+            "SELECT sms_direction FROM devices WHERE id = ?", (cashier,)
+        ).fetchone() == ("OUT",)

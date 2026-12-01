@@ -24,6 +24,7 @@ from relay.presentation.routes import (
     agents,
     audit,
     auth,
+    bank_accounts,
     binary_objects,
     branches,
     devices,
@@ -101,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_settings.router, prefix="/api/v1")
     app.include_router(audit.router, prefix="/api/v1")
     app.include_router(branches.router, prefix="/api/v1")
+    app.include_router(bank_accounts.router, prefix="/api/v1")
     frontend = config.operator_frontend_dir.expanduser().resolve()
     if frontend.is_dir():
 

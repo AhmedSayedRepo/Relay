@@ -31,6 +31,7 @@ from relay.infrastructure.processing_models import (
 )
 from relay.infrastructure.processing_repository import to_job
 from relay.infrastructure.sms_verification_models import SmsVerificationRow
+from relay.infrastructure.tenancy import current_branch
 from relay.infrastructure.text_recheck import VERSION as TEXT_READING
 
 RETRYABLE_FAILURES = {
@@ -555,13 +556,26 @@ class SqlOperationsRepository:
         they reached the phone), summed per currency."""
         from relay.domain.sms_verification import SmsDirection, parse_bank_sms
 
-        rows = await self.db.execute(
-            select(RawEventRow.id, RawEventRow.payload).where(
-                RawEventRow.collector == "sms",
-                RawEventRow.occurred_at >= window.start,
-                RawEventRow.occurred_at < window.end_exclusive,
+        rows = list(
+            await self.db.execute(
+                select(
+                    RawEventRow.id, RawEventRow.payload, RawEventRow.device_id
+                ).where(
+                    RawEventRow.collector == "sms",
+                    RawEventRow.occurred_at >= window.start,
+                    RawEventRow.occurred_at < window.end_exclusive,
+                )
             )
         )
+        branch = current_branch(self.db)
+        if branch is not None:
+            # One branch shown: the bank SMS that belong to it.
+            from relay.infrastructure.bank_accounts import sms_branches
+
+            owner = await sms_branches(
+                self.db, [(event_id, device) for event_id, _, device in rows]
+            )
+            rows = [row for row in rows if owner.get(row[0]) == branch]
         used = set(
             await self.db.scalars(
                 select(SmsVerificationRow.sms_event_id).where(
@@ -571,7 +585,7 @@ class SqlOperationsRepository:
         )
         totals: dict[str, tuple[int, Decimal]] = {}
         unused: dict[str, tuple[int, Decimal]] = {}
-        for event_id, payload in rows:
+        for event_id, payload, _ in rows:
             body = payload.get("body") if isinstance(payload, dict) else None
             parsed = parse_bank_sms(body) if isinstance(body, str) else None
             if parsed is None or parsed.direction != SmsDirection.IN:
@@ -582,7 +596,9 @@ class SqlOperationsRepository:
                 # No receipt claims it: a receipt photo may be missing.
                 count, amount = unused.get(parsed.currency, (0, Decimal(0)))
                 unused[parsed.currency] = (count + 1, amount + parsed.amount)
+        own = {"sms_activity": len(rows)} if branch is not None else {}
         return {
+            **own,
             "bank_sms_unused_count": sum(count for count, _ in unused.values()),
             "bank_sms_unused_totals": [
                 {
@@ -1369,6 +1385,9 @@ class SqlOperationsRepository:
                     "external_device_id": device.external_device_id,
                     "name": device.name,
                     "branch_id": str(device.branch_id) if device.branch_id else None,
+                    "bank_account_id": (
+                        str(device.bank_account_id) if device.bank_account_id else None
+                    ),
                     "platform": device.platform,
                     "app_version": device.app_version,
                     "status": str(device.status),

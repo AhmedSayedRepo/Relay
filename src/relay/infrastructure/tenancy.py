@@ -70,6 +70,7 @@ DEFAULT_BRANCH_NAME_AR = "الفرع الرئيسي"
 SESSION_KEY = "relay.tenant_id"
 BRANCH_KEY = "relay.branch_id"
 ALL_TENANTS = "relay_all_tenants"  # execution option: read across companies
+ALL_BRANCHES = "relay_all_branches"  # execution option: this company, every branch
 
 # The company of the request being handled (set at authentication).
 _request_tenant: ContextVar[UUID | None] = ContextVar("relay_tenant", default=None)
@@ -227,6 +228,12 @@ def all_tenants() -> dict[str, bool]:
     return {ALL_TENANTS: True}
 
 
+def all_branches() -> dict[str, bool]:
+    """Execution options for a deliberate read across this company's
+    branches (bank SMS belong to the company, not one branch)."""
+    return {ALL_BRANCHES: True}
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _only_this_tenant(state: ORMExecuteState) -> None:
     if state.execution_options.get(ALL_TENANTS):
@@ -243,7 +250,7 @@ def _only_this_tenant(state: ORMExecuteState) -> None:
             )
         )
     branch = current_branch(state.session)
-    if branch is not None:
+    if branch is not None and not state.execution_options.get(ALL_BRANCHES):
         state.statement = state.statement.options(
             with_loader_criteria(
                 BranchFiltered,

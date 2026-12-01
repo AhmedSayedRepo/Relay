@@ -167,6 +167,16 @@ export const en = {
     collectionSave: "Save", collectionSaving: "Saving…", collectionSaved: "Saved. The phone gets this on its next sync — tap Sync now on the phone.", collectionFailed: "Not saved. Try again.", collectionTitle: "What this phone collects", imagesToggle: "Receipt images from a folder", smsToggle: "Bank SMS", senders: "Bank SMS senders (comma-separated)", sendersNeeded: "Add at least one bank SMS sender first.", collectionHint: "The phone picks this up on its next sync. Then turn the matching switch on in the app and choose the folder.", collectionChanged: "Someone else changed this device. The latest settings are shown; try again.", collectionUnavailable: "Collection settings could not be loaded.",
     smsAnySender: "Any sender: Relay keeps only messages that show an amount (EGP or جنيه), so codes and ads are skipped.", sendersOptional: "Only these senders (optional, comma-separated)", sectionMatching: "Bank SMS matching", sectionTraining: "Model training", bulkTitle: "Bank SMS phone", bulkHint: "Pick the phone that receives the bank SMS. Receipts from every other phone are then checked against its SMS.", bulkPick: "SMS phone", bulkInUse: "Every receipt phone already uses this phone.", bulkApply: "Use for all receipt phones", bulkDone: "Done: {count} phones are checked against {name}.", bulkFailed: "Some phones could not be updated. Try again.", bulkNone: "Add the phone that receives the bank SMS first.", settingsFor: "Settings for {name}",
   },
+  bankAccounts: {
+    title: "Bank accounts", hint: "Each account has its bank SMS phone. A branch's receipts are checked against the messages of the accounts for that branch or for all branches.",
+    none: "No bank account yet. Add the account whose bank SMS phone confirms receipts.", add: "Add account", edit: "Edit", save: "Save", saved: "Account saved.", saveFailed: "Could not save the account.",
+    name: "Account name", namePlaceholder: "e.g. CIB company", phone: "Bank SMS phone", noPhone: "No phone yet", phoneIs: "Bank SMS phone:",
+    serves: "This account is for", allBranches: "All branches", someBranches: "Some branches", pickBranches: "Choose the branches this account is for.",
+    active: "Active (its messages confirm receipts)", inactive: "Off",
+    smsPhoneTitle: "Bank SMS phone", smsPhoneOf: "The messages it receives belong to the account", changeIn: "Change it in",
+    checkedAgainst: "Checked automatically against the messages of:", noneForBranch: "No bank account is set for this branch. Add one in",
+    devicesHint: "Bank SMS are matched to receipts by the",
+  },
   branches: {
     branch: "Branch", all: "All branches", combined: "Numbers combined", onePhone: "1 phone", phones: "{count} phones", manage: "Manage branches →",
     title: "Branches", hint: "Every phone belongs to a branch. Shifts, their automatic close and their reports are per branch. With one branch nothing changes on the screens.",
@@ -221,7 +231,7 @@ export const en = {
     column: "SMS check", eyebrow: "Payment check", title: "Bank SMS verification", amount: "SMS amount", time: "SMS received", method: "Matched by",
     auto: "Relay (amount and time)", manual: "Operator", options: "SMS with the same amount", outsideWindow: "outside the time window", use: "Use this SMS",
     recheck: "Re-check now", restored: "Brought back and confirmed by its bank SMS.", noneForRejected: "No unused bank SMS with this amount on its day.", foundForRejected: "A bank SMS with this amount is unused:", restoreConfirm: "Bring back and confirm", clear: "Clear match", failed: "The change was not saved. Try again.", loading: "Checking SMS verification…", unavailable: "SMS verification could not be loaded.",
-    directionLabel: "The bank SMS on the linked phone are for", directionIn: "Money received (credit SMS)", directionOut: "Money sent (debit SMS)",
+    directionLabel: "This phone's receipts are for", directionIn: "Money received (credit SMS)", directionOut: "Money sent (debit SMS)",
     sourcesTitle: "SMS verification", sourcesHint: "Check this device’s receipts against bank SMS received on:", noOtherDevices: "Enrol the phone that receives the bank SMS to verify this device’s receipts.",
     states: { VERIFIED: "SMS verified", AMBIGUOUS: "Choose SMS", WAITING: "Waiting for SMS", UNMATCHED: "No matching SMS", NOT_SET_UP: "Not set up", NOT_READY: "Review first", NOT_CHECKED: "Not checked" },
     explain: {

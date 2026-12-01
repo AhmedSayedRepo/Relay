@@ -42,21 +42,22 @@ describe("device delete", () => {
     expect(screen.queryByRole("button", { name: "Link phone" })).toBeNull();
   });
 
-  it("keeps Use for all receipt phones off until a different phone is picked", async () => {
-    const device = (id: string, name: string) => ({ id, name, status: "ACTIVE", last_seen_at: null, external_device_id: id, app_version: "0.9.3", configuration_version: 1, transaction_count: 0, duplicate_count: 0, needs_review_count: 0, configuration: {} });
-    const items = [device("sms", "Bank phone"), device("rx", "Counter"), device("rx2", "Front desk")];
+  it("points to the bank accounts and shows each phone's role", async () => {
+    const device = (id: string, name: string, account: string | null) => ({ id, name, status: "ACTIVE", last_seen_at: null, external_device_id: id, app_version: "0.9.3", configuration_version: 1, transaction_count: 0, duplicate_count: 0, needs_review_count: 0, configuration: {}, branch_id: "main", bank_account_id: account });
+    const items = [device("sms", "Bank phone", "cib"), device("rx", "Counter", null)];
     vi.spyOn(globalThis, "fetch").mockImplementation((request) => {
       const url = String(request);
-      if (url.includes("/operations/devices")) return json({ items, total: 3, limit: 100, offset: 0 });
-      if (url.includes("/sms-sources")) return json({ sms_device_ids: url.includes("/devices/sms/") ? [] : ["sms"], direction: "IN" });
+      if (url.includes("/operations/devices")) return json({ items, total: 2, limit: 100, offset: 0 });
+      if (url.includes("/bank-accounts")) return json({ items: [{ id: "cib", name: "CIB company", active: true, all_branches: true, branch_ids: [], devices: [{ id: "sms", name: "Bank phone" }] }] });
+      if (url.includes("/sms-sources")) return json({ sms_device_ids: [], direction: "IN" });
       return json({ device_id: "x", enabled: false });
     });
     render(<ThemeProvider><I18nProvider><Devices token="t" /></I18nProvider></ThemeProvider>);
-    const phone = await screen.findByRole("combobox", { name: "Bank SMS phone" });
-    await waitFor(() => expect(phone).toHaveValue("sms"));
-    const apply = screen.getByRole("button", { name: "Use for all receipt phones" });
-    expect(apply).toBeDisabled();
-    fireEvent.change(phone, { target: { value: "rx" } });
-    expect(apply).toBeEnabled();
+    expect(await screen.findByText("Bank SMS are matched to receipts by the", { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use for all receipt phones" })).toBeNull();
+    // The counter phone is checked against CIB; the bank phone belongs to it.
+    await waitFor(() => expect(screen.getAllByText("CIB company")).toHaveLength(2));
+    expect(screen.getByText("Checked automatically against the messages of:", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("The messages it receives belong to the account", { exact: false })).toBeInTheDocument();
   });
 });
