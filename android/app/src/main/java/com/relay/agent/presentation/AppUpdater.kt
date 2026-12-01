@@ -492,13 +492,13 @@ private fun megabytes(bytes: Long): String =
 private const val RETRY_DELAY_MS = 5_000L
 
 /** The phone had no working internet (no network, no DNS, no answer). */
-private fun offline(error: Throwable): Boolean =
-    generateSequence(error) { it.cause }.any {
-        it is java.net.UnknownHostException ||
-            it is java.net.ConnectException ||
-            it is java.net.NoRouteToHostException ||
-            it is java.net.SocketTimeoutException
-    }
+private fun offline(error: Throwable): Boolean = generateSequence(error) { it.cause }.any {
+    it is java.net.UnknownHostException ||
+        it is java.net.ConnectException ||
+        it is java.net.NoRouteToHostException ||
+        it is java.net.SocketTimeoutException
+}
+
 private const val AGAIN_MS = 10 * 60 * 1000L
 
 /** The update check could not reach the server: say so instead of staying

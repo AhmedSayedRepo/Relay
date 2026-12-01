@@ -91,15 +91,19 @@ object UpdateCheck {
                     // (not "couldn't check for updates"), and the check runs
                     // again once the page loads. A quiet check says nothing.
                     .onFailure { error ->
-                        if (offline(error)) checkedAt = 0L else if (!quiet) checkFailed(activity)
+                        if (offline(error)) {
+                            checkedAt = 0L
+                        } else if (!quiet) {
+                            checkFailed(activity)
+                        }
                     }
             }
         }.start()
     }
 
     /** The phone had no working internet (no network, no DNS, no answer). */
-    private fun offline(error: Throwable): Boolean =
-        generateSequence(error) { it.cause }.any {
+    private fun offline(error: Throwable): Boolean = generateSequence(error) { it.cause }
+        .any {
             it is UnknownHostException ||
                 it is ConnectException ||
                 it is NoRouteToHostException ||

@@ -189,8 +189,10 @@ class MainActivity : FragmentActivity() {
                 val noInternet = error.errorCode == ERROR_HOST_LOOKUP ||
                     error.errorCode == ERROR_CONNECT ||
                     error.errorCode == ERROR_TIMEOUT
-                offlineTitle.setText(if (noInternet) R.string.no_internet_title else R.string.offline_title)
-                offlineBody.setText(if (noInternet) R.string.no_internet_body else R.string.offline_body)
+                val title = if (noInternet) R.string.no_internet_title else R.string.offline_title
+                val body = if (noInternet) R.string.no_internet_body else R.string.offline_body
+                offlineTitle.setText(title)
+                offlineBody.setText(body)
                 offline.visibility = View.VISIBLE
             }
         }
