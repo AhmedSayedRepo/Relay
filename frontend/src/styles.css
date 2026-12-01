@@ -1138,3 +1138,18 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
   .shift-bar .shift-card.active:hover::after { opacity: 0; }
 }
 .shift-strip.scrolling .live-dot::after { animation-play-state: paused; }
+
+/* Speed check (Account page): each switch takes one drawing effect off. */
+.diagnostics-card { display: grid; gap: .6rem; align-content: start; }
+.diagnostics-card h2 { margin: 0; }
+.diag-switch { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem .2rem; border-top: 1px solid var(--line); cursor: pointer; }
+.diag-switch input { margin-top: .25rem; width: 1.15rem; height: 1.15rem; flex: none; }
+.diag-switch span { display: grid; gap: .1rem; }
+.diag-switch small { color: var(--ink-soft); }
+.swipe-meter { position: fixed; z-index: 60; inset-inline-start: .5rem; inset-block-end: calc(5.2rem + env(safe-area-inset-bottom)); display: grid; gap: .1rem; max-width: calc(100vw - 1rem); padding: .35rem .55rem; border-radius: .5rem; background: rgb(0 0 0 / .82); color: #fff; font: 600 .72rem/1.35 ui-monospace, monospace; pointer-events: none; }
+.swipe-meter .bad { color: #ff8a80; }
+.diag-no-blur *, .diag-no-blur *::before, .diag-no-blur *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.diag-no-shadow *, .diag-no-shadow *::before, .diag-no-shadow *::after { box-shadow: none !important; text-shadow: none !important; }
+.diag-no-effects *, .diag-no-effects *::before, .diag-no-effects *::after { transition: none !important; animation: none !important; }
+.diag-no-effects .panel::after, .diag-no-effects .metric::after, .diag-no-effects .shift-card::after, .diag-no-effects .record-card::after, .diag-no-effects .older-shifts::after { display: none !important; }
+.diag-no-fades .strip-frame::before, .diag-no-fades .strip-frame::after, .diag-no-fades .category-tabs::before, .diag-no-fades .category-tabs::after { display: none !important; }
