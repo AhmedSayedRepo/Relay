@@ -25,6 +25,20 @@ data class ReleaseNote(val en: List<String>, val ar: List<String>)
 /** What changed in each app version. Add an entry before each Android release. */
 object ReleaseNotes {
     val byVersion: Map<String, ReleaseNote> = mapOf(
+        "0.9.4" to ReleaseNote(
+            en = listOf(
+                "Relay Bank SMS tells the dashboard when InstaPay notification access " +
+                    "is off, so the team sees it right away.",
+                "\"Later\" on the InstaPay notice now asks again the next time you open " +
+                    "Relay, not only after the next update."
+            ),
+            ar = listOf(
+                "Relay Bank SMS بيبلّغ اللوحة لو صلاحية إشعارات InstaPay اتقفلت، " +
+                    "علشان الفريق يشوفها على طول.",
+                "زرار \"بعدين\" في تنبيه InstaPay بقى يسأل تاني أول ما تفتح Relay، " +
+                    "مش بعد التحديث الجاي بس."
+            )
+        ),
         "0.9.3" to ReleaseNote(
             en = listOf(
                 "Relay asks for each permission it needs when one is off: SMS, " +

@@ -98,6 +98,7 @@ class PhoneHealth(BaseModel):
     charging: bool | None = None
     folders_ok: bool | None = None
     sms_allowed: bool | None = None
+    instapay_allowed: bool | None = None  # Relay Bank SMS 0.9.4+
     android: int | None = Field(default=None, ge=0, le=1000)
     maker: str | None = Field(default=None, max_length=40)
     exits: list[ExitReport] = Field(default_factory=list, max_length=10)

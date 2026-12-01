@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.relay.agent.BuildConfig
@@ -50,9 +49,6 @@ enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
     INSTALLS_OFF(R.string.check_installs_title, R.string.check_installs_body)
 }
 
-/** "Later" on these holds until the next update, not just until the next open. */
-private val UNTIL_UPDATE = setOf(PhoneProblem.INSTAPAY_OFF)
-
 /** What the app's own state says is missing: SMS permission, a lost folder. */
 fun statusProblems(status: AgentStatus): List<PhoneProblem> {
     val problems = mutableListOf<PhoneProblem>()
@@ -67,9 +63,9 @@ fun statusProblems(status: AgentStatus): List<PhoneProblem> {
 fun phoneProblems(context: Context): List<PhoneProblem> {
     val problems = mutableListOf<PhoneProblem>()
     if (!notificationsAllowed(context)) problems += PhoneProblem.NOTIFICATIONS_OFF
-    if (!InstaPayNotificationListener.allowed(context) && BuildConfig.SMS_CAPTURE &&
-        !putOffThisVersion(context, PhoneProblem.INSTAPAY_OFF)
-    ) {
+    // Asked on every opening until allowed: a phone left on an old version
+    // must not stay silent about it (Relay also shows it on the portal).
+    if (!InstaPayNotificationListener.allowed(context) && BuildConfig.SMS_CAPTURE) {
         problems += PhoneProblem.INSTAPAY_OFF
     }
     val power = context.getSystemService(PowerManager::class.java)
@@ -89,22 +85,6 @@ fun phoneProblems(context: Context): List<PhoneProblem> {
     return problems
 }
 
-private const val PREFS = "relay_phone_check"
-
-// InstaPay access kept its key from 0.9.2, so a "Later" there still holds.
-private fun laterKey(problem: PhoneProblem) =
-    if (problem == PhoneProblem.INSTAPAY_OFF) "instapay_later_version" else "later_${problem.name}"
-
-/** "Later" was chosen in this version: asked again after the next update. */
-private fun putOffThisVersion(context: Context, problem: PhoneProblem): Boolean =
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getString(laterKey(problem), null) == BuildConfig.VERSION_NAME
-
-private fun putOffUntilUpdate(context: Context, problem: PhoneProblem) {
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .edit { putString(laterKey(problem), BuildConfig.VERSION_NAME) }
-}
-
 /** Notifications on for the app, and the "Relay is connected" channel not muted. */
 fun notificationsAllowed(context: Context): Boolean {
     val manager = NotificationManagerCompat.from(context)
@@ -118,7 +98,7 @@ fun notificationsAllowed(context: Context): Boolean {
  * On every return to the app (and so after every update), the first phone
  * setting or permission that would stop Relay, with a button to the exact
  * screen or question that fixes it. "Later" hides that one until the app is
- * opened again, or until the next update for [UNTIL_UPDATE].
+ * opened again.
  */
 @Composable
 fun PhoneCheckPrompt(
@@ -150,10 +130,7 @@ fun PhoneCheckPrompt(
         permissionChanged()
     }
     val shown = problems.firstOrNull { it !in later } ?: return
-    val putOff = {
-        if (shown in UNTIL_UPDATE) putOffUntilUpdate(context, shown)
-        later = later + shown
-    }
+    val putOff = { later = later + shown }
     AlertDialog(
         onDismissRequest = putOff,
         title = { Text(stringResource(shown.title)) },

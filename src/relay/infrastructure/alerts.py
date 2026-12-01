@@ -36,6 +36,7 @@ from relay.infrastructure.sms_verification_models import SmsVerificationRow
 WORK_STARTS, WORK_ENDS = 9, 23  # receipt hours, local time
 QUIET = timedelta(hours=1)  # how long before something counts as missing
 INSTAPAY_QUIET = timedelta(hours=3)  # bank SMS this old, still no notification
+INSTAPAY_STOPPED = 3  # bank SMS in a row, none with InstaPay, after some did
 SENT_KEY = "alerts_sent"
 
 
@@ -129,6 +130,24 @@ async def current_alerts(
             }
         )
 
+    # A bank SMS phone whose app says it may no longer read InstaPay's
+    # notifications (Relay Bank SMS 0.9.4+): at any hour, until it is fixed.
+    for device_id, name, health in await session.execute(
+        select(DeviceRow.id, DeviceRow.name, DeviceRow.health).where(
+            DeviceRow.status == DeviceStatus.ACTIVE, DeviceRow.deleted_at.is_(None)
+        )
+    ):
+        if isinstance(health, dict) and health.get("instapay_allowed") is False:
+            alerts.append(
+                {
+                    "key": f"instapay_off:{device_id}:{local.date().isoformat()}",
+                    "kind": "no_instapay",
+                    "device": str(name),
+                    "access_off": True,
+                    "since": None,
+                }
+            )
+
     if WORK_STARTS <= local.hour < WORK_ENDS:
         alert = await _no_instapay(session, midnight, moment)
         if alert is not None:
@@ -176,7 +195,10 @@ async def _no_instapay(
     session: AsyncSession, midnight: datetime, moment: datetime
 ) -> dict[str, Any] | None:
     """Bank SMS today, the first over INSTAPAY_QUIET old, and not one InstaPay
-    notification (alone or seen with an SMS): its notification access is off."""
+    notification (alone or seen with an SMS): its notification access is off.
+    Also when InstaPay came earlier today but stopped: INSTAPAY_STOPPED or
+    more bank SMS since the last one, the first of them INSTAPAY_QUIET old
+    (an older app that cannot say its access went off)."""
     rows = (
         await session.execute(
             select(
@@ -186,8 +208,12 @@ async def _no_instapay(
             .order_by(RawEventRow.occurred_at)
         )
     ).all()
-    bank = [row for row in rows if not _instapay(row[1], row[2])]
-    if not bank or len(bank) != len(rows):
+    last = max(
+        (index for index, row in enumerate(rows) if _instapay(row[1], row[2])),
+        default=-1,
+    )
+    bank = rows[last + 1 :]
+    if not bank or (last >= 0 and len(bank) < INSTAPAY_STOPPED):
         return None
     first = _aware(bank[0][0])
     if moment - first < INSTAPAY_QUIET:
@@ -197,6 +223,7 @@ async def _no_instapay(
         "kind": "no_instapay",
         "count": len(bank),
         "since": first.isoformat(),
+        "stopped": last >= 0,
     }
 
 
@@ -290,6 +317,18 @@ def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
             f"A rejected receipt shows {_money(alert)}, and the bank SMS for that "
             f"amount at {at} is still unused. Check the Rejected page: if the "
             "receipt is real, bring it back to Review."
+        )
+    if alert["kind"] == "no_instapay" and alert.get("access_off"):
+        return (
+            f"Relay Bank SMS on {alert['device']} can no longer read InstaPay "
+            "notifications: open it on the phone and turn on notification access "
+            "(if the switch is grey: App info > ⋮ > Allow restricted settings)."
+        )
+    if alert["kind"] == "no_instapay" and alert.get("stopped"):
+        return (
+            f"InstaPay notifications stopped at {at}: {alert['count']} bank SMS "
+            "since then came without one. On the bank SMS phone, open Relay Bank "
+            "SMS and check its notification access."
         )
     if alert["kind"] == "no_instapay":
         return (

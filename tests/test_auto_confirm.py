@@ -1472,6 +1472,13 @@ async def test_a_rejected_receipt_is_restored_and_confirmed_with_its_sms(
     assert again.status_code == 409
 
 
+def _today(text: str) -> str:
+    """The photo's transfer dated today (Cairo): a payment date two days
+    before arrival makes it an old receipt shown again, whatever the day the
+    tests run."""
+    return text.replace("2026-11-30", _now().date().isoformat())
+
+
 SMS_PHOTO_TEXT = (
     "يرجى العلم انه تم خصم 500 جنيه من حسابك 2026-11-29 10:05 "
     "رقم مرجعي FT26334AB12C\n"
@@ -1525,7 +1532,9 @@ async def test_a_bank_sms_photo_of_a_confirmed_transfer_is_its_copy(
     await model_suggest(
         app.state.database, app.state.object_storage, FakeReader(same), 10
     )
-    monkeypatch.setattr(text_recheck, "assess", lambda *args: signals(SMS_PHOTO_TEXT))
+    monkeypatch.setattr(
+        text_recheck, "assess", lambda *args: signals(_today(SMS_PHOTO_TEXT))
+    )
     counts = await text_pass(
         app.state.database, app.state.object_storage, None, ("eng",), 4
     )
@@ -1647,7 +1656,11 @@ async def test_a_bank_sms_photo_in_review_gets_its_bank_reference_and_is_a_copy(
             resolution["fields"][name]["value"] = None
         row.resolution_result = resolution
         row.machine_result = row.machine_result | {
-            VERSION: {"receipt": True, "values": {}, "text": SMS_PHOTO_OUT_OF_ORDER}
+            VERSION: {
+                "receipt": True,
+                "values": {},
+                "text": _today(SMS_PHOTO_OUT_OF_ORDER),
+            }
         }
         await session.commit()
     # Only the original is read by the model; the photo keeps its empty fields.
