@@ -41,6 +41,11 @@ from relay.infrastructure.models import UserRow
 from relay.infrastructure.object_storage import FilesystemObjectStorage
 from relay.infrastructure.processing_models import ProcessingJobRow, ReceiptCandidateRow
 from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.tenancy import (
+    DEFAULT_TENANT_ID,
+    SESSION_KEY,
+    ensure_default_tenant,
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -65,7 +70,15 @@ async def pg_sessions():
         async with engine.begin() as connection:
             await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
             await connection.run_sync(Base.metadata.create_all)
-        yield async_sessionmaker(engine, expire_on_commit=False)
+        sessions = async_sessionmaker(
+            engine,
+            expire_on_commit=False,
+            info={SESSION_KEY: DEFAULT_TENANT_ID},
+        )
+        async with sessions() as session:
+            await ensure_default_tenant(session)
+            await session.commit()
+        yield sessions
     finally:
         async with engine.begin() as connection:
             await connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))

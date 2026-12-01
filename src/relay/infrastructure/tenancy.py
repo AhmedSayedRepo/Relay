@@ -276,6 +276,9 @@ async def ensure_default_tenant(session: AsyncSession) -> None:
             created_at=datetime.now(UTC),
         )
     )
+    # Flush the company first: with no relationship between the two rows,
+    # the order of one flush is not promised, and PostgreSQL checks the key.
+    await session.flush()
     session.add(
         BranchRow(
             id=DEFAULT_BRANCH_ID,
