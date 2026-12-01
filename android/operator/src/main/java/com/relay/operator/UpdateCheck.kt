@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.File
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -60,9 +61,10 @@ object UpdateCheck {
     // One window from these checks at a time. A window left behind by a
     // closed screen no longer counts (it kept every later check silent until
     // the app was swiped away).
-    private var window: RelayDialog? = null
+    // Weak: the window belongs to a screen, which must not be kept alive.
+    private var window: WeakReference<RelayDialog>? = null
     private val showing: Boolean
-        get() = window?.dialog?.isShowing == true
+        get() = window?.get()?.dialog?.isShowing == true
 
     fun run(activity: Activity, quiet: Boolean = false) {
         if (showing) return
@@ -93,8 +95,10 @@ object UpdateCheck {
     }
 
     private fun shown(shownWindow: RelayDialog) {
-        window = shownWindow
-        shownWindow.dialog.setOnDismissListener { if (window === shownWindow) window = null }
+        window = WeakReference(shownWindow)
+        shownWindow.dialog.setOnDismissListener {
+            if (window?.get() === shownWindow) window = null
+        }
     }
 
     private fun newest(): Release? {
