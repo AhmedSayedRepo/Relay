@@ -48,6 +48,7 @@ from relay.infrastructure.security import Argon2Passwords
 from relay.infrastructure.sms_verification_repository import (
     build_sms_verification_service,
 )
+from relay.infrastructure.tenancy import active_tenants
 from relay.infrastructure.tesseract_ocr import create_tesseract_provider
 
 IMPORT_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -498,19 +499,25 @@ async def auto_close_shift(database: Database, settings: Settings) -> bool:
     zone = ZoneInfo(settings.receipt_timezone)
     async with database.session() as session:
         at, on, language = await shift_close(session)
-        if not at or not on:
-            return False  # no time, or switched off (the time stays saved)
-        hour, minute = (int(part) for part in at.split(":"))
-        done = await close_when_due(session, zone, clock(hour, minute))
-    if done is None:
-        return False
-    closed, _ = done
-    print(f"Closed shift {closed.number} automatically at {at}.", flush=True)
-    try:
-        await send_shift_report(settings, as_dict(closed), language)
-    except Exception as error:  # noqa: BLE001 - the close stands; mail may fail
-        print(f"Shift report not sent ({type(error).__name__}).", flush=True)
-    return True
+        companies = await active_tenants(session)
+    if not at or not on:
+        return False  # no time, or switched off (the time stays saved)
+    hour, minute = (int(part) for part in at.split(":"))
+    closed_any = False
+    # Each company has its own shifts.
+    for company in companies:
+        async with database.session(company) as session:
+            done = await close_when_due(session, zone, clock(hour, minute))
+        if done is None:
+            continue
+        closed, _ = done
+        closed_any = True
+        print(f"Closed shift {closed.number} automatically at {at}.", flush=True)
+        try:
+            await send_shift_report(settings, as_dict(closed), language)
+        except Exception as error:  # noqa: BLE001 - the close stands; mail may fail
+            print(f"Shift report not sent ({type(error).__name__}).", flush=True)
+    return closed_any
 
 
 async def reopen_rescued(database: Database) -> int:

@@ -17,9 +17,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.domain.agent import JsonValue
 from relay.infrastructure.database import Base
+from relay.infrastructure.tenancy import TenantScoped
 
 
-class RawEventRow(Base):
+class RawEventRow(TenantScoped, Base):
     __tablename__ = "raw_events"
     __table_args__ = (
         UniqueConstraint(

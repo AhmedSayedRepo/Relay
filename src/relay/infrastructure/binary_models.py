@@ -14,9 +14,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.database import Base
+from relay.infrastructure.tenancy import TenantScoped
 
 
-class BinaryObjectRow(Base):
+class BinaryObjectRow(TenantScoped, Base):
     __tablename__ = "binary_objects"
     __table_args__ = (
         UniqueConstraint(
@@ -72,7 +73,7 @@ class BinaryObjectRow(Base):
     image_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class UploadSessionRow(Base):
+class UploadSessionRow(TenantScoped, Base):
     __tablename__ = "binary_upload_sessions"
     __table_args__ = (
         UniqueConstraint(

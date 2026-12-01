@@ -20,9 +20,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.domain.agent import JsonValue
 from relay.infrastructure.database import Base
+from relay.infrastructure.tenancy import TenantScoped
 
 
-class ChallengeRow(Base):
+class ChallengeRow(TenantScoped, Base):
     __tablename__ = "enrollment_challenges"
     __table_args__ = (
         CheckConstraint("attempts >= 0 AND attempts <= 5", name="challenge_attempts"),
@@ -37,7 +38,7 @@ class ChallengeRow(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class InstallationRow(Base):
+class InstallationRow(TenantScoped, Base):
     __tablename__ = "device_installations"
     __table_args__ = (
         Index(
@@ -61,7 +62,7 @@ class InstallationRow(Base):
     reported_config_version: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class CredentialRow(Base):
+class CredentialRow(TenantScoped, Base):
     __tablename__ = "device_credentials"
     __table_args__ = (
         Index(
@@ -87,7 +88,7 @@ class CredentialRow(Base):
     successor_id: Mapped[UUID | None] = mapped_column(Uuid)
 
 
-class ConfigurationRow(Base):
+class ConfigurationRow(TenantScoped, Base):
     __tablename__ = "device_configurations"
     __table_args__ = (
         CheckConstraint("version > 0", name="version_positive"),
@@ -99,7 +100,7 @@ class ConfigurationRow(Base):
     settings: Mapped[dict[str, JsonValue]] = mapped_column(JSON)
 
 
-class DeliveryRow(Base):
+class DeliveryRow(TenantScoped, Base):
     __tablename__ = "configuration_deliveries"
     __table_args__ = (
         ForeignKeyConstraint(

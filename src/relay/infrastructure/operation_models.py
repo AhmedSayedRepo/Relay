@@ -18,10 +18,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.database import Base
 from relay.infrastructure.processing_models import JSON_TYPE
+from relay.infrastructure.tenancy import TenantScoped
 
 
-class OperatorAuditRow(Base):
+class OperatorAuditRow(TenantScoped, Base):
     __tablename__ = "operator_audit"
+    # Written by background jobs too: the company of the receipt or job.
+    __tenant_parents__ = {
+        "candidate_id": "receipt_candidates",
+        "job_id": "processing_jobs",
+    }
     __table_args__ = (
         CheckConstraint(
             "action IN ('DUPLICATE_RESOLUTION','PROCESSING_RETRY','EXPORT',"
@@ -60,7 +66,7 @@ class OperatorAuditRow(Base):
     )
 
 
-class ShiftRow(Base):
+class ShiftRow(TenantScoped, Base):
     """A cashier shift: open until someone closes it; closing opens the next.
     Numbers run on across days (Shift 1, 2, 3 ...); ``day`` is the day it opened."""
 

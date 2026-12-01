@@ -15,9 +15,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.database import Base
 from relay.infrastructure.processing_models import JSON_TYPE
+from relay.infrastructure.tenancy import TenantScoped
 
 
-class TrainingConsentRow(Base):
+class TrainingConsentRow(TenantScoped, Base):
     """Per-device opt-in for copying reviewed receipts into the dataset."""
 
     __tablename__ = "training_capture_consents"
@@ -34,7 +35,7 @@ class TrainingConsentRow(Base):
     )
 
 
-class TrainingExampleRow(Base):
+class TrainingExampleRow(TenantScoped, Base):
     """Self-contained reviewed example; survives receipt/image retention purges."""
 
     __tablename__ = "training_examples"

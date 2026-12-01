@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from typing import Annotated, cast
+from uuid import UUID
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -12,6 +13,7 @@ from relay.domain.users import User
 from relay.infrastructure.database import Database
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.security import Argon2Passwords, JwtTokens
+from relay.infrastructure.tenancy import set_request_tenant, tenants_of
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -46,11 +48,32 @@ async def current_user(
     if credentials is None or len(credentials.credentials) > 4096:
         raise AuthenticationFailed("Authentication required.")
     user = await service.current_user(credentials.credentials)
+    await _use_company(request, service, user)
     root = str(request.scope.get("root_path") or "")
     path = request.url.path.removeprefix(root) if root else request.url.path
     if not allowed(user.role, request.method, path, user.permissions):
         raise Forbidden("You do not have permission for this.")
     return user
+
+
+async def _use_company(request: Request, service: AuthService, user: User) -> None:
+    """This request works for one of the person's companies: the one named in
+    the X-Relay-Tenant header, else their first."""
+    session = cast(SqlUnitOfWork, service.uow).session
+    companies = await tenants_of(session, user.id)
+    asked = request.headers.get("x-relay-tenant")
+    if asked:
+        try:
+            chosen = UUID(asked)
+        except ValueError as error:
+            raise Forbidden("You do not belong to that company.") from error
+        if chosen not in companies:
+            raise Forbidden("You do not belong to that company.")
+    elif companies:
+        chosen = companies[0]
+    else:
+        raise Forbidden("Your account is not in any company yet.")
+    set_request_tenant(chosen)
 
 
 AuthenticatedUser = Annotated[User, Depends(current_user)]
