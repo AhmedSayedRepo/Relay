@@ -49,13 +49,20 @@ private data class Release(val version: String, val url: String)
  * server can't be reached, instead of staying silent.
  */
 object UpdateCheck {
-    // Back from the background (the app was not closed): check again, at
-    // most this often, so a new version shows without swiping the app away.
-    private const val AGAIN_MS = 10 * 60 * 1000L
+    // Every time the app comes to the front (opened again from the home
+    // screen while it was still in the background, too), not only when it
+    // starts: a new version shows at once, without swiping the app away.
+    // This only stops the start-up check and the first resume both asking.
+    private const val AGAIN_MS = 30 * 1000L
     private var checkedAt = 0L
+    private var laterVersion: String? = null
 
-    // One window from these checks at a time.
-    private var showing = false
+    // One window from these checks at a time. A window left behind by a
+    // closed screen no longer counts (it kept every later check silent until
+    // the app was swiped away).
+    private var window: RelayDialog? = null
+    private val showing: Boolean
+        get() = window?.dialog?.isShowing == true
 
     fun run(activity: Activity, quiet: Boolean = false) {
         if (showing) return
@@ -67,6 +74,9 @@ object UpdateCheck {
                 result
                     .onSuccess { release ->
                         when {
+                            // "Later" holds while the app stays open in the
+                            // background; a new version, or a fresh start, asks.
+                            release != null && quiet && release.version == laterVersion -> Unit
                             release != null -> offer(activity, release)
                             !quiet -> askInstalls(activity)
                         }
@@ -82,9 +92,9 @@ object UpdateCheck {
         if (SystemClock.elapsedRealtime() - checkedAt >= AGAIN_MS) run(activity, quiet = true)
     }
 
-    private fun shown(window: RelayDialog) {
-        showing = true
-        window.dialog.setOnDismissListener { showing = false }
+    private fun shown(shownWindow: RelayDialog) {
+        window = shownWindow
+        shownWindow.dialog.setOnDismissListener { if (window === shownWindow) window = null }
     }
 
     private fun newest(): Release? {
@@ -126,7 +136,7 @@ object UpdateCheck {
             secondary = activity.getString(R.string.update_later),
             onPrimary = {
                 it.dismiss()
-                showing = false // the dismiss listener runs later
+                window = null // the dismiss listener runs later
                 run(activity)
             }
         ).also { shown(it) }
@@ -234,6 +244,7 @@ object UpdateCheck {
             extra = extra,
             cancelable = false,
             onSecondary = {
+                if (!downloading) laterVersion = release.version
                 cancelled = true
                 it.dismiss()
             },

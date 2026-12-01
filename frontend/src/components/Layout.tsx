@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { SwipeMeter } from "../diagnostics";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useI18n, type Locale } from "../i18n";
 import { can, useRole } from "../role";
@@ -102,7 +101,7 @@ export function Layout({ signOut }: { signOut: () => void }) {
       <div className="top-context"><span className="avatar" aria-hidden="true">{initial(access.email)}</span><div><strong>{m.common.workspace}</strong><span className="who-line"><bdi>{access.email ?? m.common.operator}</bdi><span className="role-chip">{m.users.roles[role]}</span></span></div></div>
       <div className="top-actions"><PreferenceControls /><span className="top-sep" aria-hidden="true" /><HelpDialog key={topic} topicId={topic} iconOnly /><AccountMenu email={access.email} signOut={signOut} /></div></header>
     {open && <button className="rail-scrim" aria-label={m.common.close} onClick={() => setOpen(false)} />}
-    <main id="main-content"><SwipeFades /><SwipeMeter /><HelpTopic.Provider value={setTopic}><div className="page-enter" key={pathname}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main><WhatsNew />
+    <main id="main-content"><SwipeFades /><HelpTopic.Provider value={setTopic}><div className="page-enter" key={pathname}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main><WhatsNew />
     {/* Phones: the main places sit under the thumb; "More" opens the full menu. */}
     {narrow && <nav className="tab-bar" aria-label={m.common.mainPages}>{tabs.filter(visible).map((key) => <NavLink end={key === "dashboard"} key={key} to={paths[routes.indexOf(key)]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}<button type="button" className={open ? "active" : ""} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /><span>{m.common.more}</span></button></nav>}
   </div>;

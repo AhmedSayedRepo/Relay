@@ -84,11 +84,11 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
   const chip = period?.kind === "range" ? `${shortDay(period.from)} – ${shortDay(period.to)}` : period?.kind === "day" && !groups.some(([day]) => day === period.day) ? shortDay(period.day) : "";
   return <div className="shift-bar">
     <div className="shift-bar-head"><h2>{s.title}</h2>{groups.length > 1 && <span className="hint">{s.swipeHint}</span>}</div>
-    <div className="strip-frame"><div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
+    <div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
       {groups.map(([day, shifts]) => { const whole = period?.kind === "day" && period.day === day; return <div key={day} className={"shift-day" + (whole ? " whole" : "")}>
         <button type="button" className="shift-day-title" aria-pressed={whole} title={s.wholeDayHint} onClick={() => setPeriod(whole ? null : { kind: "day", day })}>{dayTitle(day)}<span className="whole-day">{s.allDay}</span></button>
         <div className="shift-day-cards">{shifts.map((shift) => card(shift))}</div></div>; })}
-    </div></div>
+    </div>
     <div className="shift-chosen">
       {showing && <p><span className="muted">{s.showing}</span> {showing}</p>}
       <div className="shift-actions">
