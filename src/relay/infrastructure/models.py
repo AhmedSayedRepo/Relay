@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Enum,
+    ForeignKey,
     String,
     Uuid,
     func,
@@ -42,6 +43,38 @@ class UserRow(Base):
     )
     # Users with review history are kept (decisions point at them) but hidden.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BankAccountRow(TenantScoped, Base):
+    """A company's bank account. Its bank SMS phones' messages confirm the
+    receipts of every branch, or only of the branches listed for it."""
+
+    __tablename__ = "bank_accounts"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    all_branches: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class BankAccountBranchRow(TenantScoped, Base):
+    """A branch a bank account serves (when it is not for all branches)."""
+
+    __tablename__ = "bank_account_branches"
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey("bank_accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    branch_id: Mapped[UUID] = mapped_column(
+        ForeignKey("branches.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
 
 
 class DeviceRow(TenantScoped, BranchScoped, Base):
@@ -83,3 +116,11 @@ class DeviceRow(TenantScoped, BranchScoped, Base):
     )
     # A deleted device that collected evidence is hidden, not erased.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A bank SMS phone: the bank account its messages belong to.
+    bank_account_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("bank_accounts.id", ondelete="SET NULL"), index=True
+    )
+    # A receipts phone: whether its receipts are money in (IN) or out (OUT).
+    sms_direction: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="IN", server_default="IN"
+    )

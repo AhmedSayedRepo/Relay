@@ -266,19 +266,28 @@ describe("Sprint 7 operator experience", () => {
     expect(posts).toEqual(['/api/v1/receipts/candidate-9/restore-with-sms {"sms_event_id":"sms-9"}'].map((tail) => expect.stringContaining(tail)));
   });
 
-  it("links a receipt device to the phone that receives the bank SMS", async () => {
-    let saved: string[] = []; let direction = "IN";
+  it("shows which bank accounts check a phone's receipts and saves money in / out", async () => {
+    let direction = "IN"; const sent: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation((_request, init) => {
-      if (init?.method === "PUT") ({ sms_device_ids: saved, direction } = JSON.parse(String(init.body)) as { sms_device_ids: string[]; direction: string });
-      return json({ device_id: "device-a", sms_device_ids: saved, direction });
+      if (init?.method === "PUT") { sent.push(String(init.body)); ({ direction } = JSON.parse(String(init.body)) as { direction: string }); }
+      return json({ device_id: "device-a", sms_device_ids: [], direction });
     });
-    renderRelay(<SmsSources deviceId="device-a" token="token" devices={[{ id: "device-a", name: "Counter phone" }, { id: "device-b", name: "Bank SMS phone" }]} />);
-    const box = await screen.findByRole("checkbox", { name: "Bank SMS phone" });
-    expect(box).not.toBeChecked(); expect(screen.queryByRole("checkbox", { name: "Counter phone" })).toBeNull();
-    fireEvent.click(box);
-    await waitFor(() => expect(box).toBeChecked()); expect(saved).toEqual(["device-b"]);
-    fireEvent.change(screen.getByLabelText("The bank SMS on the linked phone are for"), { target: { value: "OUT" } });
-    await waitFor(() => expect(direction).toBe("OUT")); expect(saved).toEqual(["device-b"]);
+    const accounts = [
+      { id: "cib", name: "CIB company", active: true, all_branches: true, branch_ids: [], devices: [{ id: "bank-1", name: "Bank phone" }] },
+      { id: "qnb", name: "QNB Maadi", active: true, all_branches: false, branch_ids: ["maadi"], devices: [{ id: "bank-2", name: "Maadi phone" }] },
+      { id: "off", name: "Old account", active: false, all_branches: true, branch_ids: [], devices: [{ id: "bank-3", name: "Old phone" }] },
+    ];
+    renderRelay(<SmsSources deviceId="device-a" token="token" branchId="main" accounts={accounts} />);
+    expect(await screen.findByText("CIB company")).toBeInTheDocument();
+    expect(screen.queryByText("QNB Maadi")).toBeNull(); expect(screen.queryByText("Old account")).toBeNull();
+    fireEvent.change(screen.getByLabelText("This phone's receipts are for"), { target: { value: "OUT" } });
+    await waitFor(() => expect(direction).toBe("OUT"));
+    expect(JSON.parse(sent[0])).toEqual({ sms_device_ids: [], direction: "OUT" });
+    cleanup();
+    renderRelay(<SmsSources deviceId="bank-1" token="token" accountId="cib" accounts={accounts} />);
+    expect(await screen.findByText("Bank SMS phone")).toBeInTheDocument();
+    expect(screen.getByText("CIB company")).toBeInTheDocument();
+    expect(screen.queryByLabelText("This phone's receipts are for")).toBeNull();
   });
 
   it("supports Arabic Help search with no mixed Relay-controlled labels", () => {

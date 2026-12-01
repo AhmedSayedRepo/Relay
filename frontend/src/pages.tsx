@@ -4,6 +4,7 @@ import { api, ApiError, downloadExport, query } from "./api";
 import { DateFields, LANDING, PageHeading, Pager, Status } from "./components/Layout";
 import { Bidi, ReceiptJourney, StatusBadge } from "./components/Product";
 import { AddDevice, DeviceActions, DeviceBranch } from "./components/DeviceAdmin";
+import { accountsFor, type BankAccount } from "./components/BankAccountsCard";
 import { Icon } from "./components/Brand";
 import { ExceptionReview, ExceptionSummary } from "./components/ExceptionReview";
 import { useConfirm, useToast } from "./components/Feedback";
@@ -498,21 +499,29 @@ export function SmsVerificationPanel({ id, token, rejected = false, onRestored }
   </article>;
 }
 
-export function SmsSources({ deviceId, token, devices }: { deviceId: string; token: string; devices: { id: string; name: string }[] }) {
+/** A receipts phone's receipts are checked against the bank SMS of the
+ * accounts serving its branch (set in Settings); only money in / out is set
+ * here. A bank SMS phone shows the account its messages belong to. */
+export function SmsSources({ deviceId, token, branchId, accountId, accounts }: { deviceId: string; token: string; branchId?: string | null; accountId?: string | null; accounts: BankAccount[] | null }) {
   const { messages: m } = useI18n(); const path = "/devices/" + encodeURIComponent(deviceId) + "/sms-sources";
   type Sources = { sms_device_ids: string[]; direction: string };
   const { data, error, loading } = useApi<Sources>(path, token);
-  const [saved, setSaved] = useState<Sources | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false); const toast = useToast();
-  const current = saved?.sms_device_ids ?? (Array.isArray(data?.sms_device_ids) ? data.sms_device_ids : []);
-  const direction = saved?.direction ?? (data?.direction === "OUT" ? "OUT" : "IN"); const others = devices.filter((device) => device.id !== deviceId);
-  async function save(next: string[], nextDirection: string) {
+  const [saved, setSaved] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false); const toast = useToast();
+  const direction = saved ?? (data?.direction === "OUT" ? "OUT" : "IN");
+  async function save(next: string) {
     setBusy(true); setFailed(false);
-    try { setSaved(await api<Sources>(path, token, { method: "PUT", body: JSON.stringify({ sms_device_ids: next, direction: nextDirection }) })); toast(m.feedback.saved); }
+    try { const done = await api<Sources>(path, token, { method: "PUT", body: JSON.stringify({ sms_device_ids: [], direction: next }) }); setSaved(done.direction === "OUT" ? "OUT" : "IN"); toast(m.feedback.saved); }
     catch { setFailed(true); }
     finally { setBusy(false); }
   }
-  const toggle = (id: string, on: boolean) => save(on ? [...current, id] : current.filter((value) => value !== id), direction);
-  return <section className="training-consent"><h3>{m.sms.sourcesTitle}</h3>{loading ? <p className="hint">{m.sms.loading}</p> : error ? <p className="status error" role="alert">{m.sms.unavailable}</p> : others.length === 0 ? <p className="hint">{m.sms.noOtherDevices}</p> : <><label>{m.sms.directionLabel}<select value={direction} disabled={busy} onChange={(e) => void save(current, e.target.value)}><option value="IN">{m.sms.directionIn}</option><option value="OUT">{m.sms.directionOut}</option></select></label><p className="hint">{m.sms.sourcesHint}</p>{others.map((device) => <label className="toggle-row" key={device.id}><input type="checkbox" checked={current.includes(device.id)} disabled={busy} onChange={(e) => void toggle(device.id, e.target.checked)} />{device.name}</label>)}{failed && <p className="status error" role="alert">{m.sms.failed}</p>}</>}</section>;
+  const settings = <a href="#/email-settings">{m.bankAccounts.title}</a>;
+  const own = accounts?.find((account) => account.id === accountId);
+  if (own) return <section className="training-consent"><h3>{m.bankAccounts.smsPhoneTitle}</h3><p className="hint">{m.bankAccounts.smsPhoneOf} <strong><bdi>{own.name}</bdi></strong>. {m.bankAccounts.changeIn} {settings}.</p></section>;
+  const serving = accounts ? accountsFor(accounts, branchId).filter((account) => !account.devices.some((device) => device.id === deviceId)) : [];
+  return <section className="training-consent"><h3>{m.sms.sourcesTitle}</h3>{loading ? <p className="hint">{m.sms.loading}</p> : error ? <p className="status error" role="alert">{m.sms.unavailable}</p> : <>
+    <label>{m.sms.directionLabel}<select value={direction} disabled={busy} onChange={(e) => void save(e.target.value)}><option value="IN">{m.sms.directionIn}</option><option value="OUT">{m.sms.directionOut}</option></select></label>
+    {accounts && <p className="hint">{serving.length ? <>{m.bankAccounts.checkedAgainst} {serving.map((account, index) => <span key={account.id}>{index > 0 && "، "}<strong><bdi>{account.name}</bdi></strong></span>)}</> : <>{m.bankAccounts.noneForBranch} {settings}.</>}</p>}
+    {failed && <p className="status error" role="alert">{m.sms.failed}</p>}</>}</section>;
 }
 
 type DeviceConfig = { version: number; schema_version: number; settings: Record<string, Json> };
@@ -568,54 +577,15 @@ function TrainingConsent({ deviceId, token }: { deviceId: string; token: string 
   return <section className="training-consent"><h3>{m.devices.training}</h3>{loading ? <p className="hint">{m.devices.trainingLoading}</p> : error ? <p className="status error" role="alert">{m.devices.trainingUnavailable}</p> : <><label className="toggle-row"><input type="checkbox" checked={current} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />{m.devices.trainingToggle}</label><p className="hint">{current ? m.devices.trainingOn : m.devices.trainingOff}</p>{failed && <p className="status error" role="alert">{m.devices.trainingFailed}</p>}</>}</section>;
 }
 
-function SmsPhoneForAll({ token, devices, done }: { token: string; devices: { id: string; name: string }[]; done: () => void }) {
-  const { messages: m } = useI18n(); const [chosen, setChosen] = useState(""); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
-  const smsPhone = devices.find((device) => device.id === chosen);
-  // Which bank-SMS phones each receipt phone uses now, as the server has it.
-  const [linked, setLinked] = useState<Record<string, string[]> | null>(null);
-  const others = devices.filter((device) => device.id !== chosen);
-  const inUse = smsPhone !== undefined && linked !== null && others.every((device) => linked[device.id]?.includes(smsPhone.id));
-  // Show the phone already in use: the one most receipt phones are linked to.
-  const ids = devices.map((device) => device.id).join(",");
-  useEffect(() => {
-    let current = true;
-    void Promise.all(devices.map((device) => api<{ sms_device_ids?: string[] }>("/devices/" + encodeURIComponent(device.id) + "/sms-sources", token).then((linked) => linked.sms_device_ids ?? [], () => [] as string[])))
-      .then((lists) => {
-        if (current) setLinked(Object.fromEntries(devices.map((device, index) => [device.id, lists[index]])));
-        const counts = new Map<string, number>();
-        for (const id of lists.flat()) counts.set(id, (counts.get(id) ?? 0) + 1);
-        const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-        if (current && best) setChosen((value) => value || best);
-      });
-    return () => { current = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids, token]);
-  async function apply() {
-    if (!smsPhone) return; setBusy(true); setNotice(null); let updated = 0; let failed = false;
-    for (const device of devices.filter((item) => item.id !== smsPhone.id)) {
-      const path = "/devices/" + encodeURIComponent(device.id) + "/sms-sources";
-      try {
-        const current = await api<{ sms_device_ids: string[]; direction: string }>(path, token);
-        const ids = Array.isArray(current.sms_device_ids) ? current.sms_device_ids : [];
-        if (!ids.includes(smsPhone.id)) await api(path, token, { method: "PUT", body: JSON.stringify({ sms_device_ids: [...ids, smsPhone.id], direction: current.direction === "OUT" ? "OUT" : "IN" }) });
-        setLinked((value) => ({ ...value, [device.id]: ids.includes(smsPhone.id) ? ids : [...ids, smsPhone.id] }));
-        updated += 1;
-      } catch { failed = true; }
-    }
-    setBusy(false); setNotice(failed ? { text: m.devices.bulkFailed, error: true } : { text: formatMessage(m.devices.bulkDone, { count: updated, name: smsPhone.name }), error: false }); done();
-  }
-  // On the search line: "Bank SMS phone: [phone] [Use for every receipt phone]".
-  if (devices.length > 1) return <div className="sms-phone-inline" title={m.devices.bulkHint}><label>{m.devices.bulkTitle}<select value={chosen} disabled={busy} onChange={(e) => { setChosen(e.target.value); setNotice(null); }}><option value="">—</option>{devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}</select></label><button type="button" disabled={busy || !smsPhone || linked === null || inUse} title={inUse ? m.devices.bulkInUse : undefined} onClick={() => void apply()}>{m.devices.bulkApply}</button>{notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}</div>;
-  return <span className="muted sms-phone-inline">{m.devices.bulkNone}</span>;
-}
 
 export function Devices({ token }: { token: string }) {
   // The list is short (one page): search filters it here, digits either way.
   const [search, setSearch] = useState(""); const [field, setField] = useState<SearchField>("all");
   const matchesSearch = (device: Record<string, Json>) => { const needle = plainDigits(search.trim()).toLocaleLowerCase(); if (!needle) return true; const seen = field === "device" ? [device.name] : [device.name, device.external_device_id, device.app_version, device.status]; return seen.some((value) => plainDigits(String(value ?? "")).toLocaleLowerCase().includes(needle)); };
   const { locale, messages: m } = useI18n(); const { data, error, loading, reload } = useApi<Page<Record<string, Json>>>("/operations/devices?limit=100", token);
-  const [linking, setLinking] = useState(""); const [round, setRound] = useState(0);
-  const list = data ? data.items.map((device) => ({ id: String(device.id), name: display(device.name) })) : [];
+  const [linking, setLinking] = useState("");
+  // Which bank accounts check each phone's receipts (set in Settings).
+  const accounts = useApi<{ items: BankAccount[] }>("/bank-accounts", token);
   // The newest version any phone runs; a phone behind it likely missed an update.
   const parts = (value: Json | undefined) => String(value ?? "").split(".").map((part) => Number.parseInt(part, 10)).filter((part) => !Number.isNaN(part));
   const older = (a: number[], b: number[]) => { for (let i = 0; i < Math.max(a.length, b.length); i += 1) { if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0); } return false; };
@@ -626,7 +596,7 @@ export function Devices({ token }: { token: string }) {
   const behind = (value: Json | undefined) => { const p = parts(value); const top = newestOf(value); return p.length > 0 && top.length > 0 && older(p, top); };
   // Add beside the title; search and the bank SMS phone on one line; phones two by two.
   return <section><PageHeading title={m.pages.devices[0]} description={m.pages.devices[1]} help={contextHelp.devices} actions={<AddDevice token={token} added={(device) => { reload(); setLinking(device.id); }} />} />
-    <div className="panel toolbar"><div className="filter-bar"><SearchBar value={search} onChange={setSearch} field={field} onField={setField} fields={["device"]} />{data && data.items.length > 0 && <SmsPhoneForAll token={token} devices={list} done={() => setRound((value) => value + 1)} />}</div></div>
+    <div className="panel toolbar"><div className="filter-bar"><SearchBar value={search} onChange={setSearch} field={field} onField={setField} fields={["device"]} />{data && data.items.length > 0 && <p className="hint sms-accounts-hint">{m.bankAccounts.devicesHint} <a href="#/email-settings">{m.bankAccounts.title}</a>.</p>}</div></div>
     <Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={m.state.noDevices} />
     {data && <div className="card-list device-list">{data.items.filter(matchesSearch).map((item) => { const id = String(item.id); const name = display(item.name); const collects = (item.configuration && typeof item.configuration === "object" && !Array.isArray(item.configuration) ? item.configuration : {}) as Record<string, Json>; const config = Object.entries(collects); return <article className="record-card device-card" key={id} aria-label={name}>
       <header className="device-head"><div><div className="device-title"><h2>{name}</h2><DeviceBranch id={item.branch_id as string | null | undefined} />{item.app_version ? <span className={"version-tag" + (behind(item.app_version) ? " behind" : "")} title={m.devices.appVersion}><Bidi>{"v" + String(item.app_version).split("-")[0]}</Bidi></span> : null}</div><p className="subhead"><StatusBadge value={String(item.status)} /> · {m.devices.lastSeen} <Timestamp value={item.last_seen_at as string | null} locale={locale} /></p>{phoneNotes(item.health as unknown as PhoneHealth | null | undefined, m.dashboard, locale).map((note) => <small key={note} className="health-note">{note}</small>)}<p>{m.devices.externalId} <Bidi>{display(item.external_device_id)}</Bidi> · {m.devices.appVersion} <Bidi>{display(item.app_version)}</Bidi>{behind(item.app_version) && <span className="badge warning version-behind">{formatMessage(m.devices.behind, { latest: newestOf(item.app_version).join(".") })}</span>}</p></div>
@@ -635,7 +605,7 @@ export function Devices({ token }: { token: string }) {
       <details className="device-settings" open><summary>{formatMessage(m.devices.settingsFor, { name })}</summary><div className="device-settings-grid">
         <section className="device-config settings-block"><h3>{m.devices.collection}</h3><dl>{config.map(([key, value]) => <div key={key}><dt>{configurationLabel(key, m)}</dt><dd>{typeof value === "boolean" ? value ? m.common.yes : m.common.no : <Bidi>{display(value)}</Bidi>}</dd></div>)}</dl></section>
         <div className="settings-block"><CollectionSettings deviceId={id} token={token} /></div>
-        <div className="settings-block"><SmsSources key={id + ":" + round} deviceId={id} token={token} devices={list} /></div>
+        <div className="settings-block"><SmsSources key={id} deviceId={id} token={token} branchId={item.branch_id as string | null | undefined} accountId={item.bank_account_id as string | null | undefined} accounts={Array.isArray(accounts.data?.items) ? accounts.data.items : null} /></div>
         {/* Training uses receipt images only; a phone that only collects bank SMS has nothing to train on. */}
         {!(collects.sms_enabled === true && collects.images_enabled !== true) && <div className="settings-block"><TrainingConsent deviceId={id} token={token} /></div>}
       </div></details>
