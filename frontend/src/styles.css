@@ -1007,6 +1007,8 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 .shift-day-title[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
 .shift-day-title[aria-pressed="true"] .whole-day { color: rgb(255 255 255 / .75); }
 .shift-day.whole .shift-day-cards { border-radius: .7rem; outline: 2px solid var(--brand); outline-offset: 3px; background: color-mix(in srgb, var(--brand) 7%, transparent); }
+/* Room for that outline inside the scrolling strip, which would cut it off. */
+.shift-strip.by-day { padding: 6px; margin: -6px; }
 .period-chip { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.3rem; padding: .25rem .8rem; border: 1px solid var(--brand); border-radius: 999px; background: color-mix(in srgb, var(--brand) 9%, var(--surface)); color: var(--brand); font-weight: 750; font-size: .85rem; }
 .period-chip:hover { background: color-mix(in srgb, var(--brand) 16%, var(--surface)); color: var(--brand); }
 /* "Older shifts · Period": a toggle with a turning arrow; the two tiles fold under it. */
@@ -1153,3 +1155,7 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 .branch-row-meta { grid-column: 1; color: var(--ink-faint); font-size: .85rem; }
 .branch-list > li > .text-button { grid-column: 2; grid-row: 1 / span 2; }
 .branch-edit { grid-column: 1 / -1; display: grid; gap: .6rem; }
+.branch-add { display: grid; gap: .7rem; }
+/* A text box in a phone's settings never runs past its box (the sender list). */
+.training-consent label:not(.checkbox):not(.toggle-row) { grid-template-columns: minmax(0, 1fr); }
+.training-consent label > input:not([type="checkbox"]), .training-consent label > select { min-width: 0; width: 100%; }

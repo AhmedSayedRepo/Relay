@@ -171,7 +171,7 @@ export const en = {
     branch: "Branch", all: "All branches", combined: "Numbers combined", onePhone: "1 phone", phones: "{count} phones", manage: "Manage branches →",
     title: "Branches", hint: "Every phone belongs to a branch. Shifts, their automatic close and their reports are per branch. With one branch nothing changes on the screens.",
     closesAt: "closes by itself at {time}", noAutoClose: "no automatic close", edit: "Edit", save: "Save", active: "Active (shown in the branch list)", inactive: "Off",
-    nameEn: "Name", nameAr: "Arabic name", newName: "New branch name", newPlaceholder: "Nasr City branch", newPlaceholderAr: "فرع مدينة نصر", add: "Add branch",
+    nameEn: "Name in English", nameAr: "Arabic name", newName: "New branch name", newPlaceholder: "e.g. Nasr City branch", newPlaceholderAr: "e.g. فرع مدينة نصر", add: "Add branch",
     added: "Branch added.", saved: "Branch saved.", saveFailed: "Could not save the branch.", keepOne: "A company keeps at least one active branch.", movePhonesFirst: "Move this branch's phones to another branch first.",
     moved: "Phone moved. Its past receipts stay in their branch.", moveHint: "Move this phone to another branch; its past receipts stay where they were.", pickForClose: "Shifts close per branch: choose a branch at the top to set its automatic close.",
   },

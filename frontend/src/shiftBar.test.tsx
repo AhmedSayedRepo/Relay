@@ -30,6 +30,14 @@ function mount() {
 const dashboardUrls = (fetcher: ReturnType<typeof mount>) => fetcher.mock.calls.map(([request]) => String(request)).filter((url) => url.includes("/dashboard"));
 
 describe("Dashboard shift bar", () => {
+  it("outlines every day of a chosen period, on phones as on computers", async () => {
+    window.sessionStorage.setItem("relay.filters.period", JSON.stringify({ period: { kind: "range", from: yesterday, to: today }, open: null }));
+    mount();
+    const bar = await screen.findByRole("group", { name: "Shifts" });
+    await waitFor(() => expect(bar.querySelectorAll(".shift-day.whole")).toHaveLength(2));
+    for (const title of within(bar).getAllByRole("button", { name: /day ·/ })) expect(title).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows only shifts, grouped by day, and counts the open shift first", async () => {
     const fetcher = mount();
     const bar = await screen.findByRole("group", { name: "Shifts" });

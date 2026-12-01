@@ -74,7 +74,7 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
   const [more, setMore] = useState(false);
   // Keep the chosen shift (or day) in view.
   const strip = useRef<HTMLDivElement>(null);
-  const chosenKey = period?.kind === "day" ? period.day : active?.id ?? "";
+  const chosenKey = period?.kind === "day" ? period.day : period?.kind === "range" ? period.from + period.to : active?.id ?? "";
   useEffect(() => { strip.current?.querySelector<HTMLElement>(".shift-card.active, .shift-day.whole")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [chosenKey, groups.length]);
   const card = (shift: Shift, onPick?: () => void) => {
     const on = !onPick && shift.id === active?.id;
@@ -92,11 +92,14 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
     <div className="shift-bar-head"><h2>{s.title}</h2>{groups.length > 1 && <span className="hint">{s.swipeHint}</span>}</div>
     {perBranch ? <><p className="shift-branches-note">{s.perBranch}</p><div className="shift-strip shift-branches" role="group" aria-label={s.title}>
       {perBranch.map((shift) => <button key={shift.id} type="button" className="shift-card live" title={s.openBranch} onClick={() => { setPeriod(null); setOpen(null); if (shift.branch_id) choose(shift.branch_id); }}>
-        <span className="shift-name"><span className="live-dot" aria-hidden="true" />{(locale === "ar" ? shift.branch_name_ar || shift.branch_name : shift.branch_name) ?? ""} · {formatMessage(s.label, { number: number(shift.number) })}</span>
-        <small className="shift-when"><span>{from(shift)}</span><span>{s.openBranch}</span></small></button>)}
+        <span className="shift-name"><span className="live-dot" aria-hidden="true" />{(locale === "ar" ? shift.branch_name_ar || shift.branch_name : shift.branch_name) ?? ""}</span>
+        <small className="shift-when"><span>{formatMessage(s.label, { number: number(shift.number) })} · {from(shift)}</span><span>{s.openBranch}</span></small></button>)}
     </div></> : <div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
-      {groups.map(([day, shifts]) => { const whole = period?.kind === "day" && period.day === day; return <div key={day} className={"shift-day" + (whole ? " whole" : "")}>
-        <button type="button" className="shift-day-title" aria-pressed={whole} title={s.wholeDayHint} onClick={() => setPeriod(whole ? null : { kind: "day", day })}>{dayTitle(day)}<span className="whole-day">{s.allDay}</span></button>
+      {groups.map(([day, shifts]) => {
+        // The chosen day, or every day of the chosen period, is outlined with its shifts.
+        const picked = period?.kind === "day" && period.day === day; const whole = picked || (period?.kind === "range" && day >= period.from && day <= period.to);
+        return <div key={day} className={"shift-day" + (whole ? " whole" : "")}>
+        <button type="button" className="shift-day-title" aria-pressed={whole} title={s.wholeDayHint} onClick={() => setPeriod(picked ? null : { kind: "day", day })}>{dayTitle(day)}<span className="whole-day">{s.allDay}</span></button>
         <div className="shift-day-cards">{shifts.map((shift) => card(shift))}</div></div>; })}
     </div>}
     <div className="shift-chosen">
