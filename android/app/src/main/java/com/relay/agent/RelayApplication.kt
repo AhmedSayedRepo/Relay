@@ -58,8 +58,14 @@ class RelayApplication : Application() {
             BuildConfig.DEBUG,
             PhoneHealthReader(
                 this,
-                // Relay Bank SMS also reports whether it may still receive SMS.
-                smsAllowed = if (BuildConfig.SMS_CAPTURE) ::smsPermissionGranted else null
+                // Relay Bank SMS also reports whether it may still receive SMS
+                // and read InstaPay's notifications.
+                smsAllowed = if (BuildConfig.SMS_CAPTURE) ::smsPermissionGranted else null,
+                instaPayAllowed = if (BuildConfig.SMS_CAPTURE) {
+                    { InstaPayNotificationListener.allowed(this) }
+                } else {
+                    null
+                }
             ) { store.read().imageSources.map { it.treeUri } }::read
         )
     }

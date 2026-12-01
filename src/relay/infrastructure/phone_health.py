@@ -69,6 +69,8 @@ def risks(report: dict[str, Any] | None) -> list[str]:
     found: list[str] = []
     if report.get("sms_allowed") is False:
         found.append("sms_denied")
+    if report.get("instapay_allowed") is False:
+        found.append("instapay_off")
     if report.get("folders_ok") is False:
         found.append("folder_lost")
     # An app set to Unrestricted is exempt from Android's standby buckets: a
@@ -142,6 +144,7 @@ WORDS = {
     "app_killed": "Android closed the app",
     "no_internet": "the phone had no internet (or was in deep sleep)",
     "sms_denied": "the app is no longer allowed to receive SMS",
+    "instapay_off": "the app can no longer read InstaPay notifications",
     "folder_lost": "the app can no longer read the photo folder",
     "battery_restricted": "battery saving limits the app",
     "battery_low": "the battery is almost empty",

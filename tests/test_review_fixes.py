@@ -202,3 +202,64 @@ async def test_no_instapay_notifications_alert(client, auth_headers, app, seen):
     else:
         assert found and found[0]["count"] == 1
         assert "notification access" in describe(found[0], morning.tzinfo)
+
+
+async def test_instapay_that_stopped_mid_day_is_flagged(client, auth_headers, app):
+    """InstaPay came in the morning, then three bank SMS without it: its
+    notification access probably went off (an app too old to say so)."""
+    from sqlalchemy import select
+
+    from relay.infrastructure.alerts import current_alerts, describe
+    from relay.infrastructure.event_models import RawEventRow
+
+    candidate, _ = await run_receipt(client, auth_headers, app, "insta-stop")
+    bundle = await _link_sms(client, auth_headers, [candidate], "insta-stop-ph")
+    day = (_now() - timedelta(days=1)).replace(hour=9, minute=0, second=0)
+    for minutes, amount in (
+        (0, "100.00"),
+        (60, "200.00"),
+        (90, "300.00"),
+        (120, "400.00"),
+    ):
+        await _send_sms(
+            client, bundle, SMS.format(amount), day + timedelta(minutes=minutes)
+        )
+    async with app.state.database.session() as session:
+        first = await session.scalar(
+            select(RawEventRow)
+            .where(RawEventRow.collector == "sms")
+            .order_by(RawEventRow.occurred_at)
+        )
+        first.metadata_json = dict(first.metadata_json or {}) | {"instapay_seen": True}
+        await session.commit()
+
+    async def found(hour: int, minute: int = 0):
+        async with app.state.database.session() as session:
+            alerts = await current_alerts(
+                session, app.state.settings, day.replace(hour=hour, minute=minute)
+            )
+        return [alert for alert in alerts if alert["kind"] == "no_instapay"]
+
+    assert await found(12, 30) == []  # the first without InstaPay is under 3 hours old
+    [alert] = await found(13, 30)
+    assert alert["stopped"] is True and alert["count"] == 3
+    assert "stopped at 10:00" in describe(alert, day.tzinfo)
+
+
+async def test_a_bank_phone_that_lost_instapay_access_is_flagged(
+    client, auth_headers, app
+):
+    from relay.infrastructure.alerts import current_alerts, describe
+    from relay.infrastructure.models import DeviceRow
+
+    candidate, _ = await run_receipt(client, auth_headers, app, "insta-off")
+    async with app.state.database.session() as session:
+        phone = await session.get(DeviceRow, UUID(candidate["device_id"]))
+        phone.health = {"instapay_allowed": False, "sms_allowed": True}
+        name = phone.name
+        await session.commit()
+    async with app.state.database.session() as session:
+        alerts = await current_alerts(session, app.state.settings, _now())
+    [alert] = [alert for alert in alerts if alert["kind"] == "no_instapay"]
+    assert alert["access_off"] is True and alert["device"] == name
+    assert "Allow restricted settings" in describe(alert, _now().tzinfo)

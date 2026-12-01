@@ -55,6 +55,8 @@ def test_risks_and_the_last_silence_are_kept() -> None:
     }
     assert risks(report) == ["folder_lost", "battery_restricted", "battery_low"]
     assert risks({"sms_allowed": False})[0] == "sms_denied"
+    assert risks({"sms_allowed": True, "instapay_allowed": False}) == ["instapay_off"]
+    assert risks({"instapay_allowed": True}) == []
     # Unrestricted, but rarely opened: no battery warning.
     assert risks({"battery_unrestricted": True, "standby_bucket": "rare"}) == []
     assert risks({"battery_unrestricted": False, "standby_bucket": "rare"}) == [
@@ -92,6 +94,7 @@ async def test_heartbeat_stores_the_health_report(
         "battery_percent": 55,
         "charging": True,
         "folders_ok": True,
+        "instapay_allowed": False,
         "exits": [{"at": datetime.now(UTC).isoformat(), "reason": "low_memory"}],
         "from_a_newer_app": "ignored",
     }
@@ -108,7 +111,7 @@ async def test_heartbeat_stores_the_health_report(
         assert row is not None and row.health is not None
         assert row.health["battery_percent"] == 55
         assert "from_a_newer_app" not in row.health
-        assert risks(row.health) == ["battery_restricted"]
+        assert risks(row.health) == ["instapay_off", "battery_restricted"]
 
 
 def test_warning_email_says_why_the_phone_is_silent() -> None:
