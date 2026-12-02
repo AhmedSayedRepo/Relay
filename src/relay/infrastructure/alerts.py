@@ -2,7 +2,8 @@
 evening and not the next day:
 
 - a receipt phone has not contacted Relay for over an hour in working hours
-  (app closed by battery saving, phone off or offline);
+  (app closed by battery saving, phone off or offline), or the bank SMS phone
+  for over 30 minutes (two missed check-ins, as the Bank SMS page shows);
 - an incoming bank SMS is over an hour old and no receipt matches it (the
   photo never reached Relay, or it is waiting in Review);
 - an old receipt shown again: its reference was already on a receipt from an
@@ -35,6 +36,7 @@ from relay.infrastructure.sms_verification_models import SmsVerificationRow
 
 WORK_STARTS, WORK_ENDS = 9, 23  # receipt hours, local time
 QUIET = timedelta(hours=1)  # how long before something counts as missing
+SMS_PHONE_QUIET = timedelta(minutes=30)  # bank SMS phone: two missed check-ins
 INSTAPAY_QUIET = timedelta(hours=3)  # bank SMS this old, still no notification
 INSTAPAY_STOPPED = 3  # bank SMS in a row, none with InstaPay, after some did
 SENT_KEY = "alerts_sent"
@@ -94,6 +96,41 @@ async def current_alerts(
                     "key": f"silent:{device_id}:{local.date().isoformat()}",
                     "kind": "silent_phone",
                     "device": str(name),
+                    "since": _aware(seen).isoformat() if seen else None,
+                    "health": summary(health),
+                }
+            )
+        # The bank SMS phone (sends SMS, never photos): a silent one means bank
+        # SMS and InstaPay notifications stop reaching Relay.
+        bank_phones = await session.execute(
+            select(
+                DeviceRow.id, DeviceRow.name, DeviceRow.last_seen_at, DeviceRow.health
+            ).where(
+                DeviceRow.status == DeviceStatus.ACTIVE,
+                DeviceRow.deleted_at.is_(None),
+                select(RawEventRow.id)
+                .where(
+                    RawEventRow.device_id == DeviceRow.id,
+                    RawEventRow.collector == "sms",
+                )
+                .exists(),
+                ~select(RawEventRow.id)
+                .where(
+                    RawEventRow.device_id == DeviceRow.id,
+                    RawEventRow.collector == "images",
+                )
+                .exists(),
+            )
+        )
+        for device_id, name, seen, health in bank_phones.all():
+            if seen is not None and moment - _aware(seen) < SMS_PHONE_QUIET:
+                continue
+            alerts.append(
+                {
+                    "key": f"silent:{device_id}:{local.date().isoformat()}",
+                    "kind": "silent_phone",
+                    "device": str(name),
+                    "bank": True,
                     "since": _aware(seen).isoformat() if seen else None,
                     "health": summary(health),
                 }
@@ -300,6 +337,12 @@ def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
         if since
         else "-"
     )
+    if alert["kind"] == "silent_phone" and alert.get("bank"):
+        return (
+            f"{alert['device']} (bank SMS phone): no contact since {at}, so bank "
+            "SMS and InstaPay notifications are not reaching Relay. Check it is on "
+            "and online, open Relay Bank SMS, and set its battery to Unrestricted."
+        )
     if alert["kind"] == "silent_phone":
         why = health_words(alert.get("health"))
         return (

@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from relay.domain.training import labels_from_resolution
 from relay.infrastructure.cli import auto_confirm, model_suggest
+from relay.infrastructure.models import DeviceRow
 from relay.infrastructure.processing_models import ReceiptCandidateRow
 from relay.infrastructure.text_recheck import VERSION, recipient_matches, signals
 from tests.test_events import provision
@@ -762,6 +763,17 @@ async def test_alerts_for_a_silent_phone_and_an_sms_without_receipt(
         noon = (_now() + timedelta(days=1)).replace(hour=13, minute=0)
         silent = await current_alerts(session, settings, noon)
         assert any(a["kind"] == "silent_phone" for a in silent)
+        # The bank SMS phone too, marked as such.
+        assert any(a["kind"] == "silent_phone" and a.get("bank") for a in silent)
+        assert any(a["kind"] == "silent_phone" and not a.get("bank") for a in silent)
+        # Seen 10 minutes ago: the bank SMS phone is fine.
+        for device in await session.scalars(
+            select(DeviceRow).where(DeviceRow.name == "SMS test device alert-sms-phone")
+        ):
+            device.last_seen_at = noon - timedelta(minutes=10)
+        await session.flush()
+        fine = await current_alerts(session, settings, noon)
+        assert not any(a["kind"] == "silent_phone" and a.get("bank") for a in fine)
         # At 3 AM nobody works: no silent-phone warning.
         night = (_now() + timedelta(days=1)).replace(hour=3, minute=0)
         assert not any(
