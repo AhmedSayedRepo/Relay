@@ -42,6 +42,11 @@ from relay.infrastructure.sms_verification_models import (
 from relay.infrastructure.tenancy import current_branch
 
 
+def _sender(payload: object) -> str | None:
+    sender = payload.get("sender") if isinstance(payload, dict) else None
+    return sender if isinstance(sender, str) else None
+
+
 def _amounts(resolution: object) -> frozenset[Decimal]:
     """Every amount the receipt shows: confirmed, or suggested by a reader."""
     fields = resolution.get("fields") if isinstance(resolution, dict) else None
@@ -270,7 +275,13 @@ class SqlSmsVerificationRepository:
             body = row.payload.get("body") if isinstance(row.payload, dict) else None
             if isinstance(body, str):
                 events.append(
-                    SmsEvent(row.id, row.device_id, aware(row.occurred_at), body)
+                    SmsEvent(
+                        row.id,
+                        row.device_id,
+                        aware(row.occurred_at),
+                        body,
+                        _sender(row.payload),
+                    )
                 )
         return events
 

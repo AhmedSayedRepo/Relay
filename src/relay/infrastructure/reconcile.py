@@ -40,7 +40,7 @@ def _show(value: Decimal | None) -> str:
 
 
 async def reconcile(settings: Settings, day: date) -> list[str]:
-    from relay.domain.sms_verification import SmsDirection, parse_bank_sms
+    from relay.domain.sms_verification import SmsDirection, parse_sms_payload
     from relay.infrastructure.cli import _text_amount
     from relay.infrastructure.email_settings import recipient
     from relay.infrastructure.text_recheck import VERSION, recipient_check
@@ -169,7 +169,7 @@ async def reconcile(settings: Settings, day: date) -> list[str]:
     lines.append("  time  amount       confirmed receipt")
     for event_id, occurred, payload in texts:
         body = payload.get("body") if isinstance(payload, dict) else None
-        parsed = parse_bank_sms(body) if isinstance(body, str) else None
+        parsed = parse_sms_payload(payload)
         if parsed is None:
             if isinstance(body, str) and any(ch.isdigit() for ch in body):
                 unread.append(f"  {clock(occurred)} {' '.join(body.split())[:140]}")

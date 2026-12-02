@@ -20,14 +20,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.relay.agent.BuildConfig
@@ -35,12 +38,14 @@ import com.relay.agent.R
 import com.relay.agent.data.InstaPayNotificationListener
 import com.relay.agent.data.KeepConnectedService
 import com.relay.agent.domain.AgentStatus
+import kotlinx.coroutines.delay
 
 /** A phone setting that stops Relay syncing in the background, worst first. */
 enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
     NOTIFICATIONS_OFF(R.string.check_notifications_title, R.string.check_notifications_body),
     SMS_OFF(R.string.check_sms_title, R.string.check_sms_body),
     INSTAPAY_OFF(R.string.check_instapay_title, R.string.check_instapay_body),
+    INSTAPAY_RECHECK(R.string.check_instapay_recheck_title, R.string.check_instapay_recheck_body),
     FOLDER_LOST(R.string.check_folder_title, R.string.check_folder_body),
     POWER_SAVE(R.string.check_power_save_title, R.string.check_power_save_body),
     BATTERY_RESTRICTED(R.string.check_battery_title, R.string.check_battery_body),
@@ -65,8 +70,14 @@ fun phoneProblems(context: Context): List<PhoneProblem> {
     if (!notificationsAllowed(context)) problems += PhoneProblem.NOTIFICATIONS_OFF
     // Asked on every opening until allowed: a phone left on an old version
     // must not stay silent about it (Relay also shows it on the portal).
-    if (!InstaPayNotificationListener.allowed(context) && BuildConfig.SMS_CAPTURE) {
-        problems += PhoneProblem.INSTAPAY_OFF
+    // After an update, also until the reader connects afresh.
+    if (BuildConfig.SMS_CAPTURE) {
+        val recheck = InstaPayRecheck.pending(context)
+        if (!InstaPayNotificationListener.allowed(context)) {
+            problems += PhoneProblem.INSTAPAY_OFF
+        } else if (recheck) {
+            problems += PhoneProblem.INSTAPAY_RECHECK
+        }
     }
     val power = context.getSystemService(PowerManager::class.java)
     if (power.isPowerSaveMode) problems += PhoneProblem.POWER_SAVE
@@ -85,6 +96,37 @@ fun phoneProblems(context: Context): List<PhoneProblem> {
     return problems
 }
 
+/**
+ * After every update of Relay Bank SMS, InstaPay's reader must connect again
+ * (access turned off and on, or first turned on) before the app is used: an
+ * update can leave access on but the reader unbound, and nothing then reaches
+ * Relay. Done once per version, when the reader connected after the question.
+ */
+object InstaPayRecheck {
+    private const val PREFS = "relay_instapay_recheck"
+    private const val DONE = "done_version"
+    private const val ASKED = "asked_version"
+    private const val ASKED_AT = "asked_at"
+
+    fun pending(context: Context): Boolean {
+        if (!BuildConfig.SMS_CAPTURE) return false
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val version = BuildConfig.VERSION_CODE
+        if (prefs.getInt(DONE, -1) == version) return false
+        if (prefs.getInt(ASKED, -1) != version) {
+            prefs.edit {
+                putInt(ASKED, version)
+                putLong(ASKED_AT, System.currentTimeMillis())
+            }
+        }
+        val askedAt = prefs.getLong(ASKED_AT, 0)
+        val fresh = InstaPayNotificationListener.connected(context) == true &&
+            InstaPayNotificationListener.connectedAt(context) > askedAt
+        if (fresh) prefs.edit { putInt(DONE, version) }
+        return !fresh
+    }
+}
+
 /** Notifications on for the app, and the "Relay is connected" channel not muted. */
 fun notificationsAllowed(context: Context): Boolean {
     val manager = NotificationManagerCompat.from(context)
@@ -98,7 +140,7 @@ fun notificationsAllowed(context: Context): Boolean {
  * On every return to the app (and so after every update), the first phone
  * setting or permission that would stop Relay, with a button to the exact
  * screen or question that fixes it. "Later" hides that one until the app is
- * opened again.
+ * opened again; InstaPay's question after an update has no "Later".
  */
 @Composable
 fun PhoneCheckPrompt(
@@ -130,9 +172,24 @@ fun PhoneCheckPrompt(
         permissionChanged()
     }
     val shown = problems.firstOrNull { it !in later } ?: return
-    val putOff = { later = later + shown }
+    val instaPay = shown == PhoneProblem.INSTAPAY_OFF || shown == PhoneProblem.INSTAPAY_RECHECK
+    val forced = instaPay && InstaPayRecheck.pending(context)
+    if (instaPay) {
+        // Closes by itself once the reader connects, back from Settings or not.
+        LaunchedEffect(shown) {
+            while (true) {
+                delay(1_000)
+                phone = phoneProblems(context)
+            }
+        }
+    }
+    val putOff = { if (!forced) later = later + shown }
     AlertDialog(
         onDismissRequest = putOff,
+        properties = DialogProperties(
+            dismissOnBackPress = !forced,
+            dismissOnClickOutside = !forced
+        ),
         title = { Text(stringResource(shown.title)) },
         text = { Text(stringResource(shown.body)) },
         confirmButton = {
@@ -144,17 +201,35 @@ fun PhoneCheckPrompt(
                     shown == PhoneProblem.FOLDER_LOST -> chooseFolder()
                     else -> fix(context, shown)
                 }
-            }) { Text(stringResource(R.string.check_fix)) }
+            }) {
+                Text(
+                    stringResource(
+                        when (shown) {
+                            PhoneProblem.INSTAPAY_OFF -> R.string.check_instapay_turn_on
+                            PhoneProblem.INSTAPAY_RECHECK -> R.string.check_instapay_open_access
+                            else -> R.string.check_fix
+                        }
+                    )
+                )
+            }
         },
         dismissButton = {
+            if (instaPay) {
+                // To check InstaPay's own notifications are on.
+                TextButton(onClick = { openInstaPayNotifications(context) }) {
+                    Text(stringResource(R.string.check_instapay_notifications))
+                }
+            }
             if (shown == PhoneProblem.INSTAPAY_OFF) {
                 // A greyed-out switch needs "Allow restricted settings" here first.
                 TextButton(onClick = { fix(context, shown, appInfo = true) }) {
                     Text(stringResource(R.string.check_instapay_app_info))
                 }
             }
-            TextButton(onClick = putOff) {
-                Text(stringResource(R.string.update_later))
+            if (!forced) {
+                TextButton(onClick = putOff) {
+                    Text(stringResource(R.string.update_later))
+                }
             }
         }
     )
@@ -180,6 +255,7 @@ private fun fix(context: Context, problem: PhoneProblem, appInfo: Boolean = fals
             open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
         PhoneProblem.INSTALLS_OFF ->
             open(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, app))
+        PhoneProblem.INSTAPAY_RECHECK -> openInstaPayAccess(context)
         PhoneProblem.INSTAPAY_OFF ->
             if (appInfo) {
                 open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
@@ -220,6 +296,23 @@ private fun open(context: Context, intent: Intent) {
         } catch (_: ActivityNotFoundException) {
             Unit
         }
+    }
+}
+
+/** InstaPay's own notification settings, else its App info, else the app list. */
+fun openInstaPayNotifications(context: Context) {
+    val app = InstaPayNotificationListener.instaPayPackage(context)
+    if (app == null) {
+        open(context, Intent(Settings.ACTION_APPLICATION_SETTINGS))
+        return
+    }
+    try {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, app)
+        )
+    } catch (_: ActivityNotFoundException) {
+        open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$app".toUri()))
     }
 }
 

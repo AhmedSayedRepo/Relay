@@ -65,6 +65,16 @@ class RelayApplication : Application() {
                     { InstaPayNotificationListener.allowed(this) }
                 } else {
                     null
+                },
+                instaPayConnected = if (BuildConfig.SMS_CAPTURE) {
+                    { InstaPayNotificationListener.connected(this) }
+                } else {
+                    null
+                },
+                instaPayLastSeen = if (BuildConfig.SMS_CAPTURE) {
+                    { InstaPayNotificationListener.lastSeen(this) }
+                } else {
+                    null
                 }
             ) { store.read().imageSources.map { it.treeUri } }::read
         )

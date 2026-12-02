@@ -554,7 +554,7 @@ class SqlOperationsRepository:
     async def _bank_sms_received(self, window: DateWindow) -> dict[str, JsonValue]:
         """Money the bank says arrived: incoming bank SMS in the range (when
         they reached the phone), summed per currency."""
-        from relay.domain.sms_verification import SmsDirection, parse_bank_sms
+        from relay.domain.sms_verification import SmsDirection, parse_sms_payload
 
         rows = list(
             await self.db.execute(
@@ -586,8 +586,7 @@ class SqlOperationsRepository:
         totals: dict[str, tuple[int, Decimal]] = {}
         unused: dict[str, tuple[int, Decimal]] = {}
         for event_id, payload, _ in rows:
-            body = payload.get("body") if isinstance(payload, dict) else None
-            parsed = parse_bank_sms(body) if isinstance(body, str) else None
+            parsed = parse_sms_payload(payload)
             if parsed is None or parsed.direction != SmsDirection.IN:
                 continue
             count, amount = totals.get(parsed.currency, (0, Decimal(0)))

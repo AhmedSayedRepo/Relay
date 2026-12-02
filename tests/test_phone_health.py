@@ -56,6 +56,11 @@ def test_risks_and_the_last_silence_are_kept() -> None:
     assert risks(report) == ["folder_lost", "battery_restricted", "battery_low"]
     assert risks({"sms_allowed": False})[0] == "sms_denied"
     assert risks({"sms_allowed": True, "instapay_allowed": False}) == ["instapay_off"]
+    # 0.9.9+: access on, but the reader not connected.
+    assert risks({"instapay_allowed": True, "instapay_connected": False}) == [
+        "instapay_disconnected"
+    ]
+    assert risks({"instapay_allowed": True, "instapay_connected": True}) == []
     assert risks({"instapay_allowed": True}) == []
     # Unrestricted, but rarely opened: no battery warning.
     assert risks({"battery_unrestricted": True, "standby_bucket": "rare"}) == []

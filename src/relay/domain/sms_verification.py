@@ -15,7 +15,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
+
+from relay.domain.events import INSTAPAY_SENDER
 
 WAITING_HOURS = 24
 MAX_SMS_SOURCES = 10
@@ -177,6 +180,19 @@ def _stated_time(text: str) -> datetime | None:
         return None
 
 
+def _amounts(text: str, patterns: Sequence[re.Pattern[str]] = _AMOUNTS) -> set[Decimal]:
+    """The distinct amounts in the text, balances left out."""
+    found: set[Decimal] = set()
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            if _BALANCE.search(text[: match.start()]):
+                continue
+            value = _decimal(match.group(1), match.group(2))
+            if value is not None:
+                found.add(value)
+    return found
+
+
 def _parse_generic(text: str) -> ParsedSms | None:
     """English or Arabic wording with one clear direction and one amount."""
     if _EXCLUDED.search(text):
@@ -186,31 +202,86 @@ def _parse_generic(text: str) -> ParsedSms | None:
         return None  # neither or both: unclear direction
     if money_out and not _INSTAPAY.search(text):
         return None  # a debit must say it is an InstaPay/IPN transfer
-    found: set[Decimal] = set()
-    for pattern in _AMOUNTS:
-        for match in pattern.finditer(text):
-            if _BALANCE.search(text[: match.start()]):
-                continue
-            value = _decimal(match.group(1), match.group(2))
-            if value is not None:
-                found.add(value)
+    found = _amounts(text)
     if len(found) != 1:
         return None
     direction = SmsDirection.OUT if money_out else SmsDirection.IN
     return ParsedSms(found.pop(), "EGP", direction, _stated_time(text))
 
 
-def parse_bank_sms(body: str) -> ParsedSms | None:
+# InstaPay app notifications come from the InstaPay app itself (the phone checks
+# the app), so their wording may change without notice: one amount is enough,
+# money in unless the text says it went out. Requests, failures and offers are
+# not transfers.
+_NOTICE_SKIP = re.compile(
+    r"request|طلب|fail|فشل|declin|rejected|مرفوض|رفض|cash\s?back|كاش\s?باك|"
+    r"reminder|تذكير",
+    re.I,
+)
+_NOTICE_OUT = re.compile(
+    r"\bsent\b|\bpaid\b|transferred to|you transferred|دفعت|حولت|حوّلت|أرسلت|ارسلت|"
+    r"تم الدفع|تم ارسال|تم إرسال",
+    re.I,
+)
+_NOTICE_IN = re.compile(
+    r"sent you|transferred to you|to your account|أرسل لك|ارسل لك|حول لك|حوّل لك|"
+    r"بعت لك|بعتلك|لحسابك|إلى حسابك|الى حسابك",
+    re.I,
+)
+# Without a currency, only a number with two decimals ("500.00") is an amount.
+_PLAIN_AMOUNT = re.compile(
+    r"(?<![\d.,:/-])(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d.,:/-])"
+)
+
+
+def _parse_notice(text: str) -> ParsedSms | None:
+    if _EXCLUDED.search(text) or _NOTICE_SKIP.search(text):
+        return None
+    if _IN_WORDS.search(text) or _NOTICE_IN.search(text):
+        if _OUT_WORDS.search(text):
+            return None  # contradictory wording; never guess
+        direction = SmsDirection.IN
+    elif _OUT_WORDS.search(text) or _NOTICE_OUT.search(text):
+        direction = SmsDirection.OUT
+    else:
+        direction = SmsDirection.IN
+    found = _amounts(text) or _amounts(text, (_PLAIN_AMOUNT,))
+    if len(found) != 1:
+        return None
+    return ParsedSms(found.pop(), "EGP", direction, _stated_time(text))
+
+
+def parse_bank_sms(body: str, sender: str | None = None) -> ParsedSms | None:
     """Read amount, direction and stated time from an InstaPay bank SMS.
 
     Strict on purpose: unknown wording, contradictory direction, or more than
     one candidate amount (balances are ignored) yields None, which can never
-    verify a receipt.
+    verify a receipt. An InstaPay app notification (sender InstaPay) needs
+    only one clear amount.
     """
     if not body or len(body) > 1000:
         return None
     text = body.translate(_DIGITS)
-    return _parse_ipn(text) or _parse_generic(text)
+    parsed = _parse_ipn(text) or _parse_generic(text)
+    if parsed is None and sender == INSTAPAY_SENDER:
+        return _parse_notice(text)
+    return parsed
+
+
+def mentions_instapay(body: str) -> bool:
+    """A bank SMS that says it is an InstaPay transfer: InstaPay's own
+    notification should come with it."""
+    return bool(_INSTAPAY.search(body) or _IPN.search(body))
+
+
+def parse_sms_payload(payload: Any) -> ParsedSms | None:
+    """parse_bank_sms on a stored SMS event's payload ({"sender", "body"})."""
+    if not isinstance(payload, dict):
+        return None
+    body, sender = payload.get("body"), payload.get("sender")
+    if not isinstance(body, str):
+        return None
+    return parse_bank_sms(body, sender if isinstance(sender, str) else None)
 
 
 def window_bounds(

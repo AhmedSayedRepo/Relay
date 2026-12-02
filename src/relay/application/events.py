@@ -42,7 +42,7 @@ class EventService:
         """The other record of the same incoming transfer: for an InstaPay
         notification, its bank SMS; for a bank SMS, the InstaPay notification
         of the same amount within half an hour."""
-        parsed = parse_bank_sms(body)
+        parsed = parse_bank_sms(body, sender)
         if parsed is None or parsed.direction != SmsDirection.IN:
             return None
         notification = sender == INSTAPAY_SENDER
@@ -51,7 +51,7 @@ class EventService:
         ):
             if (other_sender == INSTAPAY_SENDER) == notification:
                 continue
-            other = parse_bank_sms(other_body)
+            other = parse_bank_sms(other_body, other_sender)
             if (
                 other is not None
                 and other.direction == SmsDirection.IN

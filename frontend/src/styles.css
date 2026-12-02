@@ -607,9 +607,9 @@ td { font-variant-numeric: tabular-nums; }
 .alerts-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; max-height: 26rem; overflow-y: auto; overscroll-behavior: contain; padding-inline-end: .2rem; }
 /* One colour per alert kind (light / dark), on the item, its icon, label and filter chip. */
 .tone-silent_phone { --tone: #b3261e; } .tone-no_instapay { --tone: #0f766e; } .tone-old_receipt { --tone: #a8236a; }
-.tone-rejected_with_sms { --tone: #6a43c0; } .tone-sms_without_receipt { --tone: #1f5fa8; } .tone-old_app { --tone: #5b6b70; }
+.tone-rejected_with_sms { --tone: #6a43c0; } .tone-sms_without_receipt { --tone: #1f5fa8; } .tone-old_app { --tone: #5b6b70; } .tone-receipt_without_sms { --tone: #4f7a12; }
 :root[data-theme="dark"] .tone-silent_phone { --tone: #ff9c8c; } :root[data-theme="dark"] .tone-no_instapay { --tone: #5fd4c4; } :root[data-theme="dark"] .tone-old_receipt { --tone: #f39ac6; }
-:root[data-theme="dark"] .tone-rejected_with_sms { --tone: #bba3f5; } :root[data-theme="dark"] .tone-sms_without_receipt { --tone: #8fbcf5; } :root[data-theme="dark"] .tone-old_app { --tone: #a9b8bc; }
+:root[data-theme="dark"] .tone-rejected_with_sms { --tone: #bba3f5; } :root[data-theme="dark"] .tone-sms_without_receipt { --tone: #8fbcf5; } :root[data-theme="dark"] .tone-old_app { --tone: #a9b8bc; } :root[data-theme="dark"] .tone-receipt_without_sms { --tone: #b6dc74; }
 .alert-item { display: flex; align-items: flex-start; gap: .7rem; padding: .7rem .8rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--tone) 7%, var(--surface)); border: 1px solid color-mix(in srgb, var(--tone) 20%, transparent); border-inline-start: 4px solid var(--tone); }
 .alert-icon { display: grid; place-items: center; width: 2rem; height: 2rem; flex: none; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 13%, var(--surface)); }
 .alert-item > div { display: grid; gap: .1rem; min-width: 0; }

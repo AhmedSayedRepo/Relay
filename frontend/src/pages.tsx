@@ -66,7 +66,7 @@ function MetricCard({ to, tone = "", label, value, hint, tip, filters }: { to: s
   return to ? <Link className={"metric metric-link " + tone} to={to} title={tip} onClick={() => { if (filters) presetFilters(filters); }}>{body}</Link> : <article className={"metric " + tone} title={tip}>{body}</article>;
 }
 
-type Alert = { key: string; kind: "silent_phone" | "sms_without_receipt" | "old_receipt" | "old_app" | "rejected_with_sms" | "no_instapay"; count?: number; version?: string; latest?: string; id?: string; device?: string; amount?: string | null; currency?: string; reference?: string | null; since?: string | null; health?: PhoneHealth | null; reason?: "reference" | "date" | null; paid_on?: string | null; first_seen?: string | null; access_off?: boolean; stopped?: boolean; bank?: boolean };
+type Alert = { key: string; kind: "silent_phone" | "sms_without_receipt" | "old_receipt" | "old_app" | "rejected_with_sms" | "no_instapay" | "receipt_without_sms"; count?: number; version?: string; latest?: string; id?: string; device?: string; amount?: string | null; currency?: string; reference?: string | null; since?: string | null; health?: PhoneHealth | null; reason?: "reference" | "date" | null; paid_on?: string | null; first_seen?: string | null; access_off?: boolean; disconnected?: boolean; missing?: boolean; stopped?: boolean; bank?: boolean };
 
 const cairoDay = (iso: string, locale: Locale) => new Date(iso).toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "Africa/Cairo" });
 const cairoClock = (iso: string | null | undefined, locale: Locale) => iso ? new Date(iso).toLocaleTimeString(locale === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" }) : "";
@@ -98,8 +98,8 @@ const freshness = (iso: string | null | undefined) => !iso ? "never" : Date.now(
 // the review workload. Always "today", whatever range the dashboard shows.
 // Each kind has its own colour, icon and short label, most urgent first, so a
 // long list can be read (and filtered) at a glance.
-const ALERT_ORDER: Alert["kind"][] = ["silent_phone", "no_instapay", "old_receipt", "rejected_with_sms", "sms_without_receipt", "old_app"];
-const ALERT_ICON: Record<Alert["kind"], IconName> = { silent_phone: "devices", no_instapay: "bankSms", old_receipt: "review", rejected_with_sms: "rejected", sms_without_receipt: "bankSms", old_app: "download" };
+const ALERT_ORDER: Alert["kind"][] = ["silent_phone", "no_instapay", "receipt_without_sms", "old_receipt", "rejected_with_sms", "sms_without_receipt", "old_app"];
+const ALERT_ICON: Record<Alert["kind"], IconName> = { silent_phone: "devices", no_instapay: "bankSms", receipt_without_sms: "transactions", old_receipt: "duplicates", rejected_with_sms: "rejected", sms_without_receipt: "bankSms", old_app: "download" };
 function Alerts({ token }: { token: string }) {
   const { locale, messages: m } = useI18n(); const d = m.dashboard;
   const loaded = useApi<{ alerts: Alert[] }>("/alerts", token, true).data?.alerts;
@@ -114,8 +114,11 @@ function Alerts({ token }: { token: string }) {
       case "silent_phone": return [<bdi>{item.device}</bdi>, <>{item.since ? formatMessage(item.bank ? d.alertSilentBankMeta : d.alertSilentMeta, { time: clock(item) }) : d.alertSilentNeverMeta}{phoneNotes(item.health, d, locale).map((note) => <small key={note} className="health-note">{note}</small>)}</>, item.bank ? d.alertSilentBankTip : d.alertSilentTip];
       case "no_instapay": return item.access_off
         ? [<bdi>{item.device}</bdi>, d.alertInstapayOffMeta, d.alertInstapayOffTip]
+        : item.disconnected ? [<bdi>{item.device}</bdi>, d.alertInstapayDisconnectedMeta, d.alertInstapayReconnectTip]
+        : item.missing ? [d.alertInstapayMissingTitle, formatMessage(d.alertInstapayMissingMeta, { count: String(item.count ?? 0), time: clock(item) }), d.alertInstapayReconnectTip]
         : [item.stopped ? d.alertInstapayStoppedTitle : d.alertNoInstapayTitle, item.stopped ? formatMessage(d.alertInstapayStoppedMeta, { count: String(item.count ?? 0), time: clock(item) }) : formatMessage(d.alertNoInstapayMeta, { count: String(item.count ?? 0) }), d.alertNoInstapayTip];
       case "old_receipt": return [<Link to={"/transactions/" + item.id}><Bidi>{item.amount ? money(item) : d.alertOldTitle}</Bidi></Link>, <>{formatMessage(d.alertOldMeta, { phone: item.device ?? "", time: clock(item) })}{item.reason === "reference" && item.first_seen ? " · " + formatMessage(d.alertOldReference, { day: cairoDay(item.first_seen, locale) }) : item.paid_on ? " · " + formatMessage(d.alertOldDate, { day: cairoDay(item.paid_on + "T12:00:00Z", locale) }) : null}</>, d.alertOldTip];
+      case "receipt_without_sms": return [<Link to={"/transactions/" + item.id}><Bidi>{item.amount ? money(item) : d.alertNoSmsTitle}</Bidi></Link>, formatMessage(d.alertNoSmsMeta, { phone: item.device ?? "", time: clock(item) }), d.alertNoSmsTip];
       case "rejected_with_sms": return [<Link to={"/transactions/" + item.id}><Bidi>{money(item)}</Bidi></Link>, formatMessage(d.alertRejectedMeta, { time: clock(item) }), <Link to="/rejected">{d.alertRejectedTip}</Link>];
       case "old_app": return [<bdi>{item.device}</bdi>, formatMessage(d.alertOldAppMeta, { version: item.version ?? "", latest: item.latest ?? "" }), <a href={locale === "en" ? LANDING + "en/" : LANDING} target="_blank" rel="noopener noreferrer">{d.alertOldAppTip}</a>];
       default: return [<Bidi>{money(item)}</Bidi>, formatMessage(d.alertSmsMeta, { time: clock(item) }), d.alertSmsTip];
