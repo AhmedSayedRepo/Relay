@@ -3,9 +3,13 @@ package com.relay.agent.data
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.os.Process
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import com.relay.agent.BuildConfig
 import com.relay.agent.RelayApplication
 import com.relay.agent.domain.CollectionOutcome
@@ -20,17 +24,31 @@ import kotlinx.coroutines.launch
  */
 class InstaPayNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
+        // Proof that the reader really works (reported to Relay, and what the
+        // check after an update waits for), not only that access is on.
+        live = true
+        prefs(applicationContext).edit { putLong(CONNECTED_AT, System.currentTimeMillis()) }
         // Notifications still shown from before the app was running.
         runCatching { activeNotifications }.getOrNull()?.forEach(::read)
     }
 
     override fun onListenerDisconnected() {
+        live = false
         // Some phones drop the listener (after an update, under memory
         // pressure) while access stays on: ask Android to connect it again.
         rebind(applicationContext)
     }
 
-    override fun onNotificationPosted(notification: StatusBarNotification) = read(notification)
+    override fun onNotificationPosted(notification: StatusBarNotification) {
+        if (notification.packageName.contains("instapay", ignoreCase = true)) {
+            // Any InstaPay notification, sent or not: shows the reader works.
+            prefs(applicationContext).edit {
+                putLong(LAST_SEEN, System.currentTimeMillis())
+                putString(PACKAGE, notification.packageName)
+            }
+        }
+        read(notification)
+    }
 
     private fun read(notification: StatusBarNotification) {
         val text = moneyReceived(notification) ?: return
@@ -42,6 +60,47 @@ class InstaPayNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        private const val PREFS = "relay_instapay"
+        private const val CONNECTED_AT = "connected_at"
+        private const val LAST_SEEN = "last_seen"
+        private const val PACKAGE = "package"
+
+        private fun prefs(context: Context) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        // Connected in this process: a reader left unbound after an update or
+        // a crash is not connected, whatever was true before.
+        @Volatile private var live = false
+
+        /**
+         * Whether the reader is connected now; null in the first minutes after
+         * the app starts, while Android may still be connecting it.
+         */
+        fun connected(context: Context): Boolean? = when {
+            !allowed(context) -> false
+            live -> true
+            SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() < SETTLE_MS -> null
+            else -> false
+        }
+        private const val SETTLE_MS = 3 * 60 * 1000L
+
+        /** When the reader last connected, in epoch milliseconds; 0 if never. */
+        fun connectedAt(context: Context): Long = prefs(context).getLong(CONNECTED_AT, 0)
+
+        /** When any InstaPay notification last came, in epoch milliseconds. */
+        fun lastSeen(context: Context): Long? =
+            prefs(context).getLong(LAST_SEEN, 0).takeIf { it > 0 }
+
+        /** InstaPay's package, as seen on its notifications, else as installed. */
+        fun instaPayPackage(context: Context): String? =
+            prefs(context).getString(PACKAGE, null) ?: runCatching {
+                context.packageManager.queryIntentActivities(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                    0
+                ).map { it.activityInfo.packageName }
+                    .firstOrNull { it.contains("instapay", ignoreCase = true) }
+            }.getOrNull()
+
         // One-time codes and passwords are never sent.
         private val SECRET = Regex(
             "OTP|one[- ]time|verification code|password|\\bPIN\\b|" +

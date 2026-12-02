@@ -141,6 +141,11 @@
     <string name="check_instapay_title">Relay مش قادر يقرا إشعارات انستاباي</string>
     <string name="check_instapay_body">فعّل الوصول للإشعارات لـ Relay Bank SMS علشان يقرا إشعارات انستاباي بتاعة «استلام فلوس». لو المفتاح رمادي ومش بيتفعّل: افتح معلومات التطبيق، دوس على ⋮، واختار «السماح بالإعدادات المقيدة»، وبعدين جرّب تاني.</string>
     <string name="check_instapay_app_info">معلومات التطبيق</string>
+    <string name="check_instapay_recheck_title">اتأكد من إشعارات إنستاباي</string>
+    <string name="check_instapay_recheck_body">بعد كل تحديث: دوس «افتح الإذن»، اقفل الوصول للإشعارات لـ Relay Bank SMS وافتحه تاني، وارجع هنا. الرسالة دي هتقفل لوحدها أول ما Relay يرجع يقرا إشعارات إنستاباي.</string>
+    <string name="check_instapay_open_access">افتح الإذن</string>
+    <string name="check_instapay_turn_on">فعّل</string>
+    <string name="check_instapay_notifications">إشعارات إنستاباي</string>
     <string name="check_sms_title">Relay مش قادر يقرا رسايل البنك</string>
     <string name="check_sms_body">اسمح لـ Relay Bank SMS يستقبل ويقرا الرسايل علشان يشوف رسايل البنك. لو أندرويد ماسألش: افتح معلومات التطبيق ← الأذونات ← الرسائل ← سماح.</string>
     <string name="check_folder_title">Relay فقد الوصول لفولدر الإيصالات</string>

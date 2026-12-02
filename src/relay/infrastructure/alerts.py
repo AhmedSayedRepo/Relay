@@ -39,6 +39,11 @@ QUIET = timedelta(hours=1)  # how long before something counts as missing
 SMS_PHONE_QUIET = timedelta(minutes=30)  # bank SMS phone: two missed check-ins
 INSTAPAY_QUIET = timedelta(hours=3)  # bank SMS this old, still no notification
 INSTAPAY_STOPPED = 3  # bank SMS in a row, none with InstaPay, after some did
+# A bank SMS that says it is an InstaPay transfer, still without InstaPay's own
+# notification this long after: the second source is not working.
+INSTAPAY_MISSING = timedelta(minutes=10)
+# A receipt from a phone with a bank SMS phone, still without its SMS.
+RECEIPT_WITHOUT_SMS = timedelta(minutes=15)
 SENT_KEY = "alerts_sent"
 
 
@@ -173,13 +178,18 @@ async def current_alerts(
             DeviceRow.status == DeviceStatus.ACTIVE, DeviceRow.deleted_at.is_(None)
         )
     ):
-        if isinstance(health, dict) and health.get("instapay_allowed") is False:
+        if not isinstance(health, dict):
+            continue
+        # Access off, or (0.9.9+) access on but the reader not connected.
+        off = health.get("instapay_allowed") is False
+        if off or health.get("instapay_connected") is False:
             alerts.append(
                 {
                     "key": f"instapay_off:{device_id}:{local.date().isoformat()}",
                     "kind": "no_instapay",
                     "device": str(name),
-                    "access_off": True,
+                    "access_off": off,
+                    "disconnected": not off,
                     "since": None,
                 }
             )
@@ -210,6 +220,9 @@ async def current_alerts(
     for candidate_id, created, resolution, device in old.all():
         alerts.append(_old_receipt(candidate_id, created, resolution, device))
 
+    for item in await _receipts_without_sms(session, midnight, moment):
+        alerts.append(item)
+
     from relay.infrastructure.set_aside import rejected_with_sms
 
     for item in await rejected_with_sms(session, local.date(), zone):
@@ -230,11 +243,20 @@ async def current_alerts(
 async def _no_instapay(
     session: AsyncSession, midnight: datetime, moment: datetime
 ) -> dict[str, Any] | None:
-    """Bank SMS today, the first over INSTAPAY_QUIET old, and not one InstaPay
-    notification (alone or seen with an SMS): its notification access is off.
-    Also when InstaPay came earlier today but stopped: INSTAPAY_STOPPED or
-    more bank SMS since the last one, the first of them INSTAPAY_QUIET old
-    (an older app that cannot say its access went off)."""
+    """InstaPay is not working as the second source:
+    - a bank SMS that says it is an InstaPay transfer has had no InstaPay
+      notification for INSTAPAY_MISSING (``missing``);
+    - or bank SMS today, the first over INSTAPAY_QUIET old, and not one InstaPay
+      notification (alone or seen with an SMS);
+    - or InstaPay came earlier today but stopped: INSTAPAY_STOPPED or more bank
+      SMS since the last one, the first of them INSTAPAY_QUIET old.
+    Cleared once a newer SMS comes with its notification."""
+    from relay.domain.sms_verification import (
+        SmsDirection,
+        mentions_instapay,
+        parse_sms_payload,
+    )
+
     rows = (
         await session.execute(
             select(
@@ -249,6 +271,28 @@ async def _no_instapay(
         default=-1,
     )
     bank = rows[last + 1 :]
+    missing = []
+    for occurred, payload, _ in bank:
+        body = payload.get("body") if isinstance(payload, dict) else None
+        parsed = parse_sms_payload(payload)
+        if (
+            isinstance(body, str)
+            and parsed is not None
+            and parsed.direction == SmsDirection.IN
+            and mentions_instapay(body)
+            and moment - _aware(occurred) >= INSTAPAY_MISSING
+        ):
+            missing.append(_aware(occurred))
+    if missing:
+        return {
+            # A new episode later in the day is emailed again.
+            "key": f"no_instapay:{missing[0].isoformat()}",
+            "kind": "no_instapay",
+            "count": len(missing),
+            "since": missing[0].isoformat(),
+            "stopped": last >= 0,
+            "missing": True,
+        }
     if not bank or (last >= 0 and len(bank) < INSTAPAY_STOPPED):
         return None
     first = _aware(bank[0][0])
@@ -261,6 +305,64 @@ async def _no_instapay(
         "since": first.isoformat(),
         "stopped": last >= 0,
     }
+
+
+async def _receipts_without_sms(
+    session: AsyncSession, midnight: datetime, moment: datetime
+) -> list[dict[str, Any]]:
+    """Receipts today, waiting for review RECEIPT_WITHOUT_SMS after they came,
+    from a phone whose receipts are checked against a bank SMS phone, and no
+    bank SMS matched: check InstaPay before confirming."""
+    from relay.domain.review_categories import suggestion
+    from relay.infrastructure.bank_accounts import sms_phones_by_device
+
+    checked = {
+        device
+        for device, phones in (await sms_phones_by_device(session)).items()
+        if phones
+    }
+    if not checked:
+        return []
+    matched = select(SmsVerificationRow.candidate_id).where(
+        SmsVerificationRow.sms_event_id.is_not(None)
+    )
+    rows = await session.execute(
+        select(
+            ReceiptCandidateRow.id,
+            ReceiptCandidateRow.created_at,
+            ReceiptCandidateRow.resolution_result,
+            DeviceRow.name,
+        )
+        .join(DeviceRow, DeviceRow.id == ReceiptCandidateRow.device_id)
+        .where(
+            ReceiptCandidateRow.review_status == "NEEDS_REVIEW",
+            ReceiptCandidateRow.hidden_reason.is_(None),
+            ReceiptCandidateRow.device_id.in_(checked),
+            ReceiptCandidateRow.created_at >= midnight.astimezone(UTC),
+            ReceiptCandidateRow.created_at < moment - RECEIPT_WITHOUT_SMS,
+            ReceiptCandidateRow.id.not_in(matched),
+        )
+        .order_by(ReceiptCandidateRow.created_at)
+    )
+    found = []
+    for candidate_id, created, resolution, device in rows.all():
+        resolution = resolution if isinstance(resolution, dict) else {}
+        if resolution.get("old_receipt"):
+            continue  # its own alert
+        fields = resolution.get("fields")
+        fields = fields if isinstance(fields, dict) else {}
+        found.append(
+            {
+                "key": f"no_sms:{candidate_id}",
+                "kind": "receipt_without_sms",
+                "id": str(candidate_id),
+                "device": str(device),
+                "amount": suggestion(fields.get("amount")),
+                "currency": suggestion(fields.get("currency")) or "EGP",
+                "since": _aware(created).isoformat(),
+            }
+        )
+    return found
 
 
 def _instapay(payload: Any, metadata: Any) -> bool:
@@ -365,6 +467,25 @@ def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
             f"Relay Bank SMS on {alert['device']} can no longer read InstaPay "
             "notifications: open it on the phone and turn on notification access "
             "(if the switch is grey: App info > ⋮ > Allow restricted settings)."
+        )
+    if alert["kind"] == "no_instapay" and alert.get("disconnected"):
+        return (
+            f"Relay Bank SMS on {alert['device']} has notification access but its "
+            "InstaPay reader is not connected. On the phone, turn Relay Bank SMS's "
+            "notification access off and on again."
+        )
+    if alert["kind"] == "no_instapay" and alert.get("missing"):
+        return (
+            f"InstaPay is not confirming: {alert['count']} InstaPay bank SMS since "
+            f"{at} came without InstaPay's notification. On the bank SMS phone, "
+            "open Relay Bank SMS, turn its notification access off and on, and "
+            "check InstaPay's own notifications are on."
+        )
+    if alert["kind"] == "receipt_without_sms":
+        return (
+            f"Receipt {_money(alert)} from {alert['device']} at {at}: no bank SMS "
+            "after 15 minutes. Check in the InstaPay app that the money arrived "
+            "before confirming it."
         )
     if alert["kind"] == "no_instapay" and alert.get("stopped"):
         return (

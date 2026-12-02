@@ -268,6 +268,12 @@ def parse_bank_sms(body: str, sender: str | None = None) -> ParsedSms | None:
     return parsed
 
 
+def mentions_instapay(body: str) -> bool:
+    """A bank SMS that says it is an InstaPay transfer: InstaPay's own
+    notification should come with it."""
+    return bool(_INSTAPAY.search(body) or _IPN.search(body))
+
+
 def parse_sms_payload(payload: Any) -> ParsedSms | None:
     """parse_bank_sms on a stored SMS event's payload ({"sender", "body"})."""
     if not isinstance(payload, dict):

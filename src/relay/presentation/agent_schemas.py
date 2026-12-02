@@ -99,6 +99,10 @@ class PhoneHealth(BaseModel):
     folders_ok: bool | None = None
     sms_allowed: bool | None = None
     instapay_allowed: bool | None = None  # Relay Bank SMS 0.9.4+
+    # Relay Bank SMS 0.9.9+: the notification reader is really connected, and
+    # when it last saw any InstaPay notification.
+    instapay_connected: bool | None = None
+    instapay_last_seen: datetime | None = None
     android: int | None = Field(default=None, ge=0, le=1000)
     maker: str | None = Field(default=None, max_length=40)
     exits: list[ExitReport] = Field(default_factory=list, max_length=10)

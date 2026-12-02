@@ -27,6 +27,10 @@ class PhoneHealthReader(
     private val smsAllowed: (() -> Boolean)? = null,
     /** Relay Bank SMS only: whether InstaPay's notifications may be read. */
     private val instaPayAllowed: (() -> Boolean)? = null,
+    /** Relay Bank SMS only: whether the InstaPay reader is really connected. */
+    private val instaPayConnected: (() -> Boolean?)? = null,
+    /** Relay Bank SMS only: when any InstaPay notification last came. */
+    private val instaPayLastSeen: (() -> Long?)? = null,
     private val folders: suspend () -> List<String>
 ) {
     suspend fun read(): JsonObject {
@@ -51,6 +55,8 @@ class PhoneHealthReader(
             put("folders_ok", chosen.all { it.toUri() in granted })
             smsAllowed?.let { put("sms_allowed", it()) }
             instaPayAllowed?.let { put("instapay_allowed", it()) }
+            instaPayConnected?.invoke()?.let { put("instapay_connected", it) }
+            instaPayLastSeen?.invoke()?.let { put("instapay_last_seen", iso(it)) }
             CrashLog.last(context)?.let { put("last_crash", it) }
             put("android", Build.VERSION.SDK_INT)
             put("maker", Build.MANUFACTURER.take(40))

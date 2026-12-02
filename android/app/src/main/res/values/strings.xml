@@ -146,6 +146,11 @@
     <string name="check_instapay_title">Relay can’t read InstaPay notifications</string>
     <string name="check_instapay_body">Turn on notification access for Relay Bank SMS so it reads InstaPay’s “money received” notifications. If the switch is greyed out: open App info, tap ⋮, choose “Allow restricted settings”, then try again.</string>
     <string name="check_instapay_app_info">App info</string>
+    <string name="check_instapay_recheck_title">Check InstaPay notifications</string>
+    <string name="check_instapay_recheck_body">After every update: tap “Open access”, turn notification access for Relay Bank SMS off, then on again, and come back. This closes by itself once Relay is reading InstaPay notifications again.</string>
+    <string name="check_instapay_open_access">Open access</string>
+    <string name="check_instapay_turn_on">Turn on</string>
+    <string name="check_instapay_notifications">InstaPay notifications</string>
     <string name="check_sms_title">Relay can’t read the bank SMS</string>
     <string name="check_sms_body">Allow Relay Bank SMS to receive and read SMS so it sees the bank’s messages. If Android doesn’t ask, open App info → Permissions → SMS → Allow.</string>
     <string name="check_folder_title">Relay lost access to the receipts folder</string>
