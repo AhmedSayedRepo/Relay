@@ -20,6 +20,7 @@ class SmsEvent:
     device_id: UUID
     occurred_at: datetime
     body: str
+    sender: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

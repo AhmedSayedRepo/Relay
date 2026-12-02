@@ -76,7 +76,7 @@ async def day_sms(
 ) -> list[dict[str, Any]]:
     """Incoming bank SMS that day (local time), each with the receipt it
     confirmed (``used_by``), or None while unused."""
-    from relay.domain.sms_verification import SmsDirection, parse_bank_sms
+    from relay.domain.sms_verification import SmsDirection, parse_sms_payload
 
     start = datetime.combine(day, time.min, zone).astimezone(UTC)
     rows = await session.execute(
@@ -97,8 +97,7 @@ async def day_sms(
     }
     found = []
     for event_id, occurred, payload in events:
-        body = payload.get("body") if isinstance(payload, dict) else None
-        parsed = parse_bank_sms(body) if isinstance(body, str) else None
+        parsed = parse_sms_payload(payload)
         if parsed is None or parsed.direction != SmsDirection.IN:
             continue
         moment = occurred if occurred.tzinfo else occurred.replace(tzinfo=UTC)

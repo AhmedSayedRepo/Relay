@@ -112,3 +112,52 @@ def test_the_source_says_who_showed_the_transfer() -> None:
     assert sms_source("CIB", False) == "bank"
     assert sms_source("CIB", True) == "both"
     assert sms_source("InstaPay", False) == "instapay"
+
+
+def test_an_instapay_notice_needs_only_one_clear_amount() -> None:
+    from decimal import Decimal
+
+    from relay.domain.sms_verification import SmsDirection, parse_bank_sms
+
+    def read(body: str, sender: str | None = "InstaPay"):
+        parsed = parse_bank_sms(body, sender)
+        return None if parsed is None else (parsed.amount, parsed.direction)
+
+    money_in = SmsDirection.IN
+    # New wording without a "received" word still counts, from InstaPay only.
+    assert read("تم تحويل 500 جنيه إلى حسابك من أحمد") == (Decimal("500.00"), money_in)
+    assert read("Ahmed → you: EGP 1,250.50") == (Decimal("1250.50"), money_in)
+    assert read("Ahmed → you: 1,250.50") == (Decimal("1250.50"), money_in)
+    assert read("تم تحويل 500 جنيه إلى حسابك من أحمد", "CIB") is None
+    # Money out, requests, failures and unclear amounts are not money in.
+    assert read("You sent 300.00 EGP to Ahmed")[1] == SmsDirection.OUT
+    assert read("حولت 300 جنيه لأحمد")[1] == SmsDirection.OUT
+    assert read("Ahmed sent you 300.00 EGP") == (Decimal("300.00"), money_in)
+    assert read("أحمد حول لك 300 جنيه") == (Decimal("300.00"), money_in)
+    assert read("Ahmed requested 300.00 EGP from you") is None
+    assert read("طلب دفع 300 جنيه من أحمد") is None
+    assert read("Transfer of 300.00 EGP failed") is None
+    assert read("Ahmed sent you money") is None
+    assert read("500 EGP from Ahmed, 20 EGP cashback") is None
+    assert read("Transfer 12:30 on 1/12/2026 ref 4455") is None
+    # The usual wording reads as before.
+    assert read(NOTICE) == (Decimal("820.00"), money_in)
+
+
+@pytest.mark.asyncio
+async def test_a_reworded_notice_still_pairs_with_its_sms(client, auth_headers):
+    device, bundle = await provision(client, auth_headers, "instapay-phone-4")
+    now = datetime.now(UTC)
+    await _send(
+        client, bundle, sender="ALERT-QNB", body=SMS, rule="generic-alert", moment=now
+    )
+    status = await _send(
+        client,
+        bundle,
+        sender="InstaPay",
+        body="تم تحويل 820.00 جنيه إلى حسابك من أحمد",
+        rule="instapay-app",
+        moment=now + timedelta(minutes=1),
+    )
+    assert status == "duplicate"
+    assert await _bodies(client, auth_headers, device) == [SMS]

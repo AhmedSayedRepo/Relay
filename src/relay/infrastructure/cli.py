@@ -329,7 +329,7 @@ async def pair_instapay(database: Database, settings: Settings, day: date) -> in
     are folded into that SMS, which is then marked as seen by InstaPay too."""
     from relay.application.events import TWIN_WINDOW
     from relay.domain.events import INSTAPAY_SENDER
-    from relay.domain.sms_verification import SmsDirection, parse_bank_sms
+    from relay.domain.sms_verification import SmsDirection, parse_sms_payload
     from relay.infrastructure.event_repository import SqlEventRepository
 
     zone = ZoneInfo(settings.receipt_timezone)
@@ -356,8 +356,7 @@ async def pair_instapay(database: Database, settings: Settings, day: date) -> in
         ).all()
 
         def amount(payload: Any) -> Decimal | None:
-            body = payload.get("body") if isinstance(payload, dict) else None
-            parsed = parse_bank_sms(str(body)) if body else None
+            parsed = parse_sms_payload(payload)
             ok = parsed is not None and parsed.direction == SmsDirection.IN
             return parsed.amount if parsed is not None and ok else None
 

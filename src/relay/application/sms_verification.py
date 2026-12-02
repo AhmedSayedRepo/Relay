@@ -44,7 +44,7 @@ FOLDER_AFTER = timedelta(minutes=10)
 def _facts(events: list[SmsEvent]) -> list[SmsFacts]:
     facts = []
     for event in events:
-        parsed = parse_bank_sms(event.body)
+        parsed = parse_bank_sms(event.body, event.sender)
         if parsed is not None:
             facts.append(
                 SmsFacts(
@@ -153,7 +153,7 @@ class SmsVerificationService:
             since - timedelta(days=1), until + timedelta(days=1)
         )
         for sms in await self.repo.bank_sms(since, until, device_id):
-            parsed = parse_bank_sms(sms.body)
+            parsed = parse_bank_sms(sms.body, sms.sender)
             state = "UNUSED"
             if parsed is None:
                 state = "NO_AMOUNT"

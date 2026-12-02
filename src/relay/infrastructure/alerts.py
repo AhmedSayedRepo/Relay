@@ -47,7 +47,7 @@ async def current_alerts(
 ) -> list[dict[str, Any]]:
     """Open warnings, oldest first. Each has a stable ``key`` (for emailing
     once), a ``kind``, and what the portal shows."""
-    from relay.domain.sms_verification import SmsDirection, parse_bank_sms
+    from relay.domain.sms_verification import SmsDirection, parse_sms_payload
 
     moment = now or datetime.now(UTC)
     zone = ZoneInfo(settings.receipt_timezone)
@@ -153,8 +153,7 @@ async def current_alerts(
         .order_by(RawEventRow.occurred_at)
     )
     for event_id, occurred, payload in texts.all():
-        body = payload.get("body") if isinstance(payload, dict) else None
-        parsed = parse_bank_sms(body) if isinstance(body, str) else None
+        parsed = parse_sms_payload(payload)
         if parsed is None or parsed.direction != SmsDirection.IN:
             continue
         alerts.append(

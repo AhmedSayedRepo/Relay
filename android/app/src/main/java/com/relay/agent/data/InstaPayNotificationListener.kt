@@ -12,10 +12,11 @@ import com.relay.agent.domain.CollectionOutcome
 import kotlinx.coroutines.launch
 
 /**
- * Reads InstaPay's "money received" notifications on the bank SMS phone and
- * sends them to Relay as a second source next to the bank SMS. Only InstaPay's
- * own notifications are read, and only those about money received (English or
- * Arabic); codes and every other app's notifications are left alone.
+ * Reads InstaPay's notifications on the bank SMS phone and sends those with an
+ * amount to Relay, a second source next to the bank SMS. Only InstaPay's own
+ * notifications are read; the server decides from the text whether money came
+ * in, so a change in InstaPay's wording does not stop them. Codes and every
+ * other app's notifications are left alone.
  */
 class InstaPayNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -41,29 +42,32 @@ class InstaPayNotificationListener : NotificationListenerService() {
     }
 
     companion object {
-        private val RECEIVED = Regex(
-            "received|credited|استلام|استلمت|إستلام|وصلك|تم إضافة|تم اضافة|وارد",
+        // One-time codes and passwords are never sent.
+        private val SECRET = Regex(
+            "OTP|one[- ]time|verification code|password|\\bPIN\\b|" +
+                "رمز التحقق|كود التحقق|رمز التفعيل|كلمة السر|كلمة المرور",
             RegexOption.IGNORE_CASE
         )
-        private val MONEY = Regex("EGP|جنيه|ج\\.م", RegexOption.IGNORE_CASE)
-        private val SECRET = Regex("OTP|code|رمز|كود|password|كلمة", RegexOption.IGNORE_CASE)
         private val SPACES = Regex("\\s+")
 
-        /** The text of an InstaPay "money received" notification, or null. */
+        /** The text of an InstaPay notification that may be a transfer, or null. */
         fun moneyReceived(notification: StatusBarNotification): String? {
             if (!notification.packageName.contains("instapay", ignoreCase = true)) return null
-            val extras = notification.notification.extras
-            val raw = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            val shown = notification.notification
+            if (shown.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
+            val extras = shown.extras
+            val body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)
-                ?: return null
-            val text = raw.toString().replace(SPACES, " ").trim()
+                ?: extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString(" ")
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)
+            val raw = listOfNotNull(title, body).joinToString(" · ")
+            val text = raw.replace(SPACES, " ").trim()
             return text.takeIf { worthSending(it) }
         }
 
+        /** Any InstaPay text with a number in it, except codes. */
         fun worthSending(text: String): Boolean = text.isNotEmpty() &&
             text.length <= 1000 &&
-            RECEIVED.containsMatchIn(text) &&
-            MONEY.containsMatchIn(text) &&
             text.any { it.isDigit() } &&
             !SECRET.containsMatchIn(text)
 
