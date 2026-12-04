@@ -14,6 +14,20 @@ export function ExceptionSummary({ receipt }: { receipt: Transaction }) {
   return <div><StatusBadge value={evidence.state} /><p className="hint">{m.exceptions.count.replace("{count}", String(evidence.blocking_fields.length))}</p>{evidence.blocking_fields.map((name) => <span className="badge warning" key={name}>{(m.exceptions.fields as Record<string, string>)[name] || name}</span>)}</div>;
 }
 
+const DIGITS: Record<string, string> = { "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9", "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9", "٫": ".", "٬": "" };
+/** A typed correction in the form the server accepts (Arabic digits and
+ * thousands commas allowed), or null with the field's own message. */
+function cleanValue(field: string, typed: string): string | null {
+  const value = typed.trim().replace(/[٠-٩۰-۹٫٬]/g, (c) => DIGITS[c] ?? c);
+  if (field === "amount") { const amount = value.replace(/[,\s]/g, ""); return /^[0-9]{1,16}(\.[0-9]{1,2})?$/.test(amount) && Number(amount) > 0 ? amount : null; }
+  if (field === "currency") return /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : null;
+  if (field === "date") return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+  if (field === "time") return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value) ? value : null;
+  if (field === "reference_number") { const ref = value.replace(/[\s-]/g, ""); return /^[A-Za-z0-9]{8,40}$/.test(ref) ? ref : null; }
+  return value || null;
+}
+const INPUT_TYPE: Record<string, string> = { date: "date", time: "time" };
+
 /** The one value the machine suggests for a field, if its readings agree. */
 function suggestion(resolution?: FieldResolution): string {
   const unique = [...new Set((resolution?.candidates || []).map((candidate) => candidate.normalized_value || candidate.value))];
@@ -21,12 +35,12 @@ function suggestion(resolution?: FieldResolution): string {
 }
 
 function FieldCard({ resolution, field, busy, submit, focus }: { resolution?: FieldResolution; field: string; busy: boolean; submit: (field: string, action: "CONFIRM" | "CORRECT" | "UNAVAILABLE", value: string | null) => void; focus: (polygon: number[][]) => void }) {
-  const { messages: m } = useI18n(); const [selected, setSelected] = useState(""); const [correcting, setCorrecting] = useState(false); const [value, setValue] = useState("");
+  const { messages: m } = useI18n(); const [selected, setSelected] = useState(""); const [correcting, setCorrecting] = useState(false); const [value, setValue] = useState(""); const [invalid, setInvalid] = useState("");
   const candidates = resolution?.candidates || []; const unique = [...new Set(candidates.map((candidate) => candidate.normalized_value || candidate.value))]; const suggested = suggestion(resolution) || selected;
   const label = (m.exceptions.fields as Record<string, string>)[field] || field;
   if (resolution?.reason === "operator_unavailable") return <article className="exception-field decided"><h3>{label}</h3><p className="status" role="status">{m.exceptions.markedUnavailable}</p>
     <div className="exception-actions"><button type="button" disabled={busy} onClick={() => setCorrecting(!correcting)}>{m.exceptions.enterValue}</button></div>
-    {correcting && <form onSubmit={(event) => { event.preventDefault(); if (value.trim()) submit(field, "CORRECT", value.trim()); }}><label>{m.exceptions.corrected} {label}<input value={value} maxLength={160} onChange={(event) => setValue(event.target.value)} required /></label><button disabled={busy || !value.trim()} type="submit">{m.exceptions.save}</button></form>}
+    {correcting && <form onSubmit={(event) => { event.preventDefault(); const clean = cleanValue(field, value); if (clean === null) setInvalid((m.exceptions.invalid as Record<string, string>)[field] || m.exceptions.invalid.other); else { setInvalid(""); submit(field, "CORRECT", clean); } }}><label>{m.exceptions.corrected} {label}<input type={INPUT_TYPE[field] || "text"} inputMode={field === "amount" ? "decimal" : undefined} value={value} maxLength={160} onChange={(event) => { setValue(event.target.value); setInvalid(""); }} required /></label><button disabled={busy || !value.trim()} type="submit">{m.exceptions.save}</button>{invalid && <p role="alert" className="status error">{invalid}</p>}</form>}
   </article>;
   return <article className="exception-field"><h3>{label}</h3><p className="hint">{resolution?.reason || m.exceptions.missing}</p>
     {candidates.length > 0 && <fieldset disabled={busy}><legend>{m.exceptions.candidates}</legend>{candidates.map((candidate, index) => <div className="candidate-evidence" key={index}>
@@ -35,17 +49,17 @@ function FieldCard({ resolution, field, busy, submit, focus }: { resolution?: Fi
     </div>)}</fieldset>}
     <div className="exception-actions"><button type="button" className="confirm-button" disabled={busy || !suggested} onClick={() => submit(field, "CONFIRM", suggested)}>{m.exceptions.confirm}</button><button type="button" disabled={busy} onClick={() => setCorrecting(!correcting)}>{m.detail.correct}</button><button type="button" disabled={busy} onClick={() => submit(field, "UNAVAILABLE", null)}>{m.exceptions.unavailable}</button></div>
     {!suggested && <p className="hint">{m.exceptions.noSuggestion}</p>}
-    {correcting && <form onSubmit={(event) => { event.preventDefault(); if (value.trim()) submit(field, "CORRECT", value.trim()); }}><label>{m.exceptions.corrected} {label}<input value={value} maxLength={160} onChange={(event) => setValue(event.target.value)} required /></label><button disabled={busy || !value.trim()} type="submit">{m.exceptions.save}</button></form>}
+    {correcting && <form onSubmit={(event) => { event.preventDefault(); const clean = cleanValue(field, value); if (clean === null) setInvalid((m.exceptions.invalid as Record<string, string>)[field] || m.exceptions.invalid.other); else { setInvalid(""); submit(field, "CORRECT", clean); } }}><label>{m.exceptions.corrected} {label}<input type={INPUT_TYPE[field] || "text"} inputMode={field === "amount" ? "decimal" : undefined} value={value} maxLength={160} onChange={(event) => { setValue(event.target.value); setInvalid(""); }} required /></label><button disabled={busy || !value.trim()} type="submit">{m.exceptions.save}</button>{invalid && <p role="alert" className="status error">{invalid}</p>}</form>}
   </article>;
 }
 
 /** The amount stays correctable while the receipt is in Review, even when it
  * is not blocking: the bank SMS with the corrected amount confirms the rest. */
 function AmountFix({ amount, busy, submit }: { amount: string; busy: boolean; submit: (value: string) => void }) {
-  const { messages: m } = useI18n(); const [open, setOpen] = useState(false); const [value, setValue] = useState("");
+  const { messages: m } = useI18n(); const [open, setOpen] = useState(false); const [value, setValue] = useState(""); const [invalid, setInvalid] = useState("");
   return <article className="exception-field"><h3>{m.exceptions.fields.amount}</h3><p className="hint">{m.exceptions.amountFixHint.replace("{amount}", amount || "—")}</p>
     <div className="exception-actions"><button type="button" disabled={busy} onClick={() => setOpen(!open)}>{m.exceptions.amountFix}</button></div>
-    {open && <form onSubmit={(event) => { event.preventDefault(); if (value.trim()) submit(value.trim()); }}><label>{m.exceptions.corrected} {m.exceptions.fields.amount}<input value={value} inputMode="decimal" maxLength={32} onChange={(event) => setValue(event.target.value)} required /></label><button disabled={busy || !value.trim()} type="submit">{m.exceptions.save}</button></form>}
+    {open && <form onSubmit={(event) => { event.preventDefault(); const clean = cleanValue("amount", value); if (clean === null) setInvalid(m.exceptions.invalid.amount); else { setInvalid(""); submit(clean); } }}><label>{m.exceptions.corrected} {m.exceptions.fields.amount}<input value={value} inputMode="decimal" maxLength={32} onChange={(event) => { setValue(event.target.value); setInvalid(""); }} required /></label><button disabled={busy || !value.trim()} type="submit">{m.exceptions.save}</button>{invalid && <p role="alert" className="status error">{invalid}</p>}</form>}
   </article>;
 }
 
@@ -82,8 +96,17 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
   // Readers may touch a receipt a moment after it comes back to Review: fetch
   // its latest revision once and try again instead of asking for a refresh.
   const changed = (caught: unknown) => caught instanceof Error && caught.message.startsWith("Receipt changed");
-  const known: Record<string, string> = { "An unreviewed historical reference must be adjudicated first.": m.exceptions.referenceWaits };
-  const reason = (caught: unknown) => (caught instanceof Error && caught.message ? known[caught.message] ?? caught.message : m.exceptions.failed);
+  const known: Record<string, string> = { "An unreviewed historical reference must be adjudicated first.": m.exceptions.referenceWaits, ...(m.exceptions.serverErrors as Record<string, string>) };
+  // Server refusals in the reader's language: invalid values by field, the
+  // bank-SMS time check with its time, the rest from the list above.
+  const INVALID: Record<string, string> = { "Invalid amount.": "amount", "Invalid currency.": "currency", "Invalid explicit date or time.": "time", "Invalid reference.": "reference_number", "Invalid explicit InstaPay reference.": "reference_number", "A bounded explicit value is required.": "other", "Invalid participant value.": "other" };
+  const reason = (caught: unknown) => {
+    if (!(caught instanceof Error) || !caught.message) return m.exceptions.failed;
+    const text = caught.message; const field = INVALID[text]; const sms = /must match the bank SMS \(([^,)]+)/.exec(text);
+    if (field) return (m.exceptions.invalid as Record<string, string>)[field];
+    if (sms) return m.exceptions.smsMismatch.replace("{when}", sms[1]);
+    return known[text] ?? (locale === "ar" ? m.exceptions.failed : text);
+  };
   async function latest(): Promise<string | null> {
     try { const fresh = await api<Transaction>(`/transactions/${receipt.id}`, token); return typeof fresh?.updated_at === "string" ? fresh.updated_at : null; } catch { return null; }
   }
