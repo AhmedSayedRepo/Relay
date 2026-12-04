@@ -24,7 +24,7 @@ from relay.infrastructure.processing_models import (
     ReceiptReviewAuditRow,
 )
 from relay.infrastructure.repositories import SqlUnitOfWork
-from tests.review_helpers import review_field
+from tests.review_helpers import review_critical_fields, review_field
 from tests.test_binary_objects import provision
 from tests.test_processing import FakeOcr, receipt_document, upload_fixture
 
@@ -660,3 +660,50 @@ async def test_an_expired_image_goes_but_its_transaction_stays(
     async with app.state.database.session() as session:
         row = await session.get(BinaryObjectRow, UUID(object_id))
         assert row.image_deleted_at is not None
+
+
+async def test_the_amount_can_be_corrected_again_while_in_review(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "evidence-amount-fix")
+    uri = f"/api/v1/receipts/{candidate['id']}/exceptions"
+    first = await review_field(
+        client, auth_headers, candidate, "amount", "CORRECT", "1104.00"
+    )
+    assert "amount" not in first["resolution_result"]["blocking_fields"]
+    # A blurry photo read 1104: the person fixes it while it is still in Review.
+    fixed = await review_field(
+        client, auth_headers, first, "amount", "CORRECT", "1105.00"
+    )
+    field = fixed["resolution_result"]["fields"]["amount"]
+    assert field["value"].startswith("1105")
+    assert field["trust"] == "OPERATOR_CORRECTED"
+    assert fixed["resolution_result"]["state"] == "NEEDS_REVIEW"
+    # Confirming it again is still refused, and so is any other action.
+    refused = await client.post(
+        uri,
+        headers=auth_headers,
+        json={
+            "command_id": str(uuid4()),
+            "expected_updated_at": fixed["updated_at"],
+            "field": "amount",
+            "action": "CONFIRM",
+            "value": field["value"],
+        },
+    )
+    assert refused.status_code == 409
+    # Once the receipt is finished, the amount is no longer open.
+    done = await review_critical_fields(client, auth_headers, fixed)
+    assert done["resolution_result"]["state"] == "REVIEW_FINALIZED"
+    late = await client.post(
+        uri,
+        headers=auth_headers,
+        json={
+            "command_id": str(uuid4()),
+            "expected_updated_at": done["updated_at"],
+            "field": "amount",
+            "action": "CORRECT",
+            "value": "1106.00",
+        },
+    )
+    assert late.status_code == 409

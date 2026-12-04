@@ -29,7 +29,7 @@ from relay.application.receipts import InstaPayReceiptParser
 from relay.application.training import TrainingDatasetService
 from relay.domain.binary_objects import MAX_IMAGE_BYTES, BinaryRejected
 from relay.domain.processing import ReceiptType, ReviewStatus
-from relay.domain.review_trust import initial_resolution
+from relay.domain.review_trust import initial_resolution, reviewed_value
 from relay.infrastructure.agent_models import InstallationRow
 from relay.infrastructure.binary_models import BinaryObjectRow
 from relay.infrastructure.config import Settings, load_settings
@@ -1897,8 +1897,16 @@ async def auto_confirm(
             text_amount, amount_reader = helper_amount, HELPER_READER
         else:
             text_amount, amount_reader = tesseract_amount, TEXT_READER
+        # An amount a person corrected (or confirmed) in Review stands: no
+        # reader's amount replaces it, and only the bank SMS with exactly that
+        # amount can confirm the rest.
+        person_amount = reviewed_value(resolution, "amount")
         read_amount = model_values(resolution, ("amount",))
-        if text_amount and (read_amount or {}).get("amount") != text_amount:
+        if (
+            person_amount is None
+            and text_amount
+            and (read_amount or {}).get("amount") != text_amount
+        ):
             # The trained model sometimes drops a digit ("1,140" -> 114). The text
             # reader only offers an amount both of its readings agree on, so its
             # amount leads; the SMS check below then decides.
@@ -1908,13 +1916,18 @@ async def auto_confirm(
             if fixed is not None:
                 resolution = fixed
         core = model_values(resolution, ("amount", "currency"))
+        if person_amount is not None:
+            currency = reviewed_value(resolution, "currency") or (
+                model_values(resolution, ("currency",)) or {}
+            ).get("currency")
+            core = {"amount": person_amount, "currency": currency} if currency else None
         if core is None:
             await waiting(candidate_id, resolution, "no_amount")
             continue
         # "425" read as 4.25: try the amount without the lost separator. Only
         # the SMS check below can make it stick.
         read_as = core["amount"]
-        scaled = _lost_point(read_as)
+        scaled = None if person_amount is not None else _lost_point(read_as)
         if scaled is not None:
             core = core | {"amount": scaled}
         day = _local_day(folder_at, settings)
@@ -1980,7 +1993,8 @@ async def auto_confirm(
             (helper_amount, HELPER_READER),
         ):
             if (
-                other is not None
+                person_amount is None
+                and other is not None
                 and not any(_same_amount(other, tried) for tried, _, _ in tries)
                 and alone(candidate_id, day, other)
             ):
@@ -2030,8 +2044,9 @@ async def auto_confirm(
             read_as, scaled = amount, None
         values = dict(core)
         # The SMS makes the rest optional: keep what was read plausibly.
-        for name in ("reference_number", "date", "time"):
-            values |= model_values(resolution, (name,)) or {}
+        if person_amount is None:
+            for name in ("reference_number", "date", "time"):
+                values |= model_values(resolution, (name,)) or {}
         try:
             used.add(sms.event_id)
             async with database.session() as session:
@@ -2062,10 +2077,35 @@ async def auto_confirm(
             )
             if unclear:
                 await _untag(database, candidate_id, "recipient_mismatch")
+            if person_amount is not None:
+                # The person's amount is proven: with the SMS marker only the
+                # amount and currency block, so re-saving the amount (and the
+                # currency, if still open) finishes the receipt.
+                await _tag(database, candidate_id, "sms_verified", {})
+                await _confirm(
+                    database,
+                    storage,
+                    reviewer,
+                    candidate_id,
+                    "amount",
+                    person_amount,
+                    "sms_day",
+                    "CORRECT",
+                )
+                if reviewed_value(resolution, "currency") is None:
+                    await _confirm(
+                        database,
+                        storage,
+                        reviewer,
+                        candidate_id,
+                        "currency",
+                        values["currency"],
+                        "sms_day",
+                    )
             # Optional-once-verified fields first: they stop being reviewable
             # once the SMS marker leaves only amount and currency blocking.
             for name in ["reference_number", "date", "time", "currency", "amount"]:
-                if name not in values:
+                if person_amount is not None or name not in values:
                     continue
                 if name == "currency":
                     await _tag(database, candidate_id, "sms_verified", {})
