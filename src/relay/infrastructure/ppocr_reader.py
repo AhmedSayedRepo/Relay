@@ -17,11 +17,12 @@ from __future__ import annotations
 import asyncio
 import copy
 import io
+import os
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from functools import lru_cache
+from functools import cache, lru_cache
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -310,34 +311,64 @@ def proves(
     return examine(reading, amounts, owner)[2]
 
 
-@lru_cache(maxsize=1)
-def server_engine() -> Any | None:
-    """PP-OCRv5 server detection and recognition (Chinese/English, digits):
-    slower and stronger than the mobile models; only for reading again.
-    None when it cannot be loaded (the mobile engines still try)."""
-    try:
-        from rapidocr import (
-            ModelType,
-            OCRVersion,
-            RapidOCR,
-        )
+# Model files fetched on the host and mounted read-only (the container has
+# no internet). RapidOCR 3.10 ignores Global.model_root_dir, so each engine
+# is loaded by its file paths.
+MODEL_ROOT = "/hf/rapidocr"
+STRONG_FILES: dict[str, tuple[str, str]] = {
+    "v5_server": ("ch_PP-OCRv5_det_server.onnx", "ch_PP-OCRv5_rec_server.onnx"),
+    "v6_medium": ("PP-OCRv6_det_medium.onnx", "PP-OCRv6_rec_medium.onnx"),
+}
 
-        return RapidOCR(
-            params={
+
+def _file_params(files: tuple[str, str], root: str) -> dict[str, Any] | None:
+    from rapidocr import ModelType, OCRVersion
+
+    det, rec = (os.path.join(root, name) for name in files)
+    if not (os.path.isfile(det) and os.path.isfile(rec)):
+        return None
+    v6 = files[0].startswith("PP-OCRv6")
+    version = OCRVersion.PPOCRV6 if v6 else OCRVersion.PPOCRV5
+    kind = ModelType.MEDIUM if v6 else ModelType.SERVER
+    return {
+        "Det.ocr_version": version,
+        "Det.model_type": kind,
+        "Det.model_path": det,
+        "Rec.ocr_version": version,
+        "Rec.model_type": kind,
+        "Rec.model_path": rec,
+    }
+
+
+@cache
+def strong_engine(name: str, root: str = MODEL_ROOT) -> Any | None:
+    """A stronger, slower engine (only for reading again), loaded once from
+    its mounted files. PP-OCRv5 server falls back to RapidOCR's own copy.
+    None when it cannot be loaded (the other engines still try)."""
+    try:
+        from rapidocr import ModelType, OCRVersion, RapidOCR
+
+        params = _file_params(STRONG_FILES[name], root)
+        if params is None and name == "v5_server":
+            params = {
                 "Det.ocr_version": OCRVersion.PPOCRV5,
                 "Det.model_type": ModelType.SERVER,
                 "Rec.ocr_version": OCRVersion.PPOCRV5,
                 "Rec.model_type": ModelType.SERVER,
             }
-        )
+        return None if params is None else RapidOCR(params=params)
     except Exception:  # noqa: BLE001 - missing model or library
         return None
 
 
-def _read_server(picture: Any) -> dict[str, str]:
+def server_engine() -> Any | None:
+    """PP-OCRv5 server detection and recognition (Chinese/English, digits)."""
+    return strong_engine("v5_server")
+
+
+def _read_with(engine: Any, picture: Any) -> dict[str, str]:
     import numpy
 
-    engine = server_engine()
     if engine is None:
         return {"text": "", "latin": ""}
     result = engine(numpy.asarray(picture))
@@ -345,6 +376,19 @@ def _read_server(picture: Any) -> dict[str, str]:
         lines(getattr(result, "boxes", None), getattr(result, "txts", None))
     )
     return {"text": text, "latin": text}
+
+
+def _read_server(picture: Any) -> dict[str, str]:
+    return _read_with(server_engine(), picture)
+
+
+def _read_medium(picture: Any) -> dict[str, str]:
+    return _read_with(strong_engine("v6_medium"), picture)
+
+
+def strong_readers() -> list[tuple[str, Callable[[Any], dict[str, str]]]]:
+    """The engines tried after the server engine, if their files are there."""
+    return [("medium", _read_medium)] if strong_engine("v6_medium") is not None else []
 
 
 Try = dict[str, str | None]
@@ -356,10 +400,12 @@ def try_variants(
     owner: tuple[str, str | None] | None,
     read: Callable[[Any], dict[str, str]] | None = None,
     server: Callable[[Any], dict[str, str]] | None = None,
+    strong: list[tuple[str, Callable[[Any], dict[str, str]]]] | None = None,
 ) -> tuple[str | None, dict[str, str], str | None, list[Try]]:
     """(rule, reading, amount, tries): the first reading that proves a
     waiting amount. The server engine reads the photo as it is first, then
-    each variant is read by the mobile engines and by the server engine."""
+    each variant is read by the mobile engines and by the server engine;
+    then each stronger engine reads the photo and every variant."""
     reader = read or _read_picture
     tries: list[Try] = []
     attempts: list[tuple[str, Any, Callable[[Any], dict[str, str]]]] = []
@@ -369,6 +415,10 @@ def try_variants(
         attempts.append((rule, variant, reader))
         if server is not None:
             attempts.append((f"{rule}+server", variant, server))
+    for name, extra in strong or ():
+        attempts.append((f"original+{name}", picture, extra))
+        for rule, variant in variants(picture):
+            attempts.append((f"{rule}+{name}", variant, extra))
     for rule, variant, engine in attempts:
         reading = engine(variant)
         seen, recipient, proven = examine(reading, amounts, owner)
@@ -423,7 +473,7 @@ async def retry_pass(
                 picture = ImageOps.exif_transpose(image).convert("RGB")
             server = _read_server if server_engine() is not None else None
             rule, reading, amount, tried = await asyncio.to_thread(
-                try_variants, picture, amounts, owner, None, server
+                try_variants, picture, amounts, owner, None, server, strong_readers()
             )
         except Exception as failure:  # noqa: BLE001 - one bad image, not the batch
             rule, reading, amount, tried = None, {}, None, []

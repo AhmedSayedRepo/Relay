@@ -323,6 +323,49 @@ RETRY_READ = "retry_read"
 RESCUE_REASONS = ("not_a_receipt", "no_transfer")
 
 
+async def _mark_retry(
+    database: Database,
+    settings: Settings,
+    candidate_id: UUID,
+    device_id: UUID,
+    folder_at: datetime,
+    since: datetime | None,
+) -> bool:
+    """Queue a receipt in Review whose amount has no bank SMS to be read
+    again (ppocr retry_pass) against the free bank SMS amounts of its day.
+    Once only; nothing is queued when no SMS is free."""
+    async with database.session() as session:
+        amounts = await build_sms_verification_service(
+            SqlUnitOfWork(session), settings
+        ).free_amounts(device_id, candidate_id, folder_at, since)
+    if not amounts:
+        return False
+    async with database.session() as session:
+        row = await session.scalar(
+            select(ReceiptCandidateRow)
+            .where(ReceiptCandidateRow.id == candidate_id)
+            .with_for_update()
+        )
+        if (
+            row is None
+            or not isinstance(row.resolution_result, dict)
+            or RETRY_READ in row.resolution_result
+        ):
+            return False
+        updated = copy.deepcopy(row.resolution_result)
+        # No "hidden_as": it was never hidden, so it is never re-hidden or
+        # reopened by the rescue steps.
+        updated[RETRY_READ] = {
+            "state": "pending",
+            "for": "no_sms",
+            "amounts": [f"{amount:.2f}" for amount in amounts],
+            "at": datetime.now(UTC).isoformat(),
+        }
+        row.resolution_result = updated
+        await session.commit()
+    return True
+
+
 async def pair_instapay(database: Database, settings: Settings, day: date) -> int:
     """One-off: InstaPay notifications of ``day`` kept apart from the bank
     SMS of the same transfer (same phone and amount, within the twin window)
@@ -544,6 +587,8 @@ async def reopen_rescued(database: Database) -> int:
             if "reopened_by" in resolution or not _machine_only(row):
                 continue
             marked = resolution.get(RETRY_READ)
+            if isinstance(marked, dict) and marked.get("for") == "no_sms":
+                continue  # read again from Review: never hidden
             updated = _reopen(row, "retry_read", datetime.now(UTC))
             updated[RETRY_READ] = marked
             row.resolution_result = updated
@@ -576,6 +621,8 @@ async def rehide_failed(database: Database) -> int:
             ):
                 continue
             was = (row.resolution_result or {}).get(RETRY_READ) or {}
+            if was.get("for") == "no_sms":
+                continue  # read again from Review: it was never hidden
             row.hidden_reason = str(was.get("hidden_as") or "not_a_receipt")
             hidden += 1
         await session.commit()
@@ -2032,6 +2079,24 @@ async def auto_confirm(
                     "pending_no_sms" if late else "pending_transfer",
                 )
                 continue
+            if (
+                RETRY_READ not in resolution
+                and model_values(resolution, ("amount",)) is not None
+            ):
+                # The amount read has no bank SMS: read the photo again with
+                # every engine in every form (turned, cropped and enlarged,
+                # enhanced); only an amount exactly equal to a free bank SMS
+                # of its day counts. Otherwise it stays in Review.
+                await _mark_retry(
+                    database,
+                    settings,
+                    candidate_id,
+                    device_id,
+                    aware(folder_at),
+                    evening_before(
+                        candidate_id, folder_at, day, resolution, core["amount"]
+                    ),
+                )
             await waiting(candidate_id, resolution, "no_sms")
             continue
         if lifted is not None:

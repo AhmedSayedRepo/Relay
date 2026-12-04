@@ -20,6 +20,12 @@ services:
 
   ppocr:
     restart: unless-stopped
+    # Reading again loads PP-OCRv5 server and PP-OCRv6 medium next to the
+    # small engines: 2.5 GB ran out (OOM). Model files are fetched on the
+    # host into /opt/relay-hf/rapidocr (the container has no internet).
+    mem_limit: 4000m
+    volumes:
+      - /opt/relay-hf:/hf:ro
 
   caddy:
     image: caddy:2.10-alpine
