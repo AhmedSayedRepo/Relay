@@ -477,7 +477,7 @@ type UnusedSms = { event_id: string; at: string; amount: string; currency: strin
 export function SmsVerificationPanel({ id, token, rejected = false, onRestored }: { id: string; token: string; rejected?: boolean; onRestored?: () => void }) {
   const { locale, messages: m } = useI18n(); const path = "/receipts/" + encodeURIComponent(id) + "/sms-verification";
   const { data, error, loading } = useApi<SmsVerification>(path, token);
-  const [view, setView] = useState<SmsVerification | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
+  const [view, setView] = useState<SmsVerification | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | false>(false);
   const current = view ?? data; const options = Array.isArray(current?.options) ? current.options : [];
   const toast = useToast();
   // A rejected receipt is left out of the SMS check: Re-check looks for an
@@ -486,13 +486,13 @@ export function SmsVerificationPanel({ id, token, rejected = false, onRestored }
   async function lookForSms() {
     setBusy(true); setFailed(false);
     try { const result = await api<{ items?: UnusedSms[] }>("/receipts/" + encodeURIComponent(id) + "/unused-sms", token); setFound(Array.isArray(result?.items) ? result.items : []); }
-    catch { setFailed(true); }
+    catch { setFailed(m.sms.searchFailed); }
     finally { setBusy(false); }
   }
   async function restore(sms: UnusedSms) {
     setBusy(true); setFailed(false);
     try { await api("/receipts/" + encodeURIComponent(id) + "/restore-with-sms", token, { method: "POST", body: JSON.stringify({ sms_event_id: sms.event_id }) }); toast(m.sms.restored); onRestored?.(); }
-    catch { setFailed(true); }
+    catch { setFailed(m.sms.failed); }
     finally { setBusy(false); }
   }
   async function act(init: RequestInit, target = path) {
@@ -506,7 +506,7 @@ export function SmsVerificationPanel({ id, token, rejected = false, onRestored }
         if (fresh?.status === "VERIFIED") { toast(m.feedback.smsFound); onRestored?.(); } else toast(m.feedback.smsNotFound, true);
       }
     }
-    catch { setFailed(true); }
+    catch { setFailed(target !== path ? m.sms.searchFailed : m.sms.failed); }
     finally { setBusy(false); }
   }
   if (loading && !current) return <article className="panel wide sms-panel"><p className="hint">{m.sms.loading}</p></article>;
@@ -519,7 +519,7 @@ export function SmsVerificationPanel({ id, token, rejected = false, onRestored }
       ? <p className="status" role="status">{m.sms.noneForRejected}</p>
       : <div className="sms-found" role="status"><p><strong>{m.sms.foundForRejected}</strong></p><ul className="sms-options">{found.map((sms) => <li key={sms.event_id}><span><Amount amount={sms.amount} currency={sms.currency} locale={locale} /> · <Timestamp value={sms.at} locale={locale} /></span><button type="button" disabled={busy} onClick={() => void restore(sms)}>{m.sms.restoreConfirm}</button></li>)}</ul></div>)}
     <div className="sms-actions"><button className="quiet-button" disabled={busy} onClick={() => void (rejected ? lookForSms() : act({ method: "POST" }, "/verification/sms/run"))}>{m.sms.recheck}</button>{current.method && <button className="quiet-button" disabled={busy} onClick={() => void act({ method: "DELETE" })}>{m.sms.clear}</button>}</div>
-    {failed && <p className="status error" role="alert">{m.sms.failed}</p>}
+    {failed && <p className="status error" role="alert">{failed}</p>}
   </article>;
 }
 
@@ -545,7 +545,7 @@ export function SmsSources({ deviceId, token, branchId, accountId, accounts }: {
   return <section className="training-consent"><h3>{m.sms.sourcesTitle}</h3>{loading ? <p className="hint">{m.sms.loading}</p> : error ? <p className="status error" role="alert">{m.sms.unavailable}</p> : <>
     <label>{m.sms.directionLabel}<select value={direction} disabled={busy} onChange={(e) => void save(e.target.value)}><option value="IN">{m.sms.directionIn}</option><option value="OUT">{m.sms.directionOut}</option></select></label>
     {accounts && <p className="hint">{serving.length ? <>{m.bankAccounts.checkedAgainst} {serving.map((account, index) => <span key={account.id}>{index > 0 && "، "}<strong><bdi>{account.name}</bdi></strong></span>)}</> : <>{m.bankAccounts.noneForBranch} {settings}.</>}</p>}
-    {failed && <p className="status error" role="alert">{m.sms.failed}</p>}</>}</section>;
+    {failed && <p className="status error" role="alert">{failed}</p>}</>}</section>;
 }
 
 type DeviceConfig = { version: number; schema_version: number; settings: Record<string, Json> };
