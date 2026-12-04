@@ -476,7 +476,7 @@ type UnusedSms = { event_id: string; at: string; amount: string; currency: strin
 
 export function SmsVerificationPanel({ id, token, rejected = false, onRestored }: { id: string; token: string; rejected?: boolean; onRestored?: () => void }) {
   const { locale, messages: m } = useI18n(); const path = "/receipts/" + encodeURIComponent(id) + "/sms-verification";
-  const { data, error, loading, reload } = useApi<SmsVerification>(path, token);
+  const { data, error, loading } = useApi<SmsVerification>(path, token);
   const [view, setView] = useState<SmsVerification | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
   const current = view ?? data; const options = Array.isArray(current?.options) ? current.options : [];
   const toast = useToast();
