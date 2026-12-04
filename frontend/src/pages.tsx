@@ -476,7 +476,7 @@ type UnusedSms = { event_id: string; at: string; amount: string; currency: strin
 
 export function SmsVerificationPanel({ id, token, rejected = false, onRestored }: { id: string; token: string; rejected?: boolean; onRestored?: () => void }) {
   const { locale, messages: m } = useI18n(); const path = "/receipts/" + encodeURIComponent(id) + "/sms-verification";
-  const { data, error, loading, reload } = useApi<SmsVerification>(path, token);
+  const { data, error, loading } = useApi<SmsVerification>(path, token);
   const [view, setView] = useState<SmsVerification | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState(false);
   const current = view ?? data; const options = Array.isArray(current?.options) ? current.options : [];
   const toast = useToast();
@@ -498,7 +498,14 @@ export function SmsVerificationPanel({ id, token, rejected = false, onRestored }
   async function act(init: RequestInit, target = path) {
     setBusy(true); setFailed(false);
     const done = target !== path ? m.feedback.smsRechecked : init.method === "DELETE" ? m.feedback.smsCleared : m.feedback.smsUsed;
-    try { if (target === path) setView(await api<SmsVerification>(path, token, init)); else { await api(target, token, init); setView(null); reload(); } toast(done); }
+    try {
+      if (target === path) { setView(await api<SmsVerification>(path, token, init)); toast(done); }
+      else {
+        // Re-check: say what it found for this receipt, not just that it ran.
+        await api(target, token, init); const fresh = await api<SmsVerification>(path, token); setView(fresh);
+        if (fresh?.status === "VERIFIED") { toast(m.feedback.smsFound); onRestored?.(); } else toast(m.feedback.smsNotFound, true);
+      }
+    }
     catch { setFailed(true); }
     finally { setBusy(false); }
   }

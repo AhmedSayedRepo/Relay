@@ -515,20 +515,37 @@ class ProcessingService:
             candidate.review_status = ReviewStatus.REJECTED
         else:
             blocked = metadata.get("blocking_fields")
+            # The amount can always be corrected while the receipt is under
+            # review (a blurry photo read "1,105" as 1104): the bank SMS with
+            # the right amount then confirms the rest automatically.
+            amount_fix = (
+                field == "amount"
+                and action == "CORRECT"
+                and metadata.get("state") == "NEEDS_REVIEW"
+            )
             if (
                 not isinstance(blocked, list)
                 or field is None
-                or (field not in blocked and field not in OPTIONAL_FIELDS)
+                or (
+                    field not in blocked
+                    and field not in OPTIONAL_FIELDS
+                    and not amount_fix
+                )
             ):
                 raise Conflict("Only an unresolved field may be reviewed.")
             fields = metadata.get("fields")
             if not isinstance(fields, dict):
                 raise Conflict("Invalid stored field evidence.")
             current = fields.get(str(field))
-            if isinstance(current, dict) and current.get("trust") in {
-                FieldTrust.OPERATOR_CONFIRMED.value,
-                FieldTrust.OPERATOR_CORRECTED.value,
-            }:
+            if (
+                not amount_fix
+                and isinstance(current, dict)
+                and current.get("trust")
+                in {
+                    FieldTrust.OPERATOR_CONFIRMED.value,
+                    FieldTrust.OPERATOR_CORRECTED.value,
+                }
+            ):
                 raise Conflict("Field has already been reviewed.")
             raw_candidates = (
                 current.get("candidates") if isinstance(current, dict) else None

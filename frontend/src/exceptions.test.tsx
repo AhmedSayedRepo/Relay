@@ -34,7 +34,9 @@ describe("Exception-only evidence review", () => {
   });
   it("requires explicit selection for competing candidates and corrects only the blocking field", async () => {
     const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json(init?.method === "POST" ? {} : { ...receipt, machine_result: { evidence_first: { ...evidence, fields: { ...evidence.fields, amount: { ...field, candidates: [candidate, { ...candidate, value: "7900", normalized_value: "7900" }] } } } } }));
-    mount(); expect(await screen.findByRole("button", { name: "Confirm" })).toBeDisabled();
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    expect(screen.getByText("No single suggested value: pick one, or press Correct and type it.")).toBeVisible();
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
     fireEvent.click(screen.getByRole("radio", { name: "7900" })); expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Correct" })); fireEvent.change(screen.getByRole("textbox", { name: "Corrected Amount" }), { target: { value: "790.00" } }); fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
     await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
@@ -136,8 +138,9 @@ describe("Exception-only evidence review", () => {
     expect(payloads.map((p) => [p.field, p.action, p.value])).toEqual([["amount", "CONFIRM", "790"], ["sender_name", "CONFIRM", "Ali"]]);
     expect(payloads[0].expected_updated_at).toBe(receipt.updated_at); expect(payloads[1].expected_updated_at).toBe("v2");
   });
-  it("keeps Confirm receipt disabled until competing readings are settled", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json({ ...receipt, machine_result: { evidence_first: { ...evidence, fields: { ...evidence.fields, amount: { ...field, candidates: [candidate, { ...candidate, value: "7900", normalized_value: "7900" }] } } } } }));
-    mount(); expect(await screen.findByRole("button", { name: "Confirm receipt" })).toBeDisabled(); expect(screen.getByText(/Pick or enter a value first: Amount/)).toBeVisible(); expect(screen.getByRole("button", { name: "Reject receipt" })).toBeEnabled();
+  it("says why Confirm receipt cannot confirm until competing readings are settled", async () => {
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json({ ...receipt, machine_result: { evidence_first: { ...evidence, fields: { ...evidence.fields, amount: { ...field, candidates: [candidate, { ...candidate, value: "7900", normalized_value: "7900" }] } } } } }));
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Confirm receipt" })); expect(screen.getByRole("alert")).toHaveTextContent(/Pick or enter a value first: Amount/); expect(screen.getByRole("button", { name: "Reject receipt" })).toBeEnabled();
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 });
