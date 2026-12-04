@@ -256,3 +256,26 @@ async def test_a_rescued_photo_can_be_confirmed(client, auth_headers, app):
     row = await _row(app, candidate)
     assert row.resolution_result["retry_read"]["state"] == "failed"
     assert row.resolution_result["reopened_by"] == "retry_read"
+
+
+def test_a_stronger_engine_reads_every_form_after_the_others() -> None:
+    picture = Image.new("RGB", (400, 600), "white")
+    rule, _, amount, tries = ppocr_reader.try_variants(
+        picture,
+        WAITING,
+        OWNER,
+        lambda variant: _reading(""),
+        lambda variant: _reading(""),
+        [("medium", lambda v: _reading(RECEIPT if v.width > v.height else ""))],
+    )
+    # 13 tries without it, then the photo as it is, then each form in turn.
+    assert [t["rule"] for t in tries[13:15]] == ["original+medium", "rotate_90+medium"]
+    assert rule == "rotate_90+medium" and amount == "3750.00"
+
+
+def test_a_missing_medium_model_is_skipped(tmp_path) -> None:
+    ppocr_reader.strong_engine.cache_clear()
+    try:
+        assert ppocr_reader.strong_engine("v6_medium", str(tmp_path)) is None
+    finally:
+        ppocr_reader.strong_engine.cache_clear()
