@@ -11,7 +11,8 @@ Engines compared on the same photos (whole photo, one read each):
    ok / miss / wrong against the confirmed amount, with seconds per photo.
 2. PaddleOCR failures: photos whose strong retry failed are read again the
    same way (rotations, crops, enhance) by each engine in turn, one loaded at
-   a time (--engines, default all); an amount counts
+   a time (--engines, default all: the three above, v5_arabic, tesseract);
+   an amount counts
    only when it is exactly a waiting bank-SMS amount and the recipient is
    not someone else.
 
@@ -98,9 +99,50 @@ def _reader(engine: Any) -> Reader:
     return read
 
 
-def load(name: str) -> Reader:
-    from rapidocr import RapidOCR
+# Also tried on the failures (not on known answers): the Arabic recogniser the
+# first read uses next to v6 small, and Tesseract (Arabic + English).
+EXTRA = ("v5_arabic", "tesseract")
 
+
+def _tesseract(picture: Any) -> dict[str, str]:
+    import io
+    import os
+    import subprocess
+
+    buffer = io.BytesIO()
+    picture.save(buffer, format="PNG")
+    done = subprocess.run(
+        [
+            os.environ.get("OCR_TESSERACT_EXECUTABLE", "tesseract"),
+            "stdin",
+            "stdout",
+            "-l",
+            "ara+eng",
+        ],
+        input=buffer.getvalue(),
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    text = done.stdout.decode("utf-8", "ignore")
+    return {"text": text, "latin": text}
+
+
+def load(name: str) -> Reader:
+    from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
+
+    if name == "tesseract":
+        return _tesseract
+    if name == "v5_arabic":
+        return _reader(
+            RapidOCR(
+                params={
+                    "Rec.lang_type": LangRec.ARABIC,
+                    "Rec.ocr_version": OCRVersion.PPOCRV5,
+                    "Rec.model_type": ModelType.MOBILE,
+                }
+            )
+        )
     files = ENGINES[name]
     return _reader(RapidOCR() if files is None else RapidOCR(params=params(files)))
 
@@ -299,9 +341,9 @@ if __name__ == "__main__":
     parser.add_argument("--out", default="/hf/ppocr-compare.json")
     parser.add_argument(
         "--engines",
-        default=",".join(ENGINES),
+        default=",".join((*ENGINES, *EXTRA)),
         help="engines for the failures, one after another (default: all)",
     )
     args = parser.parse_args()
-    chosen = [name for name in args.engines.split(",") if name in ENGINES]
+    chosen = [n for n in args.engines.split(",") if n in ENGINES or n in EXTRA]
     asyncio.run(main(args.known, args.failed, args.out, chosen))
