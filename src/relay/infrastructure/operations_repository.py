@@ -149,6 +149,11 @@ def _status_reason(value: ReceiptCandidateRow, sms: Any) -> str | None:
         # Rejected as "not a receipt", but a bank SMS of its day is unclaimed.
         return "unreadable_sms_waiting"
     if resolution.get("unreadable") and not resolution.get("possible_repeat"):
+        # Brought back to Review before Tesseract and PaddleOCR had their
+        # turn (one of them may still read it, or find it is a copy): it is
+        # still being read, not unreadable yet.
+        if not read or noted_reason in ("text_reading", "paddle_reading"):
+            return "reading"
         return "unreadable"
     repeat = resolution.get("possible_repeat")
     repeat_kind = repeat.get("kind") if isinstance(repeat, dict) else None
