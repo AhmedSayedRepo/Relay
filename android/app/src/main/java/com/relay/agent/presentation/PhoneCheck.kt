@@ -46,6 +46,7 @@ enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
     SMS_OFF(R.string.check_sms_title, R.string.check_sms_body),
     INSTAPAY_OFF(R.string.check_instapay_title, R.string.check_instapay_body),
     INSTAPAY_RECHECK(R.string.check_instapay_recheck_title, R.string.check_instapay_recheck_body),
+    INSTAPAY_BATTERY(R.string.check_instapay_battery_title, R.string.check_instapay_battery_body),
     FOLDER_LOST(R.string.check_folder_title, R.string.check_folder_body),
     POWER_SAVE(R.string.check_power_save_title, R.string.check_power_save_body),
     BATTERY_RESTRICTED(R.string.check_battery_title, R.string.check_battery_body),
@@ -80,6 +81,14 @@ fun phoneProblems(context: Context): List<PhoneProblem> {
         }
     }
     val power = context.getSystemService(PowerManager::class.java)
+    // A sleeping InstaPay posts no notification for Relay to read: Android
+    // lets Relay see this but not change it, so the person is sent there.
+    if (BuildConfig.SMS_CAPTURE) {
+        val instaPay = InstaPayNotificationListener.instaPayPackage(context)
+        if (instaPay != null && !power.isIgnoringBatteryOptimizations(instaPay)) {
+            problems += PhoneProblem.INSTAPAY_BATTERY
+        }
+    }
     if (power.isPowerSaveMode) problems += PhoneProblem.POWER_SAVE
     if (!power.isIgnoringBatteryOptimizations(context.packageName)) {
         problems += PhoneProblem.BATTERY_RESTRICTED
@@ -207,6 +216,7 @@ fun PhoneCheckPrompt(
                         when (shown) {
                             PhoneProblem.INSTAPAY_OFF -> R.string.check_instapay_turn_on
                             PhoneProblem.INSTAPAY_RECHECK -> R.string.check_instapay_open_access
+                            PhoneProblem.INSTAPAY_BATTERY -> R.string.check_instapay_open_battery
                             else -> R.string.check_fix
                         }
                     )
@@ -256,6 +266,7 @@ private fun fix(context: Context, problem: PhoneProblem, appInfo: Boolean = fals
         PhoneProblem.INSTALLS_OFF ->
             open(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, app))
         PhoneProblem.INSTAPAY_RECHECK -> openInstaPayAccess(context)
+        PhoneProblem.INSTAPAY_BATTERY -> openInstaPayAppInfo(context)
         PhoneProblem.INSTAPAY_OFF ->
             if (appInfo) {
                 open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
@@ -297,6 +308,19 @@ private fun open(context: Context, intent: Intent) {
             Unit
         }
     }
+}
+
+/** InstaPay's App info (its Battery setting is there), else the app list. */
+fun openInstaPayAppInfo(context: Context) {
+    val app = InstaPayNotificationListener.instaPayPackage(context)
+    open(
+        context,
+        if (app == null) {
+            Intent(Settings.ACTION_APPLICATION_SETTINGS)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$app".toUri())
+        }
+    )
 }
 
 /** InstaPay's own notification settings, else its App info, else the app list. */

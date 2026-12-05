@@ -146,6 +146,9 @@
     <string name="check_instapay_title">Relay can’t read InstaPay notifications</string>
     <string name="check_instapay_body">Turn on notification access for Relay Bank SMS so it reads InstaPay’s “money received” notifications. If the switch is greyed out: open App info, tap ⋮, choose “Allow restricted settings”, then try again.</string>
     <string name="check_instapay_app_info">App info</string>
+    <string name="check_instapay_battery_title">InstaPay’s battery use is restricted</string>
+    <string name="check_instapay_battery_body">The phone puts InstaPay to sleep, so its notifications stop and Relay cannot read them. Open InstaPay → Battery → “Unrestricted”. On Samsung also: Settings → Device care → Battery → Background usage limits → add InstaPay and Relay to “Never sleeping apps”.</string>
+    <string name="check_instapay_open_battery">Open InstaPay settings</string>
     <string name="check_instapay_recheck_title">Check InstaPay notifications</string>
     <string name="check_instapay_recheck_body">After every update: tap “Open access”, turn notification access for Relay Bank SMS off, then on again, and come back. This closes by itself once Relay is reading InstaPay notifications again.</string>
     <string name="check_instapay_open_access">Open access</string>

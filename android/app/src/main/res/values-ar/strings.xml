@@ -141,6 +141,9 @@
     <string name="check_instapay_title">Relay مش قادر يقرا إشعارات انستاباي</string>
     <string name="check_instapay_body">فعّل الوصول للإشعارات لـ Relay Bank SMS علشان يقرا إشعارات انستاباي بتاعة «استلام فلوس». لو المفتاح رمادي ومش بيتفعّل: افتح معلومات التطبيق، دوس على ⋮، واختار «السماح بالإعدادات المقيدة»، وبعدين جرّب تاني.</string>
     <string name="check_instapay_app_info">معلومات التطبيق</string>
+    <string name="check_instapay_battery_title">بطارية إنستاباي عليها قيود</string>
+    <string name="check_instapay_battery_body">الموبايل بينيّم إنستاباي، فإشعاراته بتقف وRelay مش بيقدر يقراها. افتح إنستاباي ← البطارية ← "غير مقيّد". ولو Samsung كمان: الإعدادات ← العناية بالجهاز ← البطارية ← حدود الاستخدام في الخلفية ← ضيف إنستاباي وRelay في "التطبيقات التي لا تنام أبدًا".</string>
+    <string name="check_instapay_open_battery">افتح إعدادات إنستاباي</string>
     <string name="check_instapay_recheck_title">اتأكد من إشعارات إنستاباي</string>
     <string name="check_instapay_recheck_body">بعد كل تحديث: دوس «افتح الإذن»، اقفل الوصول للإشعارات لـ Relay Bank SMS وافتحه تاني، وارجع هنا. الرسالة دي هتقفل لوحدها أول ما Relay يرجع يقرا إشعارات إنستاباي.</string>
     <string name="check_instapay_open_access">افتح الإذن</string>
