@@ -440,6 +440,23 @@ async def pair_instapay(database: Database, settings: Settings, day: date) -> in
     return paired
 
 
+def _sent_elsewhere(machine: Any, owner: tuple[str, str | None] | None) -> bool:
+    """A reading names another recipient (another phone printed) and none
+    names the shop: the transfer went to someone else, rightly rejected."""
+    from relay.infrastructure.ppocr_reader import latest
+    from relay.infrastructure.text_recheck import VERSION, recipient_check
+
+    if not owner or not isinstance(machine, dict):
+        return False
+    texts = [
+        str(read.get("text") or "")
+        for read in (latest(machine), machine.get(VERSION))
+        if isinstance(read, dict) and read.get("text")
+    ]
+    verdicts = {recipient_check(text, owner[0], owner[1], True) for text in texts}
+    return "different" in verdicts and "match" not in verdicts
+
+
 async def rescue_hidden(
     database: Database, settings: Settings, day: date | None = None
 ) -> int:
@@ -449,6 +466,8 @@ async def rescue_hidden(
     again (rotated, cropped, enhanced) by the PaddleOCR container; if that
     fails they stay in Review, never hidden. ``day``: only photos of that
     local day (a one-off fix); otherwise photos of the last day and a half."""
+    from relay.infrastructure.email_settings import recipient
+
     zone = ZoneInfo(settings.receipt_timezone)
     async with database.session() as session:
         statement = (
@@ -476,6 +495,7 @@ async def rescue_hidden(
                 RawEventRow.occurred_at >= datetime.now(UTC) - timedelta(hours=36)
             )
         found = (await session.execute(statement)).all()
+        owner = await recipient(session)
     rescued = 0
     for candidate_id, device_id, folder_at in found:
         moment = aware(folder_at)
@@ -502,6 +522,7 @@ async def rescue_hidden(
                 or isinstance((current.resolution_result or {}).get(RETRY_READ), dict)
                 or not _machine_only(current)
                 or clip_verdict(current.machine_result) == "not_receipt"
+                or _sent_elsewhere(current.machine_result, owner)
             ):
                 continue  # a person decided on it, or it was read again already
             marked = {

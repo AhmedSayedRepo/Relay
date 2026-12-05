@@ -36,3 +36,14 @@ def test_an_unclear_recipient_waits_behind_a_missing_sms() -> None:
     blocked = _row(**unclear, waiting_for={"reason": "recipient"})
     assert _status_reason(no_sms, None) == "no_sms"
     assert _status_reason(blocked, None) == "recipient_unclear"
+
+
+def test_a_rejected_photo_sent_to_another_phone_is_not_brought_back() -> None:
+    from relay.infrastructure.cli import _sent_elsewhere
+
+    owner = ("YOUSSEF", "01003405232")
+    other = {VERSION: {"text": "تم تحويل ٦٢٠ جنيه الي ٠١١٥٣١٢٧٧٣٧"}}
+    ours = {VERSION: {"text": "تم تحويل ٦٢٠ جنيه الي ٠١٠٠٣٤٠٥٢٣٢"}}
+    assert _sent_elsewhere(other, owner) is True
+    assert _sent_elsewhere(ours, owner) is False
+    assert _sent_elsewhere(other, None) is False
