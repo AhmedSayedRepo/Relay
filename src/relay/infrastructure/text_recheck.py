@@ -127,17 +127,18 @@ def enlarge(data: bytes) -> Image.Image:
 def transfer_from_fee(found: set[str]) -> str | None:
     """The transfer amount when the receipt shows InstaPay's fee and total:
     fee = 0.1% of the amount, at least 0.50 and at most 20.00 EGP, and
-    total = amount + fee. The pair checks itself, so a stray number cannot
-    pass. Returns the largest such amount, or None."""
+    total = amount + fee (the amount may have piasters). The pair checks
+    itself, so a stray number cannot pass. Returns the largest such amount,
+    or None."""
     values = sorted(Decimal(item) for item in found)
     best: Decimal | None = None
     for total in values:
         for fee in values:
             if fee <= 0 or fee >= total:
                 continue
+            # Transfers with piasters count too (6,686.13 - 6.68 = 6,679.45);
+            # the 0.1% fee rule below still has to hold.
             amount = total - fee
-            if amount != amount.to_integral_value():
-                continue
             expected = min(max(amount / 1000, Decimal("0.50")), Decimal("20.00"))
             if abs(expected.quantize(Decimal("0.01")) - fee) <= Decimal("0.01"):
                 best = amount if best is None or amount > best else best

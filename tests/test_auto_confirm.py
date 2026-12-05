@@ -536,6 +536,9 @@ def test_amount_from_fee_and_total() -> None:
     assert transfer_from_fee(amounts("0:62 EGP\n620.62 EGP")) == "620.00"
     # Numbers that do not follow the 0.1% fee rule are not a pair.
     assert transfer_from_fee(amounts("5 EGP\n100 EGP")) is None
+    # A transfer with piasters, its big amount cut off the photo (2026-12-05).
+    assert transfer_from_fee(amounts("6.68 EGP\n6,686.13 EGP")) == "6679.45"
+    assert transfer_from_fee(amounts("6.60 EGP\n6,686.13 EGP")) is None
     # Fee lost: a labelled total alone still gives the amount.
     assert transfer_from_total("المبلغ الإجمالي 620.62 EGP") == "620.00"
     assert transfer_from_total("price 1500.50 EGP") is None
