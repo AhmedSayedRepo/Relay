@@ -256,9 +256,17 @@ function repeatGroups(items: Transaction[]): Transaction[][] {
   return [...groups.entries()].map(([key, group]) => { const lead = group.find((one) => one.id === key) ?? group[0]; return [lead, ...group.filter((one) => one !== lead)]; });
 }
 
+/** A receipt's review reason with its amount and open fields filled in. */
+function reasonText(item: Transaction, reasons: Record<string, string>, fields: Record<string, string>, locale: string): string | null {
+  if (!item.status_reason) return null;
+  const blocking = (item.resolution_result as { blocking_fields?: unknown } | null | undefined)?.blocking_fields;
+  const open = Array.isArray(blocking) ? blocking.map((name) => fields[String(name)] ?? String(name)).join(locale === "ar" ? "، " : ", ") : "";
+  return (reasons[item.status_reason] ?? item.status_reason).replace("{amount}", item.suggested_amount ?? item.amount ?? "—").replace("{fields}", open || "—");
+}
+
 function ReceiptFlags({ item }: { item: Transaction }) {
-  const { messages: m } = useI18n(); const reasons = m.transactions.reasons as Record<string, string>;
-  const text = item.status_reason ? reasons[item.status_reason] ?? item.status_reason : null;
+  const { messages: m, locale } = useI18n(); const reasons = m.transactions.reasons as Record<string, string>;
+  const text = reasonText(item, reasons, m.exceptions.fields as Record<string, string>, locale);
   if (!text) return null;
   const tone = item.review_status === "REJECTED" || item.status_reason === "old_receipt" ? "danger" : "warning";
   return <span className="reason-line"><span className={"reason-tag " + tone}>{text}</span>
@@ -332,7 +340,7 @@ export function SetAside({ token }: { token: string }) {
       <td data-label={m.transactions.arrived}><Link to={"/transactions/" + item.id}><Timestamp value={item.folder_at || item.created_at} locale={locale} /></Link></td>
       <td data-label={m.transactions.device}>{item.device_name}</td>
       <td data-label={m.transactions.amount}>{item.amount || item.suggested_amount ? <Amount amount={String(item.amount || item.suggested_amount)} currency={item.currency || "EGP"} locale={locale} /> : dash}</td>
-      <td data-label={r.why}><span className="reason-tag danger">{item.status_reason ? reasons[item.status_reason] ?? item.status_reason : dash}</span><SmsMatch match={item.sms_match as { at: string | null; used_by: string | null } | undefined} /></td>
+      <td data-label={r.why}><span className="reason-tag danger">{reasonText(item, reasons, m.exceptions.fields as Record<string, string>, locale) ?? dash}</span><SmsMatch match={item.sms_match as { at: string | null; used_by: string | null } | undefined} /></td>
       <td data-label={r.action}><div className="row-actions">{can(role, "action.bring_back") ? <button type="button" className="quiet-button" disabled={busy === item.id} onClick={() => void bringBack(item.id)}>{r.bringBack}</button> : null}{admin && <button type="button" className="danger-link" disabled={busy === "delete"} onClick={() => void remove([item.id])}>{r.delete}</button>}{!canReview(role) && !admin && dash}</div></td>
     </tr>)}</tbody></table></div>}
     {data && <Pager total={data.total} limit={limit} offset={offset} setOffset={(next) => { setOffset(next); setPicked([]); }} />}

@@ -137,9 +137,16 @@ def _status_reason(value: ReceiptCandidateRow, sms: Any) -> str | None:
         return None
     if isinstance(resolution.get("old_receipt"), dict):
         return "old_receipt"
+    # What auto-confirm last noted while leaving it in Review.
+    noted = resolution.get("waiting_for")
+    noted_reason = noted.get("reason") if isinstance(noted, dict) else None
     retry = resolution.get("retry_read")
     if isinstance(retry, dict) and retry.get("state") in ("pending", "failed"):
-        # Hidden as "not a receipt", but a bank SMS of its day is unclaimed.
+        if retry.get("for") == "no_sms":
+            # The amount read has no bank SMS: read again with every engine,
+            # or that failed and the amount itself is what to check.
+            return "rereading" if retry.get("state") == "pending" else "amount_no_sms"
+        # Rejected as "not a receipt", but a bank SMS of its day is unclaimed.
         return "unreadable_sms_waiting"
     if resolution.get("unreadable") and not resolution.get("possible_repeat"):
         return "unreadable"
@@ -148,7 +155,9 @@ def _status_reason(value: ReceiptCandidateRow, sms: Any) -> str | None:
     if value.duplicate_of_candidate_id is not None or repeat_kind == "reference":
         return "duplicate"
     mismatch = resolution.get("recipient_mismatch")
-    if isinstance(mismatch, dict):
+    # An unclear recipient only matters once a bank SMS has the amount; until
+    # then the amount without an SMS is the reason.
+    if isinstance(mismatch, dict) and noted_reason not in ("no_sms", "no_amount"):
         return (
             "recipient_unclear"
             if mismatch.get("kind") == "unclear"
@@ -160,9 +169,6 @@ def _status_reason(value: ReceiptCandidateRow, sms: Any) -> str | None:
         return (
             "repeated_unread_sender" if repeat_kind == "amount" else "repeated_amount"
         )
-    # What auto-confirm last noted while leaving it in Review.
-    noted = resolution.get("waiting_for")
-    noted_reason = noted.get("reason") if isinstance(noted, dict) else None
     if noted_reason in (
         "no_amount",
         "same_amount_twice",

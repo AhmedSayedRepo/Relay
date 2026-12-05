@@ -81,6 +81,13 @@ def test_why_an_sms_was_not_used():
         receipt(uuid4(), "HIDDEN", "57"),
     ]
     assert unused_reason(sms_at, amount, other, CAIRO) == ("no_receipt", None)
+    # No receipt of the amount, but one arrived minutes after the SMS and was
+    # rejected (a photo of a screen, misread): that is the lead.
+    misread = uuid4()
+    near = [DayReceipt(misread, sms_at + timedelta(minutes=2), "HIDDEN", frozenset())]
+    assert unused_reason(sms_at, amount, near, CAIRO) == ("nearby_rejected", misread)
+    late = [DayReceipt(uuid4(), sms_at + timedelta(hours=1), "REJECTED", frozenset())]
+    assert unused_reason(sms_at, amount, late, CAIRO) == ("no_receipt", None)
 
 
 async def test_dashboard_accepts_a_time_range(client, auth_headers):

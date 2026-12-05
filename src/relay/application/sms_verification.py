@@ -85,6 +85,9 @@ def _sms_json(sms: SmsFacts, *, in_window: bool | None = None) -> dict[str, Json
 
 # Why an incoming SMS confirmed nothing, most useful first.
 UNUSED_REASONS = ("waiting", "rejected", "hidden", "receipt_used")
+# A receipt this close to an SMS with no receipt of its amount is a lead.
+NEARBY = timedelta(minutes=30)
+NEARBY_KINDS = {"NEEDS_REVIEW": "waiting", "REJECTED": "rejected", "HIDDEN": "rejected"}
 
 
 def unused_reason(
@@ -93,8 +96,9 @@ def unused_reason(
     """Why an SMS was not used, from receipts that reached a phone the same
     day showing its amount: one waits in Review, was rejected, was hidden
     (not a receipt, or a copy), or was already confirmed by another SMS.
-    "no_receipt" when no receipt that day shows this amount (never sent,
-    or its amount was misread)."""
+    "nearby_waiting" / "nearby_rejected" when none shows it but one that
+    waits or was rejected reached the phone within NEARBY of the SMS;
+    "no_receipt" when neither (never sent, or its amount was misread)."""
     day = at.astimezone(zone).date()
     found: dict[str, UUID] = {}
     for receipt in receipts:
@@ -113,6 +117,16 @@ def unused_reason(
     for kind in UNUSED_REASONS:
         if kind in found:
             return kind, found[kind]
+    # No receipt shows this amount, but one that reached the phone at about
+    # the same time waits or was rejected: likely this transfer, misread.
+    near = [
+        receipt
+        for receipt in receipts
+        if receipt.status in NEARBY_KINDS and abs(receipt.folder_at - at) <= NEARBY
+    ]
+    if near:
+        closest = min(near, key=lambda receipt: abs(receipt.folder_at - at))
+        return "nearby_" + NEARBY_KINDS[closest.status], closest.candidate_id
     return "no_receipt", None
 
 
