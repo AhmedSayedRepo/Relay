@@ -770,6 +770,20 @@ def _paddle_amount(text: str, latin: str | None) -> str | None:
     return bare_amount(latin or "") or bare_amount(text) or bank_app_amount(text)
 
 
+def _piaster_amount(read: Any) -> str | None:
+    """total - fee with piasters in a reading's text, if any (see
+    text_recheck.transfer_with_piasters)."""
+    from relay.infrastructure.text_recheck import amounts, transfer_with_piasters
+
+    if not isinstance(read, dict):
+        return None
+    found = amounts(str(read.get("text") or ""))
+    latin = read.get("latin")
+    if isinstance(latin, str):
+        found |= amounts(latin)
+    return transfer_with_piasters(found)
+
+
 def _helper_amount(helper: dict[str, Any] | None) -> str | None:
     if helper is None:
         return None
@@ -2041,6 +2055,23 @@ async def auto_confirm(
             (tesseract_amount, TEXT_READER),
             (helper_amount, HELPER_READER),
         ):
+            if (
+                person_amount is None
+                and other is not None
+                and not any(_same_amount(other, tried) for tried, _, _ in tries)
+                and alone(candidate_id, day, other)
+            ):
+                tries.append((other, None, other_reader))
+        # A transfer with piasters, its big amount cut off: total - fee from
+        # either reader's text, tried last and only against an exact SMS.
+        from relay.infrastructure.text_recheck import VERSION as TEXT_VERSION
+
+        texts = machine.get(TEXT_VERSION) if isinstance(machine, dict) else None
+        for read, other_reader in (
+            (texts, TEXT_READER),
+            (helper, HELPER_READER),
+        ):
+            other = _piaster_amount(read)
             if (
                 person_amount is None
                 and other is not None

@@ -124,31 +124,37 @@ def enlarge(data: bytes) -> Image.Image:
     return image.filter(ImageFilter.UnsharpMask(radius=2, percent=120, threshold=2))
 
 
-def transfer_from_fee(found: set[str]) -> str | None:
-    """The transfer amount when the receipt shows InstaPay's fee and total:
-    fee = 0.1% of the amount, at least 0.50 and at most 20.00 EGP, and
-    total = amount + fee. The pair checks itself, so a stray number cannot
-    pass. A whole-pound amount wins; one with piasters (6,686.13 - 6.68 =
-    6,679.45) only when no whole-pound pair fits, since a misread digit can
-    make a second pair fit too (4,104.4 - 4.1 beside 4,104.1 - 4.1).
-    Returns the largest such amount, or None."""
+def _fee_pairs(found: set[str]) -> list[Decimal]:
+    """Every total - fee in ``found`` where fee = 0.1% of the amount, at
+    least 0.50 and at most 20.00 EGP. The pair checks itself, so a stray
+    number cannot pass."""
     values = sorted(Decimal(item) for item in found)
-    whole: Decimal | None = None
-    cents: Decimal | None = None
+    pairs: list[Decimal] = []
     for total in values:
         for fee in values:
             if fee <= 0 or fee >= total:
                 continue
             amount = total - fee
             expected = min(max(amount / 1000, Decimal("0.50")), Decimal("20.00"))
-            if abs(expected.quantize(Decimal("0.01")) - fee) > Decimal("0.01"):
-                continue
-            if amount == amount.to_integral_value():
-                whole = amount if whole is None or amount > whole else whole
-            else:
-                cents = amount if cents is None or amount > cents else cents
-    best = whole if whole is not None else cents
-    return f"{best:.2f}" if best is not None else None
+            if abs(expected.quantize(Decimal("0.01")) - fee) <= Decimal("0.01"):
+                pairs.append(amount)
+    return pairs
+
+
+def transfer_from_fee(found: set[str]) -> str | None:
+    """The transfer amount when the receipt shows InstaPay's fee and total
+    (total = amount + fee): the largest whole-pound one, or None."""
+    whole = [amount for amount in _fee_pairs(found) if amount == int(amount)]
+    return f"{max(whole):.2f}" if whole else None
+
+
+def transfer_with_piasters(found: set[str]) -> str | None:
+    """Like transfer_from_fee for a transfer with piasters (6,686.13 - 6.68 =
+    6,679.45). Never the amount read: a misread digit makes such pairs fit
+    by chance (4,104.4 - 4.1), so it only counts when a bank SMS of exactly
+    this amount waits."""
+    cents = [amount for amount in _fee_pairs(found) if amount != int(amount)]
+    return f"{max(cents):.2f}" if cents else None
 
 
 _TOTAL = re.compile(r"[اإ]جمال[يى]|total", re.I)
