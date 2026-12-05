@@ -80,7 +80,7 @@ REASONS = {
     "amount_no_sms": "No bank SMS with this amount; others wait today: check it",
     "no_amount": "No amount read",
     "same_amount_twice": "Two receipts show this amount; one bank SMS",
-    "unreadable_sms_waiting": "Rejected as not a receipt, a bank SMS of its day waits",
+    "unreadable_sms_waiting": "Rejected as no transfer, a bank SMS of its day waits",
     "missing_fields": "Confirmed by the bank SMS; fields still open",
 }
 SMS = {
