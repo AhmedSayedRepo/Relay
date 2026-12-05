@@ -300,6 +300,21 @@ def examine(
         else "unchecked"
     )
     proven = seen if value in amounts and recipient != "different" else None
+    if proven is None and recipient != "different":
+        # A transfer with piasters, its big amount cut off: total - fee
+        # counts only as an exact waiting SMS amount.
+        from relay.infrastructure.text_recheck import (
+            amounts as printed,
+        )
+        from relay.infrastructure.text_recheck import (
+            transfer_with_piasters,
+        )
+
+        cents = transfer_with_piasters(
+            printed(text) | printed(str(reading.get("latin") or ""))
+        )
+        if cents is not None and Decimal(cents) in amounts:
+            seen = proven = cents
     return seen, recipient, proven
 
 

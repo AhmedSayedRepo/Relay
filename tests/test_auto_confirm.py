@@ -527,6 +527,7 @@ def test_amount_from_fee_and_total() -> None:
         amounts,
         transfer_from_fee,
         transfer_from_total,
+        transfer_with_piasters,
     )
 
     # Photos of a phone often cut off the big amount; fee + total remain.
@@ -536,14 +537,15 @@ def test_amount_from_fee_and_total() -> None:
     assert transfer_from_fee(amounts("0:62 EGP\n620.62 EGP")) == "620.00"
     # Numbers that do not follow the 0.1% fee rule are not a pair.
     assert transfer_from_fee(amounts("5 EGP\n100 EGP")) is None
-    # A transfer with piasters, its big amount cut off the photo (2026-12-05).
-    assert transfer_from_fee(amounts("6.68 EGP\n6,686.13 EGP")) == "6679.45"
-    assert transfer_from_fee(amounts("6.60 EGP\n6,686.13 EGP")) is None
-    # A misread total beside the real one: the whole-pound pair wins
-    # (confirmed receipt 6601792b: 4,100 with "4,104.1" and "4,104.4").
+    # A transfer with piasters is never the amount read (a misread digit can
+    # fit by chance: confirmed 4,100 with "4,104.4" beside "4,104.1")...
+    assert transfer_from_fee(amounts("6.68 EGP\n6,686.13 EGP")) is None
     misread = "EGP 4.1\nEGP 4,104.1\n4,1 EGP\n4,104.4 EGP"
     assert transfer_from_fee(amounts(misread)) == "4100.00"
-    # Fee lost: a labelled total alone still gives the amount.
+    assert transfer_from_fee(amounts("EGP 4.1\n4,104.4 EGP")) is None
+    # ...only a candidate for an exact bank SMS.
+    assert transfer_with_piasters(amounts("6.68 EGP\n6,686.13 EGP")) == "6679.45"
+    assert transfer_with_piasters(amounts("6.60 EGP\n6,686.13 EGP")) is None
     assert transfer_from_total("المبلغ الإجمالي 620.62 EGP") == "620.00"
     assert transfer_from_total("price 1500.50 EGP") is None
 
