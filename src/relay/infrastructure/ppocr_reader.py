@@ -420,7 +420,20 @@ def try_variants(
         for rule, variant in variants(picture):
             attempts.append((f"{rule}+{name}", variant, extra))
     for rule, variant, engine in attempts:
-        reading = engine(variant)
+        try:
+            reading = engine(variant)
+        except Exception as failure:  # noqa: BLE001 - one engine, not the rest
+            # An engine that fails or times out on one form is skipped; the
+            # other engines and forms are still tried.
+            tries.append(
+                {
+                    "rule": rule,
+                    "amount": None,
+                    "recipient": None,
+                    "error": type(failure).__name__,
+                }
+            )
+            continue
         seen, recipient, proven = examine(reading, amounts, owner)
         tries.append({"rule": rule, "amount": seen, "recipient": recipient})
         if proven is not None:
