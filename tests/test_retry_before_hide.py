@@ -279,3 +279,25 @@ def test_a_missing_medium_model_is_skipped(tmp_path) -> None:
         assert ppocr_reader.strong_engine("v6_medium", str(tmp_path)) is None
     finally:
         ppocr_reader.strong_engine.cache_clear()
+
+
+def test_an_engine_that_fails_does_not_stop_the_others() -> None:
+    picture = Image.new("RGB", (400, 600), "white")
+
+    def broken(variant: object) -> dict[str, str]:
+        raise TimeoutError
+
+    rule, _, amount, tries = ppocr_reader.try_variants(
+        picture,
+        WAITING,
+        OWNER,
+        lambda variant: _reading(""),
+        broken,
+        [("medium", lambda v: _reading(RECEIPT if v.width > v.height else ""))],
+    )
+    assert tries[0]["error"] == "TimeoutError"
+    assert rule == "rotate_90+medium" and amount == "3750.00"
+
+
+def test_the_retry_no_longer_uses_v6_medium() -> None:
+    assert ppocr_reader.strong_readers() == []

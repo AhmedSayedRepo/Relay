@@ -382,13 +382,11 @@ def _read_server(picture: Any) -> dict[str, str]:
     return _read_with(server_engine(), picture)
 
 
-def _read_medium(picture: Any) -> dict[str, str]:
-    return _read_with(strong_engine("v6_medium"), picture)
-
-
 def strong_readers() -> list[tuple[str, Callable[[Any], dict[str, str]]]]:
-    """The engines tried after the server engine, if their files are there."""
-    return [("medium", _read_medium)] if strong_engine("v6_medium") is not None else []
+    """Engines tried after the server engine. PP-OCRv6 medium was dropped:
+    on 40 failed photos (2026-12-05) it found nothing the mobile and server
+    engines missed, at more time and memory."""
+    return []
 
 
 Try = dict[str, str | None]
@@ -420,7 +418,20 @@ def try_variants(
         for rule, variant in variants(picture):
             attempts.append((f"{rule}+{name}", variant, extra))
     for rule, variant, engine in attempts:
-        reading = engine(variant)
+        try:
+            reading = engine(variant)
+        except Exception as failure:  # noqa: BLE001 - one engine, not the rest
+            # An engine that fails or times out on one form is skipped; the
+            # other engines and forms are still tried.
+            tries.append(
+                {
+                    "rule": rule,
+                    "amount": None,
+                    "recipient": None,
+                    "error": type(failure).__name__,
+                }
+            )
+            continue
         seen, recipient, proven = examine(reading, amounts, owner)
         tries.append({"rule": rule, "amount": seen, "recipient": recipient})
         if proven is not None:
