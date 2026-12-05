@@ -75,11 +75,13 @@ REASONS = {
     "repeated_amount": "Possible duplicate: same amount and sender, no reference",
     "repeated_unread_sender": "Possible duplicate: same amount, sender unreadable",
     "reading": "Still being read",
-    "no_sms": "No bank SMS yet",
+    "no_sms": "No bank SMS with this amount yet",
+    "rereading": "Read again by every engine: no bank SMS with this amount",
+    "amount_no_sms": "No bank SMS with this amount; others wait today: check it",
     "no_amount": "No amount read",
     "same_amount_twice": "Two receipts show this amount; one bank SMS",
-    "unreadable_sms_waiting": "Photo not clear, a bank SMS with the amount waits",
-    "missing_fields": "Fields to confirm",
+    "unreadable_sms_waiting": "Rejected as not a receipt, a bank SMS of its day waits",
+    "missing_fields": "Confirmed by the bank SMS; fields still open",
 }
 SMS = {
     "VERIFIED": ("Matched", "ok"),
