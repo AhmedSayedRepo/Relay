@@ -668,6 +668,8 @@ button.confirm-button:disabled { opacity: .4; filter: grayscale(1); cursor: not-
 .compare-facts dt { flex: none; }
 .compare-facts dd { margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; text-align: end; }
 .compare-facts .differs { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+/* The confirmed receipt's side: its differing rows in green, so the two sides read apart. */
+.compare-side.confirmed .compare-facts .differs { background: color-mix(in srgb, var(--success) 16%, transparent); }
 .compare-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
 .check-all { display: inline-flex; align-items: center; gap: .4rem; margin-inline-end: auto; }
 .bulk-bar { gap: .75rem; align-items: center; }
