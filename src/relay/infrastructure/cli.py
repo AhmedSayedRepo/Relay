@@ -1962,12 +1962,14 @@ async def auto_confirm(
             )
             if fixed is not None:
                 resolution = fixed
-        core = model_values(resolution, ("amount", "currency"))
-        if person_amount is not None:
-            currency = reviewed_value(resolution, "currency") or (
-                model_values(resolution, ("currency",)) or {}
-            ).get("currency")
-            core = {"amount": person_amount, "currency": currency} if currency else None
+        # A currency a person already confirmed counts like a read one (it
+        # used to leave the receipt waiting for an amount forever).
+        currency = reviewed_value(resolution, "currency") or (
+            model_values(resolution, ("currency",)) or {}
+        ).get("currency")
+        amount_read = (model_values(resolution, ("amount",)) or {}).get("amount")
+        amount = person_amount if person_amount is not None else amount_read
+        core = {"amount": amount, "currency": currency} if amount and currency else None
         if core is None:
             await waiting(candidate_id, resolution, "no_amount")
             continue
@@ -2174,6 +2176,8 @@ async def auto_confirm(
                     continue
                 if name == "currency":
                     await _tag(database, candidate_id, "sms_verified", {})
+                if reviewed_value(resolution, name) is not None:
+                    continue  # a person settled it already
                 await _confirm(
                     database,
                     storage,

@@ -10,7 +10,9 @@ Engines compared on the same photos (whole photo, one read each):
 1. Known answers: confirmed receipts; each engine's amount is graded
    ok / miss / wrong against the confirmed amount, with seconds per photo.
 2. PaddleOCR failures: photos whose strong retry failed are read again the
-   same way (rotations, crops, enhance) but with v6_medium; an amount counts
+   same way (rotations, crops, enhance) by each engine in turn, one loaded at
+   a time (--engines, default all: the three above, v5_arabic, tesseract);
+   an amount counts
    only when it is exactly a waiting bank-SMS amount and the recipient is
    not someone else.
 
@@ -97,14 +99,57 @@ def _reader(engine: Any) -> Reader:
     return read
 
 
+# Also tried on the failures (not on known answers): the Arabic recogniser the
+# first read uses next to v6 small, and Tesseract (Arabic + English).
+EXTRA = ("v5_arabic", "tesseract")
+
+
+def _tesseract(picture: Any) -> dict[str, str]:
+    import io
+    import os
+    import subprocess
+
+    buffer = io.BytesIO()
+    picture.save(buffer, format="PNG")
+    done = subprocess.run(
+        [
+            os.environ.get("OCR_TESSERACT_EXECUTABLE", "tesseract"),
+            "stdin",
+            "stdout",
+            "-l",
+            "ara+eng",
+        ],
+        input=buffer.getvalue(),
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    text = done.stdout.decode("utf-8", "ignore")
+    return {"text": text, "latin": text}
+
+
+def load(name: str) -> Reader:
+    from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
+
+    if name == "tesseract":
+        return _tesseract
+    if name == "v5_arabic":
+        return _reader(
+            RapidOCR(
+                params={
+                    "Rec.lang_type": LangRec.ARABIC,
+                    "Rec.ocr_version": OCRVersion.PPOCRV5,
+                    "Rec.model_type": ModelType.MOBILE,
+                }
+            )
+        )
+    files = ENGINES[name]
+    return _reader(RapidOCR() if files is None else RapidOCR(params=params(files)))
+
+
 @lru_cache(maxsize=1)
 def readers() -> dict[str, Reader]:
-    from rapidocr import RapidOCR
-
-    return {
-        name: _reader(RapidOCR() if files is None else RapidOCR(params=params(files)))
-        for name, files in ENGINES.items()
-    }
+    return {name: load(name) for name in ENGINES}
 
 
 async def _rows(database: Database, where: Any, limit: int) -> list[Any]:
@@ -135,6 +180,8 @@ async def known(
     from relay.infrastructure.cli import _paddle_amount
     from relay.infrastructure.reader_eval import expected
 
+    if limit <= 0:
+        return {"counts": {}, "seconds_each": {}, "cases": []}
     rows = await _rows(
         database,
         ReceiptCandidateRow.review_status == ReviewStatus.AUTO_ACCEPTED.value,
@@ -175,8 +222,13 @@ async def known(
 
 
 async def failed(
-    database: Database, storage: FilesystemObjectStorage, limit: int
+    database: Database,
+    storage: FilesystemObjectStorage,
+    limit: int,
+    engines: list[str],
 ) -> dict[str, Any]:
+    """Each engine in turn reads every failed photo in every form (rotations,
+    crops, enhance), loaded one at a time so they never share the memory."""
     from relay.infrastructure.email_settings import recipient
     from relay.infrastructure.ppocr_reader import try_variants
 
@@ -188,49 +240,80 @@ async def failed(
         == "failed",
         limit,
     )
-    read = readers()["v6_medium"]
-    found = 0
-    cases: list[dict[str, Any]] = []
-    for candidate_id, storage_key, resolution in rows:
-        marked = (resolution or {}).get(RETRY_READ) or {}
-        amounts = [Decimal(str(value)) for value in marked.get("amounts") or ()]
-        try:
-            picture = _open(storage.read(storage_key, MAX_IMAGE_BYTES))
-        except Exception:  # noqa: BLE001 - one unreadable file, not the run
-            continue
-        started = time.monotonic()
-        rule, _, proven, tries = await asyncio.to_thread(
-            try_variants, picture, amounts, owner, read
-        )
-        spent = time.monotonic() - started
-        found += proven is not None
-        seen = sorted({str(t["amount"]) for t in tries if t.get("amount")})
-        cases.append(
-            {
-                "id": str(candidate_id),
-                "waiting": [f"{a:.2f}" for a in amounts],
+    by_id: dict[str, dict[str, Any]] = {}
+    found = {name: 0 for name in engines}
+    seconds = {name: 0.0 for name in engines}
+    for name in engines:
+        read = load(name)
+        for candidate_id, storage_key, resolution in rows:
+            marked = (resolution or {}).get(RETRY_READ) or {}
+            amounts = [Decimal(str(value)) for value in marked.get("amounts") or ()]
+            try:
+                picture = _open(storage.read(storage_key, MAX_IMAGE_BYTES))
+            except Exception:  # noqa: BLE001 - one unreadable file, not the run
+                continue
+            started = time.monotonic()
+            rule, _, proven, tries = await asyncio.to_thread(
+                try_variants, picture, amounts, owner, read
+            )
+            spent = time.monotonic() - started
+            seconds[name] += spent
+            found[name] += proven is not None
+            seen = sorted({str(t["amount"]) for t in tries if t.get("amount")})
+            case = by_id.setdefault(
+                str(candidate_id),
+                {"id": str(candidate_id), "waiting": [f"{a:.2f}" for a in amounts]},
+            )
+            case[name] = {
                 "proven": proven,
                 "rule": rule,
                 "seen": seen,
                 "seconds": round(spent, 1),
             }
+            print(
+                f"failed {name} {candidate_id} proven={proven} rule={rule} "
+                f"seen={seen} {spent:.1f}s",
+                flush=True,
+            )
+        del read  # free this engine before loading the next
+    cases = list(by_id.values())
+    only = {
+        name: sum(
+            1
+            for case in cases
+            if (case.get(name) or {}).get("proven")
+            and not any(
+                (case.get(other) or {}).get("proven")
+                for other in engines
+                if other != name
+            )
         )
-        print(
-            f"failed {candidate_id} waiting={[f'{a:.2f}' for a in amounts]} "
-            f"proven={proven} rule={rule} seen={seen} {spent:.1f}s",
-            flush=True,
-        )
-    return {"tried": len(cases), "found": found, "cases": cases}
+        for name in engines
+    }
+    any_found = sum(
+        1 for case in cases if any((case.get(n) or {}).get("proven") for n in engines)
+    )
+    each = {n: round(seconds[n] / len(cases), 1) if cases else None for n in engines}
+    return {
+        "tried": len(cases),
+        "found": found,
+        "only": only,
+        "any": any_found,
+        "seconds_each": each,
+        "cases": cases,
+    }
 
 
-async def main(known_limit: int, failed_limit: int, out: str) -> None:
+async def main(
+    known_limit: int, failed_limit: int, out: str, engines: list[str]
+) -> None:
     settings = load_settings()
     database = Database(settings)
     storage = FilesystemObjectStorage(settings.object_storage_root)
     try:
         result: dict[str, Any] = {
             "known": await known(database, storage, known_limit),
-            "failed": await failed(database, storage, failed_limit),
+            "failed": await failed(database, storage, failed_limit, engines),
         }
     finally:
         await database.close()
@@ -242,10 +325,13 @@ async def main(known_limit: int, failed_limit: int, out: str) -> None:
             f"{name}: ok {count['ok']}, miss {count['miss']}, "
             f"WRONG {count['wrong']}, {k['seconds_each'][name]}s each"
         )
-    print(
-        f"PaddleOCR failures read again with v6_medium: {f['found']} of "
-        f"{f['tried']} found | details {out}"
-    )
+    for name in engines:
+        print(
+            f"failures, {name} in every form: found {f['found'][name]} of "
+            f"{f['tried']} (only it: {f['only'][name]}), "
+            f"{f['seconds_each'][name]}s each"
+        )
+    print(f"found by any engine: {f['any']} of {f['tried']} | details {out}")
 
 
 if __name__ == "__main__":
@@ -253,5 +339,11 @@ if __name__ == "__main__":
     parser.add_argument("--known", type=int, default=60)
     parser.add_argument("--failed", type=int, default=40)
     parser.add_argument("--out", default="/hf/ppocr-compare.json")
+    parser.add_argument(
+        "--engines",
+        default=",".join((*ENGINES, *EXTRA)),
+        help="engines for the failures, one after another (default: all)",
+    )
     args = parser.parse_args()
-    asyncio.run(main(args.known, args.failed, args.out))
+    chosen = [n for n in args.engines.split(",") if n in ENGINES or n in EXTRA]
+    asyncio.run(main(args.known, args.failed, args.out, chosen))
