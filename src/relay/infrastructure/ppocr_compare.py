@@ -111,19 +111,23 @@ def _tesseract(picture: Any) -> dict[str, str]:
 
     buffer = io.BytesIO()
     picture.save(buffer, format="PNG")
-    done = subprocess.run(
-        [
-            os.environ.get("OCR_TESSERACT_EXECUTABLE", "tesseract"),
-            "stdin",
-            "stdout",
-            "-l",
-            "ara+eng",
-        ],
-        input=buffer.getvalue(),
-        capture_output=True,
-        timeout=120,
-        check=False,
-    )
+    try:
+        done = subprocess.run(
+            [
+                os.environ.get("OCR_TESSERACT_EXECUTABLE", "tesseract"),
+                "stdin",
+                "stdout",
+                "-l",
+                "ara+eng",
+            ],
+            input=buffer.getvalue(),
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        # One slow form reads as nothing; it must not end the whole run.
+        return {"text": "", "latin": ""}
     text = done.stdout.decode("utf-8", "ignore")
     return {"text": text, "latin": text}
 
