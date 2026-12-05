@@ -297,7 +297,3 @@ def test_an_engine_that_fails_does_not_stop_the_others() -> None:
     )
     assert tries[0]["error"] == "TimeoutError"
     assert rule == "rotate_90+medium" and amount == "3750.00"
-
-
-def test_the_retry_no_longer_uses_v6_medium() -> None:
-    assert ppocr_reader.strong_readers() == []

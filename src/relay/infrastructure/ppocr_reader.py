@@ -382,11 +382,13 @@ def _read_server(picture: Any) -> dict[str, str]:
     return _read_with(server_engine(), picture)
 
 
+def _read_medium(picture: Any) -> dict[str, str]:
+    return _read_with(strong_engine("v6_medium"), picture)
+
+
 def strong_readers() -> list[tuple[str, Callable[[Any], dict[str, str]]]]:
-    """Engines tried after the server engine. PP-OCRv6 medium was dropped:
-    on 40 failed photos (2026-12-05) it found nothing the mobile and server
-    engines missed, at more time and memory."""
-    return []
+    """The engines tried after the server engine, if their files are there."""
+    return [("medium", _read_medium)] if strong_engine("v6_medium") is not None else []
 
 
 Try = dict[str, str | None]
