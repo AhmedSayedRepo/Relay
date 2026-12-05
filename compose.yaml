@@ -277,6 +277,8 @@ services:
       ALLOWED_HOSTS: '${ALLOWED_HOSTS:-["localhost","127.0.0.1","testserver"]}'
       OBJECT_STORAGE_ROOT: /var/lib/relay/objects
       OMP_NUM_THREADS: "1"
+      # PP-OCRv6 medium in reading again: off; RELAY_V6_MEDIUM=1 in .env turns it on.
+      RELAY_V6_MEDIUM: ${RELAY_V6_MEDIUM:-0}
     depends_on:
       db:
         condition: service_healthy

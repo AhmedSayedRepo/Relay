@@ -402,7 +402,12 @@ def _read_medium(picture: Any) -> dict[str, str]:
 
 
 def strong_readers() -> list[tuple[str, Callable[[Any], dict[str, str]]]]:
-    """The engines tried after the server engine, if their files are there."""
+    """The engines tried after the server engine, if their files are there.
+    PP-OCRv6 medium is off unless RELAY_V6_MEDIUM=1: on the failed receipts
+    it found none the other engines missed, and took about a minute and a
+    half each. Its files stay mounted, so turning it back on is that switch."""
+    if os.environ.get("RELAY_V6_MEDIUM", "0") != "1":
+        return []
     return [("medium", _read_medium)] if strong_engine("v6_medium") is not None else []
 
 
