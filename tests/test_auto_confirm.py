@@ -122,6 +122,27 @@ async def test_same_day_bank_sms_confirms_on_amount(client, auth_headers, app):
     assert status.json()["status"] == "VERIFIED"
 
 
+async def test_unread_currency_is_egp_and_the_sms_gives_date_and_time(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "day-sms-egp")
+    bundle = await _link_sms(client, auth_headers, [candidate], "day-sms-egp-phone")
+    sent = _now()
+    body = "notice: You have received EGP 2,160.00 via InstaPay"
+    await _send_sms(client, bundle, body, sent)
+    # The model read the amount but no currency, date or time.
+    counts = await _read_and_confirm(
+        app, {"amount": "2160.00", "reference_number": "333333333333"}
+    )
+    assert counts["sms_day"] == 1
+    detail = await _detail(client, auth_headers, candidate)
+    fields = detail["resolution_result"]["fields"]
+    assert fields["currency"]["value"] == "EGP"
+    assert fields["date"]["value"] == sent.date().isoformat()
+    assert fields["time"]["value"] == sent.strftime("%H:%M:00")
+    assert detail["review_status"] != "NEEDS_REVIEW"
+
+
 async def test_sms_from_another_day_waits(client, auth_headers, app):
     candidate, _ = await run_receipt(client, auth_headers, app, "day-old-sms")
     bundle = await _link_sms(client, auth_headers, [candidate], "day-old-phone")

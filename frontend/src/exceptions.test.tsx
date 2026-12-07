@@ -136,6 +136,22 @@ describe("Exception-only evidence review", () => {
     expect(payloads.map((p) => [p.field, p.action, p.value])).toEqual([["amount", "CONFIRM", "790"], ["sender_name", "CONFIRM", "Ali"]]);
     expect(payloads[0].expected_updated_at).toBe(receipt.updated_at); expect(payloads[1].expected_updated_at).toBe("v2");
   });
+  it("confirms with only the amount checked: EGP, the bank SMS time, the rest left out", async () => {
+    const empty = (name: string) => ({ field: name, value: null, state: "UNRESOLVED", reason: "MISSING", candidates: [] });
+    const open = { ...evidence, blocking_fields: ["currency", "reference_number", "date", "time"], fields: { amount: { ...field, state: "RESOLVED" }, currency: empty("currency"), reference_number: empty("reference_number"), date: empty("date"), time: empty("time") } };
+    const withSms = { ...receipt, resolution_result: { ...open, schema_version: 2, sms_time_check: { local: "2026-12-07T18:03:00" } } };
+    let version = 1;
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      if (String(request) === "/image") return Promise.resolve(new Response(new Blob(["image"])));
+      if (init?.method === "POST") { version += 1; return json({ ...withSms, updated_at: "v" + version }); }
+      return json(withSms);
+    });
+    mount(); fireEvent.click(await screen.findByRole("button", { name: "Confirm receipt" }));
+    expect(screen.queryByRole("heading", { name: "Currency" })).not.toBeInTheDocument();
+    await waitFor(() => expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(4));
+    const payloads = fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)));
+    expect(payloads.map((p) => [p.field, p.action, p.value])).toEqual([["currency", "CORRECT", "EGP"], ["reference_number", "UNAVAILABLE", null], ["date", "CORRECT", "2026-12-07"], ["time", "CORRECT", "18:03"]]);
+  });
   it("keeps Confirm receipt disabled until competing readings are settled", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json({ ...receipt, machine_result: { evidence_first: { ...evidence, fields: { ...evidence.fields, amount: { ...field, candidates: [candidate, { ...candidate, value: "7900", normalized_value: "7900" }] } } } } }));
     mount(); expect(await screen.findByRole("button", { name: "Confirm receipt" })).toBeDisabled(); expect(screen.getByText(/Pick or enter a value first: Amount/)).toBeVisible(); expect(screen.getByRole("button", { name: "Reject receipt" })).toBeEnabled();
