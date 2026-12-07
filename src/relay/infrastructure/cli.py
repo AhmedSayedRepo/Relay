@@ -1635,7 +1635,10 @@ PENDING_WAIT = timedelta(days=2)
 
 
 async def auto_confirm(
-    database: Database, storage: FilesystemObjectStorage, settings: Settings
+    database: Database,
+    storage: FilesystemObjectStorage,
+    settings: Settings,
+    only: UUID | None = None,
 ) -> dict[str, int]:
     """Confirm a receipt when an incoming bank SMS backs it up:
 
@@ -1651,7 +1654,10 @@ async def auto_confirm(
        same sender (or an unreadable one) need different references.
 
     Everything else stays in Review. Auto-confirmed receipts are tagged and
-    never used for training."""
+    never used for training.
+
+    With ``only``, just that receipt is checked (a person pressed Re-check),
+    still against every other receipt of its day."""
     from relay.application.errors import Conflict
     from relay.infrastructure.email_settings import recipient
     from relay.infrastructure.models import UserRow
@@ -1885,13 +1891,15 @@ async def auto_confirm(
         folder_at,
         created_at,
     ) in rows:
+        if only is not None and candidate_id != only:
+            continue
         if status != ReviewStatus.NEEDS_REVIEW.value:
             continue
         if not isinstance(resolution, dict):
             continue
         from relay.infrastructure.set_aside import KEPT
 
-        if resolution.get(KEPT) is not None:
+        if resolution.get(KEPT) is not None and only is None:
             # A person brought it back to Review: only a person decides it now
             # (no automatic confirmation, no automatic rejection as a copy).
             continue

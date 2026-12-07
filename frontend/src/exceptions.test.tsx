@@ -152,6 +152,19 @@ describe("Exception-only evidence review", () => {
     const payloads = fetcher.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)));
     expect(payloads.map((p) => [p.field, p.action, p.value])).toEqual([["currency", "CORRECT", "EGP"], ["reference_number", "UNAVAILABLE", null], ["date", "CORRECT", "2026-12-07"], ["time", "CORRECT", "18:03"]]);
   });
+  it("shows and highlights a field that still stops the confirmation", async () => {
+    const empty = (name: string) => ({ field: name, value: null, state: "UNRESOLVED", reason: "MISSING", candidates: [] });
+    const open = { ...receipt, resolution_result: { ...evidence, schema_version: 2, blocking_fields: ["currency"], fields: { amount: { ...field, state: "RESOLVED" }, currency: empty("currency") } } };
+    vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      if (String(request) === "/image") return Promise.resolve(new Response(new Blob(["image"])));
+      if (init?.method === "POST") return json({ error: { message: "Invalid currency." } }, 409);
+      return json(open);
+    });
+    mount(); expect(screen.queryByText("Needs a correction")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm receipt" }));
+    expect(await screen.findByText("Needs a correction")).toBeVisible();
+    expect(screen.getByText("Needs a correction").closest("article")).toHaveClass("needs-fix");
+  });
   it("keeps Confirm receipt disabled until competing readings are settled", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json({ ...receipt, machine_result: { evidence_first: { ...evidence, fields: { ...evidence.fields, amount: { ...field, candidates: [candidate, { ...candidate, value: "7900", normalized_value: "7900" }] } } } } }));
     mount(); expect(await screen.findByRole("button", { name: "Confirm receipt" })).toBeDisabled(); expect(screen.getByText(/Pick or enter a value first: Amount/)).toBeVisible(); expect(screen.getByRole("button", { name: "Reject receipt" })).toBeEnabled();

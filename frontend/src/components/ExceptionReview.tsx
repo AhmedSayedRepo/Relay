@@ -34,7 +34,7 @@ function suggestion(resolution?: FieldResolution): string {
   return unique.length === 1 ? unique[0] : "";
 }
 
-function FieldCard({ resolution, field, busy, submit, focus }: { resolution?: FieldResolution; field: string; busy: boolean; submit: (field: string, action: "CONFIRM" | "CORRECT" | "UNAVAILABLE", value: string | null) => void; focus: (polygon: number[][]) => void }) {
+function FieldCard({ resolution, field, busy, submit, focus, flag = false }: { resolution?: FieldResolution; field: string; busy: boolean; submit: (field: string, action: "CONFIRM" | "CORRECT" | "UNAVAILABLE", value: string | null) => void; focus: (polygon: number[][]) => void; flag?: boolean }) {
   const { messages: m } = useI18n(); const [selected, setSelected] = useState(""); const [correcting, setCorrecting] = useState(false); const [value, setValue] = useState(""); const [invalid, setInvalid] = useState("");
   const candidates = resolution?.candidates || []; const unique = [...new Set(candidates.map((candidate) => candidate.normalized_value || candidate.value))]; const suggested = suggestion(resolution) || selected;
   const label = (m.exceptions.fields as Record<string, string>)[field] || field;
@@ -42,7 +42,7 @@ function FieldCard({ resolution, field, busy, submit, focus }: { resolution?: Fi
     <div className="exception-actions"><button type="button" disabled={busy} onClick={() => setCorrecting(!correcting)}>{m.exceptions.enterValue}</button></div>
     {correcting && <form onSubmit={(event) => { event.preventDefault(); const clean = cleanValue(field, value); if (clean === null) setInvalid((m.exceptions.invalid as Record<string, string>)[field] || m.exceptions.invalid.other); else { setInvalid(""); submit(field, "CORRECT", clean); } }}><label>{m.exceptions.corrected} {label}<input type={INPUT_TYPE[field] || "text"} inputMode={field === "amount" ? "decimal" : undefined} value={value} maxLength={160} onChange={(event) => { setValue(event.target.value); setInvalid(""); }} required /></label><button disabled={busy || !value.trim()} type="submit">{m.exceptions.save}</button>{invalid && <p role="alert" className="status error">{invalid}</p>}</form>}
   </article>;
-  return <article className="exception-field"><h3>{label}</h3><p className="hint">{resolution?.reason || m.exceptions.missing}</p>
+  return <article className={"exception-field" + (flag ? " needs-fix" : "")}><h3>{label}{flag && <span className="badge danger">{m.exceptions.needsFix}</span>}</h3><p className="hint">{resolution?.reason || m.exceptions.missing}</p>
     {candidates.length > 0 && <fieldset disabled={busy}><legend>{m.exceptions.candidates}</legend>{candidates.map((candidate, index) => <div className="candidate-evidence" key={index}>
       {unique.length > 1 ? <label><input type="radio" name={field} value={candidate.normalized_value || candidate.value} checked={selected === (candidate.normalized_value || candidate.value)} onChange={() => setSelected(candidate.normalized_value || candidate.value)} /><Bidi>{candidate.value}</Bidi></label> : <Bidi>{candidate.value}</Bidi>}
       <small>{candidate.source} · {candidate.adapter} {candidate.adapter_version} · <Bidi>{candidate.source_event_id || "—"}</Bidi></small><p>{candidate.original_text}</p>{candidate.original_polygon && <button type="button" onClick={() => focus(candidate.original_polygon || [])}>{m.exceptions.region}</button>}
@@ -85,6 +85,8 @@ async function nextInQueue(token: string, current: string): Promise<string | nul
 export function ExceptionReview({ receipt, evidence, token, reload, focus }: { receipt: Transaction; evidence: EvidenceFirst; token: string; reload: () => void; focus: (polygon: number[][]) => void }) {
   const { messages: m, locale } = useI18n(); const navigate = useNavigate(); const [busy, setBusy] = useState(false); const [message, setMessage] = useState("");
   const pending = useRef<{ signature: string; id: string } | null>(null); const inFlight = useRef(false);
+  // Fields that still stop the confirmation: shown, highlighted, to correct.
+  const [needsFix, setNeedsFix] = useState<string[]>([]);
   const { confirm, dialog } = useConfirm(); const toast = useToast();
   // A real receipt rejected by mistake leaves its bank SMS unused: ask first.
   async function rejectAnyway() {
@@ -151,13 +153,15 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     };
     try {
       for (const [field, step] of plan) {
-        try { saved = await post(field, step); }
-        catch (caught) {
-          // A reference, date or time read wrongly (or not matching the bank
-          // SMS) is left out instead of stopping the confirmation.
-          if (!DEFAULTABLE.includes(field) || step.action === "UNAVAILABLE") throw caught;
-          saved = await post(field, { action: "UNAVAILABLE", value: null });
-        }
+        try {
+          try { saved = await post(field, step); }
+          catch (caught) {
+            // A reference, date or time read wrongly (or not matching the bank
+            // SMS) is left out instead of stopping the confirmation.
+            if (!DEFAULTABLE.includes(field) || step.action === "UNAVAILABLE") throw caught;
+            saved = await post(field, { action: "UNAVAILABLE", value: null });
+          }
+        } catch (caught) { if (!changed(caught)) setNeedsFix((before) => before.includes(field) ? before : [...before, field]); throw caught; }
         updated = saved?.updated_at;
       }
       const after = evidenceFirst(saved as Transaction); toast(m.feedback.confirmed);
@@ -174,7 +178,7 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     {typeof receipt.updated_at !== "string" && <p role="alert">{m.exceptions.failed}</p>}
     {open.length > 0 && <div className="exception-actions decide-all"><button type="button" className="confirm-button" disabled={busy || typeof receipt.updated_at !== "string" || missing.length > 0} onClick={() => void confirmAll()}>{m.exceptions.confirmAll}</button><button type="button" className="danger-button" disabled={busy || typeof receipt.updated_at !== "string"} onClick={() => void submit(undefined, "REJECT", null)}>{m.exceptions.rejectReceipt}</button>{missing.length > 0 && <p className="hint">{m.exceptions.confirmAllNeeds.replace("{fields}", missing.join(locale === "ar" ? "، " : ", "))}</p>}</div>}
     {evidence.state === "NEEDS_REVIEW" && !evidence.blocking_fields.includes("amount") && <AmountFix amount={String(evidence.fields.amount?.value || "")} busy={busy || typeof receipt.updated_at !== "string"} submit={(value) => void submit("amount", "CORRECT", value)} />}
-    {evidence.blocking_fields.length ? evidence.blocking_fields.filter((field) => field === "amount").map((field) => <FieldCard key={field} field={field} resolution={evidence.fields[field]} busy={busy || typeof receipt.updated_at !== "string"} submit={(name, action, value) => void submit(name, action, value)} focus={focus} />) : <p role="status">{m.exceptions.complete}</p>}
+    {evidence.blocking_fields.length ? evidence.blocking_fields.filter((field) => field === "amount" || needsFix.includes(field)).map((field) => <FieldCard key={field} field={field} resolution={evidence.fields[field]} busy={busy || typeof receipt.updated_at !== "string"} submit={(name, action, value) => void submit(name, action, value)} focus={focus} flag={needsFix.includes(field) || (field === "amount" && missing.length > 0)} />) : <p role="status">{m.exceptions.complete}</p>}
     <details><summary>{m.exceptions.resolved}</summary><dl className="fact-list">{resolved.map(([name, field]) => <div key={name}><dt>{(m.exceptions.fields as Record<string, string>)[name] || name}</dt><dd><Bidi>{field.value || "—"}</Bidi></dd></div>)}</dl></details>
     <div className="exception-actions"><button type="button" disabled={busy || typeof receipt.updated_at !== "string"} onClick={() => void submit(undefined, "REJECT", null)}>{m.detail.reject}</button><button type="button" disabled={busy} onClick={() => void next()}>{m.common.next}</button></div>
   {dialog}</article>;

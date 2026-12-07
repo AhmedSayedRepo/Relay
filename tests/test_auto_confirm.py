@@ -143,6 +143,32 @@ async def test_unread_currency_is_egp_and_the_sms_gives_date_and_time(
     assert detail["review_status"] != "NEEDS_REVIEW"
 
 
+async def test_recheck_button_runs_the_same_check_on_one_receipt(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "day-sms-button")
+    bundle = await _link_sms(client, auth_headers, [candidate], "day-sms-button-phone")
+    await _send_sms(
+        client, bundle, "notice: You have received EGP 845.50 via InstaPay", _now()
+    )
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"amount": "845.50", "currency": "EGP"}),
+        10,
+    )
+    await _text(app)
+    checked = await client.post(
+        f"/api/v1/receipts/{candidate['id']}/sms-check", headers=auth_headers
+    )
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["sms_day"] == 1
+    status = await client.get(
+        f"/api/v1/receipts/{candidate['id']}/sms-verification", headers=auth_headers
+    )
+    assert status.json()["status"] == "VERIFIED"
+
+
 async def test_sms_from_another_day_waits(client, auth_headers, app):
     candidate, _ = await run_receipt(client, auth_headers, app, "day-old-sms")
     bundle = await _link_sms(client, auth_headers, [candidate], "day-old-phone")
