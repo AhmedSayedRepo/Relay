@@ -1659,7 +1659,6 @@ async def auto_confirm(
         VERSION,
         pending,
         recipient_check,
-        shows_a_phone,
     )
 
     counts = {
@@ -1956,17 +1955,15 @@ async def auto_confirm(
                     await _tag(
                         database, candidate_id, "recipient_mismatch", {"kind": verdict}
                     )
-                if (
-                    verdict != "unclear"
-                    or shows_a_phone(printed)
-                    or (helper is not None and shows_a_phone(str(helper["text"])))
-                ):
-                    # Someone else's, or a readable phone that is not the
-                    # owner's: a person decides.
+                if verdict == "different":
+                    # Someone else's (another phone on an InstaPay screen): a
+                    # person decides.
                     await waiting(candidate_id, resolution, "recipient")
                     continue
-                # Unreadable, not someone else: the bank SMS can still prove
-                # the money arrived (checked below, more strictly).
+                # Not shown to be someone else (a bank-app receipt with some
+                # other phone printed counts too): the exact bank SMS on the
+                # shop's own account can still prove the money arrived
+                # (checked below, more strictly: the amount alone that day).
                 unclear = True
             elif tagged is not None:
                 await _untag(database, candidate_id, "recipient_mismatch")

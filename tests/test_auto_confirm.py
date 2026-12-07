@@ -729,6 +729,30 @@ async def test_unreadable_recipient_waits_when_the_amount_is_not_alone(
     assert counts["sms_day"] == 0
 
 
+async def test_a_bank_receipt_with_another_phone_is_confirmed_by_the_bank_sms(
+    client, auth_headers, app
+):
+    await _owner(client, auth_headers)
+    candidate, _ = await run_receipt(client, auth_headers, app, "day-bank-phone")
+    bundle = await _link_sms(client, auth_headers, [candidate], "day-bank-phone-sms")
+    body = "notice: You have received EGP 6,168.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"amount": "6168.00", "currency": "EGP"}),
+        10,
+    )
+    # A bank app's receipt (not InstaPay): some other phone printed, no name.
+    await _text(app, "تم التحويل بنجاح 01234567891", instapay=False)
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 1
+    resolution = (await _detail(client, auth_headers, candidate))["resolution_result"]
+    assert resolution["auto_confirmed"]["recipient"] == "unclear"
+
+
 async def test_someone_elses_phone_still_waits(client, auth_headers, app):
     await _owner(client, auth_headers)
     candidate, _ = await run_receipt(client, auth_headers, app, "day-other")
