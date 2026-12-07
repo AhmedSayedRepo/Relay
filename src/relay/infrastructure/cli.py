@@ -1635,7 +1635,10 @@ PENDING_WAIT = timedelta(days=2)
 
 
 async def auto_confirm(
-    database: Database, storage: FilesystemObjectStorage, settings: Settings
+    database: Database,
+    storage: FilesystemObjectStorage,
+    settings: Settings,
+    only: UUID | None = None,
 ) -> dict[str, int]:
     """Confirm a receipt when an incoming bank SMS backs it up:
 
@@ -1651,7 +1654,10 @@ async def auto_confirm(
        same sender (or an unreadable one) need different references.
 
     Everything else stays in Review. Auto-confirmed receipts are tagged and
-    never used for training."""
+    never used for training.
+
+    With ``only``, just that receipt is checked (a person pressed Re-check),
+    still against every other receipt of its day."""
     from relay.application.errors import Conflict
     from relay.infrastructure.email_settings import recipient
     from relay.infrastructure.models import UserRow
@@ -1659,7 +1665,6 @@ async def auto_confirm(
         VERSION,
         pending,
         recipient_check,
-        shows_a_phone,
     )
 
     counts = {
@@ -1886,13 +1891,15 @@ async def auto_confirm(
         folder_at,
         created_at,
     ) in rows:
+        if only is not None and candidate_id != only:
+            continue
         if status != ReviewStatus.NEEDS_REVIEW.value:
             continue
         if not isinstance(resolution, dict):
             continue
         from relay.infrastructure.set_aside import KEPT
 
-        if resolution.get(KEPT) is not None:
+        if resolution.get(KEPT) is not None and only is None:
             # A person brought it back to Review: only a person decides it now
             # (no automatic confirmation, no automatic rejection as a copy).
             continue
@@ -1956,17 +1963,15 @@ async def auto_confirm(
                     await _tag(
                         database, candidate_id, "recipient_mismatch", {"kind": verdict}
                     )
-                if (
-                    verdict != "unclear"
-                    or shows_a_phone(printed)
-                    or (helper is not None and shows_a_phone(str(helper["text"])))
-                ):
-                    # Someone else's, or a readable phone that is not the
-                    # owner's: a person decides.
+                if verdict == "different":
+                    # Someone else's (another phone on an InstaPay screen): a
+                    # person decides.
                     await waiting(candidate_id, resolution, "recipient")
                     continue
-                # Unreadable, not someone else: the bank SMS can still prove
-                # the money arrived (checked below, more strictly).
+                # Not shown to be someone else (a bank-app receipt with some
+                # other phone printed counts too): the exact bank SMS on the
+                # shop's own account can still prove the money arrived
+                # (checked below, more strictly: the amount alone that day).
                 unclear = True
             elif tagged is not None:
                 await _untag(database, candidate_id, "recipient_mismatch")
@@ -1999,9 +2004,13 @@ async def auto_confirm(
                 resolution = fixed
         # A currency a person already confirmed counts like a read one (it
         # used to leave the receipt waiting for an amount forever).
-        currency = reviewed_value(resolution, "currency") or (
+        currency_read = reviewed_value(resolution, "currency") or (
             model_values(resolution, ("currency",)) or {}
         ).get("currency")
+        # No currency read (the trained model often leaves it out): the shop
+        # takes Egyptian pounds, so the bank SMS is still looked for.
+        currency = currency_read or "EGP"
+        currency_action = "CONFIRM" if currency_read else "CORRECT"
         amount_read = (model_values(resolution, ("amount",)) or {}).get("amount")
         amount = person_amount if person_amount is not None else amount_read
         core = {"amount": amount, "currency": currency} if amount and currency else None
@@ -2166,6 +2175,23 @@ async def auto_confirm(
         if person_amount is None:
             for name in ("reference_number", "date", "time"):
                 values |= model_values(resolution, (name,)) or {}
+        # A date or time not read (or not settled by a person) is the bank
+        # SMS's: the transfer time it states, else when it arrived.
+        sms_time = sms.stated_local or sms.occurred_at.astimezone(
+            ZoneInfo(settings.receipt_timezone)
+        )
+        from_sms = {
+            name: value
+            for name, value in (
+                ("date", sms_time.strftime("%Y-%m-%d")),
+                ("time", sms_time.strftime("%H:%M")),
+            )
+            # Only while it still blocks (not settled or left out by a
+            # person), and not where a distant SMS asks the receipt's own.
+            if name not in values
+            and name in (resolution.get("blocking_fields") or ())
+            and not resolution.get("sms_time_check")
+        }
         try:
             used.add(sms.event_id)
             async with database.session() as session:
@@ -2196,6 +2222,18 @@ async def auto_confirm(
             )
             if unclear:
                 await _untag(database, candidate_id, "recipient_mismatch")
+            # The SMS's date and time first, while they still block.
+            for name, value in from_sms.items():
+                await _confirm(
+                    database,
+                    storage,
+                    reviewer,
+                    candidate_id,
+                    name,
+                    value,
+                    "sms_day",
+                    "CORRECT",
+                )
             if person_amount is not None:
                 # The person's amount is proven: with the SMS marker only the
                 # amount and currency block, so re-saving the amount (and the
@@ -2220,6 +2258,7 @@ async def auto_confirm(
                         "currency",
                         values["currency"],
                         "sms_day",
+                        currency_action,
                     )
             # Optional-once-verified fields first: they stop being reviewable
             # once the SMS marker leaves only amount and currency blocking.
@@ -2238,6 +2277,7 @@ async def auto_confirm(
                     name,
                     values[name],
                     "sms_day",
+                    currency_action if name == "currency" else "CONFIRM",
                 )
             counts["sms_day"] += 1
             status_of[candidate_id] = ReviewStatus.AUTO_ACCEPTED.value

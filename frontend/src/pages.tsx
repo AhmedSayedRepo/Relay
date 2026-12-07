@@ -408,7 +408,7 @@ export function TransactionDetail({ token }: { token: string }) {
     <article className="panel receipt-panel"><h2>{m.detail.receiptImage}</h2><ProtectedImage key={data.id} path={data.image_url} token={token} polygon={region?.receiptId === data.id ? region.polygon : []} alt={formatMessage(m.detail.receiptAlt, { reference: data.reference_original || data.id })} /></article>
     <article className="panel final-panel"><h2>{m.detail.reviewedTitle}</h2><p className="subhead">{m.detail.reviewedPriority}</p><dl className="fact-list">{facts.map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>{data.duplicate_group_id && <Link className="button-link" to={"/duplicates/" + data.duplicate_group_id}>{m.detail.openDuplicate}</Link>}{data.review_status === "AUTO_ACCEPTED" && can(role, "action.bring_back") && <button type="button" className="quiet-button send-back" disabled={sending} onClick={() => void sendBack()}>{m.detail.sendBack}</button>}{sent && <p className="status" role="status">{sent}</p>}</article>
     {evidence && !canReview(role) ? <article className="panel wide"><h2>{m.exceptions.title}</h2><p className="hint">{m.users.readOnly}</p><ExceptionSummary receipt={data} /></article> : evidence ? <ExceptionReview key={data.id + String(data.updated_at)} receipt={data} evidence={evidence} token={token} reload={reload} focus={(polygon) => setRegion({ receiptId: data.id, polygon })} /> : <p className="panel wide status error" role="alert">{m.exceptions.failed}</p>}
-    <SmsVerificationPanel key={"sms-" + data.id + String(data.updated_at)} id={data.id} token={token} rejected={data.review_status === "REJECTED"} onRestored={reload} />
+    <SmsVerificationPanel key={"sms-" + data.id + String(data.updated_at)} id={data.id} token={token} rejected={data.review_status === "REJECTED"} reviewing={data.review_status === "NEEDS_REVIEW"} onRestored={reload} />
     <details className="panel wide evidence-details"><summary>{m.detail.showEvidence}</summary><h2>{m.detail.machine}</h2><p className="hint">{m.detail.machineHint}</p><h3>{m.detail.provenance}</h3><pre dir="ltr">{display(data.ocr)}</pre><h3>{m.detail.history}</h3><pre dir="ltr">{display({ review_history: data.review_history, duplicate_resolution_history: data.duplicate_resolution_history })}</pre></details>
   </div></>}{dialog}</section>;
 }
@@ -482,7 +482,7 @@ function SmsBadge({ value }: { value: Json | undefined }) {
 
 type UnusedSms = { event_id: string; at: string; amount: string; currency: string };
 
-export function SmsVerificationPanel({ id, token, rejected = false, onRestored }: { id: string; token: string; rejected?: boolean; onRestored?: () => void }) {
+export function SmsVerificationPanel({ id, token, rejected = false, reviewing = false, onRestored }: { id: string; token: string; rejected?: boolean; reviewing?: boolean; onRestored?: () => void }) {
   const { locale, messages: m } = useI18n(); const path = "/receipts/" + encodeURIComponent(id) + "/sms-verification";
   const { data, error, loading } = useApi<SmsVerification>(path, token);
   const [view, setView] = useState<SmsVerification | null>(null); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | false>(false);
@@ -526,7 +526,7 @@ export function SmsVerificationPanel({ id, token, rejected = false, onRestored }
     {rejected && found !== null && (found.length === 0
       ? <p className="status" role="status">{m.sms.noneForRejected}</p>
       : <div className="sms-found" role="status"><p><strong>{m.sms.foundForRejected}</strong></p><ul className="sms-options">{found.map((sms) => <li key={sms.event_id}><span><Amount amount={sms.amount} currency={sms.currency} locale={locale} /> · <Timestamp value={sms.at} locale={locale} /></span><button type="button" disabled={busy} onClick={() => void restore(sms)}>{m.sms.restoreConfirm}</button></li>)}</ul></div>)}
-    <div className="sms-actions"><button className="quiet-button" disabled={busy} onClick={() => void (rejected ? lookForSms() : act({ method: "POST" }, "/verification/sms/run"))}>{m.sms.recheck}</button>{current.method && <button className="quiet-button" disabled={busy} onClick={() => void act({ method: "DELETE" })}>{m.sms.clear}</button>}</div>
+    <div className="sms-actions"><button className="quiet-button" disabled={busy} onClick={() => void (rejected ? lookForSms() : act({ method: "POST" }, reviewing ? "/receipts/" + encodeURIComponent(id) + "/sms-check" : "/verification/sms/run"))}>{m.sms.recheck}</button>{current.method && <button className="quiet-button" disabled={busy} onClick={() => void act({ method: "DELETE" })}>{m.sms.clear}</button>}</div>
     {failed && <p className="status error" role="alert">{failed}</p>}
   </article>;
 }

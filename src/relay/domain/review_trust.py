@@ -30,6 +30,9 @@ SMS_REQUIRED_FIELDS = ("amount", "currency")
 # An SMS found only by a distant folder time proves the amount, but the
 # receipt's date and time must still be entered and agree with the SMS.
 SMS_TIME_CHECK_FIELDS = ("amount", "currency", "date", "time")
+# Fields a person may leave out when confirming a receipt: only its amount
+# and currency must always be settled.
+DEFAULTABLE_FIELDS = ("reference_number", "date", "time")
 OPTIONAL_FIELDS = (
     "sender",
     "handle",
@@ -161,7 +164,24 @@ def unresolved_required_fields(metadata: dict[str, JsonValue]) -> list[JsonValue
             SMS_TIME_CHECK_FIELDS if metadata.get("sms_time_check") else CRITICAL_FIELDS
         )
     )
-    blocked.extend(name for name in required if reviewed_value(metadata, name) is None)
+    stored = metadata.get("fields")
+    fields: dict[str, JsonValue] = stored if isinstance(stored, dict) else {}
+
+    def set_aside(name: str) -> bool:
+        # A person confirming the receipt only checks its amount: a reference,
+        # date or time they leave out ("unavailable") no longer blocks it.
+        item = fields.get(name)
+        return (
+            name in DEFAULTABLE_FIELDS
+            and isinstance(item, dict)
+            and item.get("reason") == "operator_unavailable"
+        )
+
+    blocked.extend(
+        name
+        for name in required
+        if reviewed_value(metadata, name) is None and not set_aside(name)
+    )
     return blocked
 
 

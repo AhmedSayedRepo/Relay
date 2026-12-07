@@ -122,6 +122,53 @@ async def test_same_day_bank_sms_confirms_on_amount(client, auth_headers, app):
     assert status.json()["status"] == "VERIFIED"
 
 
+async def test_unread_currency_is_egp_and_the_sms_gives_date_and_time(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "day-sms-egp")
+    bundle = await _link_sms(client, auth_headers, [candidate], "day-sms-egp-phone")
+    sent = _now()
+    body = "notice: You have received EGP 2,160.00 via InstaPay"
+    await _send_sms(client, bundle, body, sent)
+    # The model read the amount but no currency, date or time.
+    counts = await _read_and_confirm(
+        app, {"amount": "2160.00", "reference_number": "333333333333"}
+    )
+    assert counts["sms_day"] == 1
+    detail = await _detail(client, auth_headers, candidate)
+    fields = detail["resolution_result"]["fields"]
+    assert fields["currency"]["value"] == "EGP"
+    assert fields["date"]["value"] == sent.date().isoformat()
+    assert fields["time"]["value"] == sent.strftime("%H:%M:00")
+    assert detail["review_status"] != "NEEDS_REVIEW"
+
+
+async def test_recheck_button_runs_the_same_check_on_one_receipt(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "day-sms-button")
+    bundle = await _link_sms(client, auth_headers, [candidate], "day-sms-button-phone")
+    await _send_sms(
+        client, bundle, "notice: You have received EGP 845.50 via InstaPay", _now()
+    )
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"amount": "845.50", "currency": "EGP"}),
+        10,
+    )
+    await _text(app)
+    checked = await client.post(
+        f"/api/v1/receipts/{candidate['id']}/sms-check", headers=auth_headers
+    )
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["sms_day"] == 1
+    status = await client.get(
+        f"/api/v1/receipts/{candidate['id']}/sms-verification", headers=auth_headers
+    )
+    assert status.json()["status"] == "VERIFIED"
+
+
 async def test_sms_from_another_day_waits(client, auth_headers, app):
     candidate, _ = await run_receipt(client, auth_headers, app, "day-old-sms")
     bundle = await _link_sms(client, auth_headers, [candidate], "day-old-phone")
@@ -706,6 +753,30 @@ async def test_unreadable_recipient_waits_when_the_amount_is_not_alone(
         {"amount": "720.00", "currency": "EGP", "reference_number": "333333333333"},
     )
     assert counts["sms_day"] == 0
+
+
+async def test_a_bank_receipt_with_another_phone_is_confirmed_by_the_bank_sms(
+    client, auth_headers, app
+):
+    await _owner(client, auth_headers)
+    candidate, _ = await run_receipt(client, auth_headers, app, "day-bank-phone")
+    bundle = await _link_sms(client, auth_headers, [candidate], "day-bank-phone-sms")
+    body = "notice: You have received EGP 6,168.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"amount": "6168.00", "currency": "EGP"}),
+        10,
+    )
+    # A bank app's receipt (not InstaPay): some other phone printed, no name.
+    await _text(app, "تم التحويل بنجاح 01234567891", instapay=False)
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 1
+    resolution = (await _detail(client, auth_headers, candidate))["resolution_result"]
+    assert resolution["auto_confirmed"]["recipient"] == "unclear"
 
 
 async def test_someone_elses_phone_still_waits(client, auth_headers, app):

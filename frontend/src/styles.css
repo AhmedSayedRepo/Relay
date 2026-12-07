@@ -69,6 +69,9 @@ html { scrollbar-color: var(--line-strong) transparent; accent-color: var(--bran
 input, textarea { caret-color: var(--accent); }
 td, dd, .metric strong, .data-text, .countdown, .code-count { font-variant-numeric: tabular-nums; }
 .exception-field { margin-block: 1rem; padding: 1rem; background: var(--warning-soft); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); border-radius: var(--radius-sm); }
+/* Still stops the confirmation: a person must correct it. */
+.exception-field.needs-fix { background: var(--danger-soft); border: 2px solid var(--danger); }
+.exception-field.needs-fix h3 .badge { margin-inline-start: .5rem; vertical-align: middle; }
 .exception-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
 .candidate-evidence { padding-block: .5rem; overflow-wrap: anywhere; }
 .candidate-evidence small { display: block; color: var(--ink-soft); }

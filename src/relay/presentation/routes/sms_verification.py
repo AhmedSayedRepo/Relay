@@ -87,6 +87,21 @@ async def run(service: Service) -> RunResponse:
     return RunResponse(**await service.run())
 
 
+@router.post("/receipts/{candidate_id}/sms-check")
+async def check_now(candidate_id: UUID, request: Request) -> dict[str, int]:
+    """Re-check for a receipt in Review: the same check as every minute (a
+    bank SMS with its amount on its day confirms it), run on it now."""
+    from relay.infrastructure.cli import auto_confirm
+
+    state = request.app.state
+    return await auto_confirm(
+        state.database,
+        state.object_storage,
+        cast(Settings, state.settings),
+        only=candidate_id,
+    )
+
+
 @router.get("/receipts/{candidate_id}/sms-verification")
 async def detail(candidate_id: UUID, service: Service) -> dict[str, Any]:
     return await service.detail(candidate_id)
