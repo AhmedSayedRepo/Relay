@@ -23,3 +23,11 @@ COPY --from=reader-deps /usr/local/lib/python3.12/site-packages /usr/local/lib/p
 COPY --from=reader-deps /opt/donut-base /opt/donut-base
 COPY --from=reader-deps /opt/clip /opt/clip
 USER relay
+# Where the readers find their models (dropped by mistake in #225: without
+# RELAY_CLIP_DIR, CLIP judged no photo and food photos stayed in Review).
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HOME=/tmp \
+    RELAY_MODEL_DIR=/model \
+    RELAY_BASE_MODEL_DIR=/opt/donut-base \
+    RELAY_CLIP_DIR=/opt/clip
