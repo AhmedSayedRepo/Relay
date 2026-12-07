@@ -1103,8 +1103,9 @@ async def text_pass(
     return counts
 
 
-# Marks a text reading done with the current bank-SMS photo rules.
-SMS_READ = 6
+# Marks a text reading done with the current bank-SMS photo rules (7: the
+# instant-transfer SMS, "تم تنفيذ تحويل ... بمبلغ 387 جم").
+SMS_READ = 7
 
 
 def _apply_sms(

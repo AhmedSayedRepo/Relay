@@ -265,7 +265,13 @@ def amounts(text: str) -> set[str]:
 # A photo of the customer's own bank SMS ("يرجى العلم أنه تم خصم مبلغ EGP
 # 3000.00 من حساب ... بتاريخ 2026-11-30 19:37 ... برقم مرجعي FT26335CD19D").
 _SMS_START = re.compile(
-    r"يرجى\s*العلم|تم\s*خصم|has\s+been\s+debited|you\s+have\s+sent", re.I
+    r"يرجى\s*العلم|تم\s*خصم|تم\s*تنفيذ\s*تحويل|has\s+been\s+debited|you\s+have\s+sent",
+    re.I,
+)
+# "تم تنفيذ تحويل لحظي من حسابكم رقم xxx5185 بمبلغ 387 جم": the amount is
+# the one after "بمبلغ" (the account number comes first); "جم" is pounds.
+_SMS_SUM = re.compile(
+    r"بمبلغ\s*(?:EGP|جنيه|ج\.?م)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?", re.I
 )
 _SMS_AMOUNT = re.compile(
     r"(?:خصم|تحويل|debited|sent)\D{0,12}?(?:EGP|جنيه|ج\.?م)?\s*"
@@ -275,6 +281,10 @@ _SMS_AMOUNT = re.compile(
 _SMS_WHEN = re.compile(r"(20\d\d)-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})")
 # Right-to-left text often comes out of the reader with the time first.
 _SMS_WHEN_TIME_FIRST = re.compile(r"(\d{1,2}):(\d{2})\s+(20\d\d)-(\d{1,2})-(\d{1,2})")
+# "يوم 07-12-2026 الساعة 12:55": day first, then the time.
+_SMS_WHEN_DAY_FIRST = re.compile(
+    r"(?<!\d)(\d{1,2})-(\d{1,2})-(20\d\d)\D{0,12}?(\d{1,2}):(\d{2})"
+)
 # "... إلى YOUSSEF M..... Y...... M برقم مرجعي FT..." in the same message.
 _SMS_TO = re.compile(
     r"(?:إلى|الى|\bto)\s+(.{2,60}?)\s*(?:برقم|رقم\s*مرجعي|مرجعي|\bref)",
@@ -305,7 +315,7 @@ def _sms_message(text: str) -> tuple[str, dict[str, str]] | None:
         end = _SMS_END.search(text, start, following)
         chunks.append(text[start : end.start() if end else following])
     for chunk in reversed(chunks):
-        amount = _SMS_AMOUNT.search(chunk)
+        amount = _SMS_SUM.search(chunk) or _SMS_AMOUNT.search(chunk)
         if amount is None:
             continue
         value = Decimal(
@@ -320,8 +330,12 @@ def _sms_message(text: str) -> tuple[str, dict[str, str]] | None:
             parts = tuple(int(part) for part in when.groups())
         else:
             reverse = _SMS_WHEN_TIME_FIRST.search(chunk)
+            day_first = _SMS_WHEN_DAY_FIRST.search(chunk)
             if reverse is not None:
                 hour, minute, year, month, day = (int(p) for p in reverse.groups())
+                parts = (year, month, day, hour, minute)
+            elif day_first is not None:
+                day, month, year, hour, minute = (int(p) for p in day_first.groups())
                 parts = (year, month, day, hour, minute)
         if parts is not None:
             year, month, day, hour, minute = parts
