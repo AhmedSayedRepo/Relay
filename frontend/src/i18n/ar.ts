@@ -161,7 +161,7 @@ export const ar = {
     contents: "يُنشئ Relay أوراق المعاملات والتكرارات والملخص في الذاكرة، ويحتفظ بسجل تدقيق للتصدير فقط.",
   },
   devices: {
-    behind: "أقدم من {latest}: حدّثه", active: "نشط", lastSeen: "آخر ظهور", appVersion: "إصدار التطبيق", configVersion: "إصدار الإعدادات",
+    offline: "مش متصل: آخر اتصال {ago}", neverConnected: "عمره ما اتصل", behind: "أقدم من {latest}: حدّثه", active: "نشط", lastSeen: "آخر ظهور", appVersion: "إصدار التطبيق", configVersion: "إصدار الإعدادات",
     transactions: "المعاملات", duplicates: "التكرارات", needsReview: "تحتاج إلى مراجعة", collection: "إعدادات الجمع",
     sms: "جمع رسائل SMS", images: "جمع الصور", smsRules: "قواعد SMS", imageRules: "قواعد الصور", imageSources: "مصادر الصور المعتمدة",
     readiness: "مؤشر جاهزية التجربة", externalId: "معرّف التثبيت",
