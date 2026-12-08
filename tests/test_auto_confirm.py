@@ -450,6 +450,29 @@ async def test_another_recipient_is_never_rejected_as_the_same_payment(
     assert "REJECTED" not in {row["status"] for row in rows}
 
 
+async def test_the_settings_name_alone_is_enough_for_the_same_payment(
+    client, auth_headers, app
+):
+    await _owner(client, auth_headers)
+    # A photo of a screen: only the first name of the Settings account read.
+    garbled = "2,150 EGP\namanymohamedelnadi@instapay GIB .\nYOUSSEF Mere” Yer\nM"
+    rows = await _same_payment(
+        client, auth_headers, app, "owner-pay", 1, [SAME_PAYMENT_TEXT, garbled]
+    )
+    assert sorted(row["status"] for row in rows) == ["AUTO_ACCEPTED", "REJECTED"]
+
+
+async def test_another_phone_is_not_the_settings_account_for_the_same_payment(
+    client, auth_headers, app
+):
+    await _owner(client, auth_headers)
+    other = SAME_PAYMENT_TEXT.replace("01003405232", "01112223334")
+    rows = await _same_payment(
+        client, auth_headers, app, "owner-other", 1, [other, SAME_PAYMENT_TEXT]
+    )
+    assert "REJECTED" not in {row["status"] for row in rows}
+
+
 async def test_an_sms_of_the_evening_before_confirms_an_after_midnight_photo(
     client, auth_headers, app
 ):
