@@ -124,12 +124,41 @@ class EventUploaderTest {
         }
         val controller = controller(store, api, outbox)
 
-        assertEquals(SyncOutcome.SUCCESS, controller.upload())
-        assertEquals(20, api.submittedIds.first().size)
-        assertEquals(5, outbox.entries.size)
+        // One run sends batch after batch: 20, then the last 5 (discarded).
         assertEquals(SyncOutcome.REJECTED, controller.upload())
+        assertEquals(listOf(20, 5), api.submittedIds.map { it.size })
         assertTrue(outbox.entries.isEmpty())
         assertEquals("terminal_delivery", store.state.lastUploadError)
+    }
+
+    @Test
+    fun oneRunSendsTheWholeBacklogBatchAfterBatch() = runTest {
+        val outbox = MemoryOutbox((1..45).map(::event))
+        val store = UploadStore()
+        val api = UploadApi().apply {
+            listOf(1..20, 21..40, 41..45).forEach { range ->
+                responses += range.map { IngestionResult("event-$it", "accepted") }
+            }
+        }
+        val controller = controller(store, api, outbox)
+
+        assertEquals(SyncOutcome.SUCCESS, controller.upload())
+        assertEquals(listOf(20, 20, 5), api.submittedIds.map { it.size })
+        assertTrue(outbox.entries.isEmpty())
+    }
+
+    @Test
+    fun aBacklogStopsAtTheFirstBatchThatHasToWait() = runTest {
+        val outbox = MemoryOutbox((1..30).map(::event))
+        val store = UploadStore()
+        val api = UploadApi().apply {
+            responses += (1..20).map { IngestionResult("event-$it", "accepted") }
+        }
+        api.failAfter = 1
+        val controller = controller(store, api, outbox)
+
+        assertEquals(SyncOutcome.RETRYABLE, controller.upload())
+        assertEquals(10, outbox.entries.size)
     }
 
     private fun controller(store: UploadStore, api: UploadApi, outbox: MemoryOutbox) =
@@ -217,6 +246,7 @@ private class UploadApi : RelayApi {
     val renewRequestIds = mutableListOf<String>()
     var renewed = credentials(access = "renewed")
     var renewalFailure: Exception? = null
+    var failAfter: Int? = null
 
     override suspend fun uploadEvents(
         accessToken: String,
@@ -224,6 +254,7 @@ private class UploadApi : RelayApi {
     ): List<IngestionResult> {
         uploadTokens += accessToken
         submittedIds += events.map { it.eventId }
+        failAfter?.let { if (submittedIds.size > it) throw IOException("offline") }
         failures.removeFirstOrNull()?.let { throw it }
         return responses.removeFirst()
     }
