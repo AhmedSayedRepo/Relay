@@ -304,6 +304,123 @@ async def test_the_original_of_a_same_sender_repeat_is_confirmed(
         assert one.resolution_result["possible_repeat"]["with"] == second["id"]
 
 
+SAME_PAYMENT_TEXT = (
+    "2,150 EGP\namanymohamedelnadi@instapay\nإلى انستاباي\n"
+    "YOUSSEF M***** Y****** M*****\n01003405232\nPOWERED BY"
+)
+PAYER = "amanymohamedelnadi@instapay"
+
+
+async def _same_payment(client, auth_headers, app, name, sms, texts, sender=PAYER):
+    """Receipts of 2,150 from one sender, one text each (every other one
+    without a reference number, the rest each with its own), and that many
+    bank SMS of 2,150; auto-confirm runs twice (the next minute sees the
+    first one confirmed)."""
+    receipts = [
+        (await run_receipt(client, auth_headers, app, f"{name}-{i}"))[0]
+        for i in range(len(texts))
+    ]
+    bundle = await _link_sms(client, auth_headers, receipts, f"{name}-phone")
+    for _ in range(sms):
+        await _send_sms(
+            client,
+            bundle,
+            "notice: You have received EGP 2,150.00 via InstaPay",
+            _now(),
+        )
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"amount": "2150.00", "currency": "EGP"}),
+        10,
+    )
+    async with app.state.database.session() as session:
+        for index, (receipt, text) in enumerate(zip(receipts, texts, strict=True)):
+            row = await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
+            if index % 2 == 0:
+                resolution = dict(row.resolution_result)
+                fields = dict(resolution["fields"])
+                fields["reference_number"] = {
+                    **fields["reference_number"],
+                    "value": None,
+                    "candidates": [],
+                }
+                row.resolution_result = resolution | {"fields": fields}
+            row.machine_result = row.machine_result | {
+                VERSION: {
+                    "receipt": True,
+                    "payment_request": False,
+                    "found": {"brand": True},
+                    "sender": sender,
+                    "text": text,
+                }
+            }
+        await session.commit()
+    for _ in range(2):
+        await auto_confirm(
+            app.state.database, app.state.object_storage, app.state.settings
+        )
+    async with app.state.database.session() as session:
+        return [
+            await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
+            for receipt in receipts
+        ]
+
+
+async def test_one_bank_sms_for_the_same_payment_keeps_one_and_rejects_the_rest(
+    client, auth_headers, app
+):
+    rows = await _same_payment(
+        client, auth_headers, app, "same-pay", 1, [SAME_PAYMENT_TEXT] * 4
+    )
+    statuses = sorted(row.review_status for row in rows)
+    assert statuses == ["AUTO_ACCEPTED", "REJECTED", "REJECTED", "REJECTED"]
+    kept = next(row for row in rows if row.review_status == "AUTO_ACCEPTED")
+    for row in rows:
+        if row is not kept:
+            assert row.resolution_result["rejected_reason"] == "copy"
+            assert row.resolution_result["copy_of"] == str(kept.id)
+            assert row.resolution_result["possible_repeat"]["kind"] == "same_payment"
+
+
+async def test_a_second_bank_sms_leaves_the_same_payment_as_before(
+    client, auth_headers, app
+):
+    rows = await _same_payment(
+        client, auth_headers, app, "two-pay", 2, [SAME_PAYMENT_TEXT] * 2
+    )
+    assert "REJECTED" not in {row.review_status for row in rows}
+
+
+async def test_an_unread_sender_is_never_rejected_as_the_same_payment(
+    client, auth_headers, app
+):
+    rows = await _same_payment(
+        client, auth_headers, app, "no-sender", 1, [SAME_PAYMENT_TEXT] * 2, None
+    )
+    assert "REJECTED" not in {row.review_status for row in rows}
+
+
+async def test_an_unread_recipient_is_never_rejected_as_the_same_payment(
+    client, auth_headers, app
+):
+    unread = "2,150 EGP\namanymohamedelnadi@instapay\nPOWERED BY"
+    rows = await _same_payment(
+        client, auth_headers, app, "no-payee", 1, [unread, unread]
+    )
+    assert "REJECTED" not in {row.review_status for row in rows}
+
+
+async def test_another_recipient_is_never_rejected_as_the_same_payment(
+    client, auth_headers, app
+):
+    other = SAME_PAYMENT_TEXT.replace("01003405232", "01112223334")
+    rows = await _same_payment(
+        client, auth_headers, app, "other-payee", 1, [SAME_PAYMENT_TEXT, other]
+    )
+    assert "REJECTED" not in {row.review_status for row in rows}
+
+
 async def test_an_sms_of_the_evening_before_confirms_an_after_midnight_photo(
     client, auth_headers, app
 ):

@@ -1603,6 +1603,24 @@ def _lost_point(amount: Any) -> str | None:
     return f"{value * 100:.2f}"
 
 
+def _payee(text: str) -> str | None:
+    """Who a receipt says was paid, comparable between photos of it: the
+    recipient's phone, else their (masked) name without spaces or stars."""
+    from relay.infrastructure.text_recheck import parties
+
+    found = parties(text.translate(_ARABIC_DIGITS))
+    phone = found.get("recipient_phone")
+    if phone:
+        digits = re.sub(r"\D", "", phone)
+        if digits:
+            return "phone:" + digits
+    name = re.sub(r"[\s*]", "", found.get("recipient_name") or "").casefold()
+    return "name:" + name if name else None
+
+
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
 def _same_amount(first: Any, second: Any) -> bool:
     try:
         return float(first) == float(second)
@@ -1653,6 +1671,9 @@ async def auto_confirm(
        SMS confirms one receipt only.
     3. When the same amount comes more than once that day, receipts from the
        same sender (or an unreadable one) need different references.
+    4. Once one is confirmed, another receipt that day from the same sender
+       to the same recipient (both read on both) with the same amount is
+       rejected as its copy when no other bank SMS of that amount is free.
 
     Everything else stays in Review. Auto-confirmed receipts are tagged and
     never used for training.
@@ -1717,10 +1738,12 @@ async def auto_confirm(
             if isinstance(field, dict)
         }
         text = machine.get(VERSION) if isinstance(machine, dict) else None
+        printed = text.get("text") if isinstance(text, dict) else None
         return {
             "amount": values.get("amount"),
             "reference": values.get("reference_number"),
             "sender": text.get("sender") if isinstance(text, dict) else None,
+            "recipient": _payee(printed) if isinstance(printed, str) else None,
         }
 
     status_of = {row[0]: row[4] for row in rows}
@@ -1766,6 +1789,25 @@ async def auto_confirm(
                 read = mine["sender"] is not None and other["sender"] is not None
                 found.append((("sender" if read else "amount"), other_id))
         return found
+
+    def same_payment(
+        candidate_id: UUID, day: str, mine: dict[str, Any], core: dict[str, Any]
+    ) -> UUID | None:
+        """A receipt confirmed that day with this amount, the same sender and
+        the same recipient, both read on both receipts."""
+        if not mine["sender"] or not mine["recipient"]:
+            return None
+        for other_id, other_day, other in known:
+            if (
+                other_id != candidate_id
+                and other_day == day
+                and status_of.get(other_id) == ReviewStatus.AUTO_ACCEPTED.value
+                and _same_amount(other["amount"], core["amount"])
+                and other["sender"] == mine["sender"]
+                and other["recipient"] == mine["recipient"]
+            ):
+                return other_id
+        return None
 
     def repeated(
         candidate_id: UUID, day: str, mine: dict[str, Any]
@@ -2037,11 +2079,53 @@ async def auto_confirm(
             if is_pending
             else None
         )
+        # The same sender paid the same person the same amount as a receipt
+        # already confirmed that day, and that day's bank SMS of this amount
+        # are all used: one payment, so this is a copy (both sender and
+        # recipient must be read on both, so the comparison holds).
+        mine = facts(resolution, machine)
         repeat = (
             None
             if isinstance(resolution.get("repeat_cleared"), dict)
-            else repeated(candidate_id, day, facts(resolution, machine))
+            else repeated(candidate_id, day, mine)
         )
+        same = (
+            None
+            # A pending transfer's SMS can come up to two days later; a
+            # same-reference copy keeps its own rule below.
+            if isinstance(resolution.get("repeat_cleared"), dict)
+            or is_pending
+            or (repeat is not None and repeat[0] == "reference")
+            else same_payment(candidate_id, day, mine, core)
+        )
+        if same is not None:
+            async with database.session() as session:
+                free = await build_sms_verification_service(
+                    SqlUnitOfWork(session), settings
+                ).match_by_day(
+                    device_id,
+                    candidate_id,
+                    core["amount"],
+                    core["currency"],
+                    aware(folder_at),
+                    frozenset(used),
+                    evening_before(
+                        candidate_id, folder_at, day, resolution, core["amount"]
+                    ),
+                )
+            if free is None:
+                from relay.infrastructure.copies import reject_copies
+
+                tag = {"day": day, "kind": "same_payment", "with": str(same)}
+                await _tag(database, candidate_id, "possible_repeat", tag)
+                async with database.session() as session:
+                    await reject_copies(
+                        session, [candidate_id], reviewer, automatic=True
+                    )
+                counts["copies"] += 1
+                continue
+            # Another bank SMS of this amount is still free: it may be a
+            # second payment, or another customer's: checked as before.
         previous = resolution.get("possible_repeat")
         # The original goes on as usual (repeated() returns None for it); only
         # the copies wait in Review, shown side by side with it.
