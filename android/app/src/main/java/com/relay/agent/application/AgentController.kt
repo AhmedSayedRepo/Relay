@@ -160,7 +160,30 @@ class AgentController(
         }
     }
 
-    suspend fun upload(): SyncOutcome = mutex.withLock {
+    /**
+     * Sends the whole queue, batch after batch, until it is empty, a batch has
+     * to wait (offline, enrollment) or the run's time is up. One batch per run
+     * left a backlog (bank SMS caught up after the phone was off) draining
+     * one small batch every 15 minutes, with new SMS waiting behind it.
+     */
+    suspend fun upload(): SyncOutcome {
+        val started = System.currentTimeMillis()
+        var result = SyncOutcome.SUCCESS
+        repeat(MAX_UPLOAD_ROUNDS) {
+            when (val outcome = uploadBatch()) {
+                SyncOutcome.SUCCESS -> Unit
+                SyncOutcome.REJECTED -> result = SyncOutcome.REJECTED
+                else -> return outcome
+            }
+            val left = outbox?.stats()?.queued ?: 0
+            if (left == 0 || System.currentTimeMillis() - started > UPLOAD_BUDGET_MILLIS) {
+                return result
+            }
+        }
+        return result
+    }
+
+    private suspend fun uploadBatch(): SyncOutcome = mutex.withLock {
         val queue = outbox ?: return@withLock SyncOutcome.SUCCESS
         val stored = store.read()
         var credentials = stored.credentials ?: return@withLock requireEnrollment()
@@ -415,5 +438,9 @@ class AgentController(
 
     companion object {
         private val logger: Logger = Logger.getLogger(AgentController::class.java.name)
+
+        /** At most 50 batches (1,000 events) or four minutes in one run. */
+        const val MAX_UPLOAD_ROUNDS = 50
+        const val UPLOAD_BUDGET_MILLIS = 4L * 60 * 1000
     }
 }
