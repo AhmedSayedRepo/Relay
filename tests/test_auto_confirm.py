@@ -312,13 +312,22 @@ PAYER = "amanymohamedelnadi@instapay"
 
 
 async def _same_payment(
-    client, auth_headers, app, name, sms, texts, sender=PAYER, offline=False
+    client,
+    auth_headers,
+    app,
+    name,
+    sms,
+    texts,
+    sender=PAYER,
+    offline=False,
+    paddle=None,
 ):
     """Receipts of 2,150 from one sender, one text each (every other one
     without a reference number, the rest each with its own), and that many
     bank SMS of 2,150; auto-confirm runs twice (the next minute sees the
     first one confirmed). The bank phone was last heard from just now, or two
-    hours ago when ``offline``. Each receipt's status and resolution."""
+    hours ago when ``offline``; ``paddle`` is classic PaddleOCR's text on all.
+    Each receipt's status and resolution."""
     receipts = [
         (await run_receipt(client, auth_headers, app, f"{name}-{i}"))[0]
         for i in range(len(texts))
@@ -358,6 +367,10 @@ async def _same_payment(
                     "text": text,
                 }
             }
+            if paddle is not None:
+                from relay.infrastructure.ppocr_reader import VERSION as PPOCR
+
+                row.machine_result = row.machine_result | {PPOCR: {"text": paddle}}
         seen = datetime.now(UTC) - timedelta(hours=2 if offline else 0)
         receipt_phones = {UUID(receipt["device_id"]) for receipt in receipts}
         for device in await session.scalars(select(DeviceRow)):
@@ -428,6 +441,23 @@ async def test_an_unread_sender_is_never_rejected_as_the_same_payment(
         client, auth_headers, app, "no-sender", 1, [SAME_PAYMENT_TEXT] * 2, None
     )
     assert "REJECTED" not in {row["status"] for row in rows}
+
+
+async def test_a_sender_read_by_paddleocr_counts_for_the_same_payment(
+    client, auth_headers, app
+):
+    # Tesseract lost the InstaPay address; PaddleOCR read it (as Review shows).
+    rows = await _same_payment(
+        client,
+        auth_headers,
+        app,
+        "paddle-sender",
+        1,
+        [SAME_PAYMENT_TEXT] * 2,
+        None,
+        paddle=SAME_PAYMENT_TEXT,
+    )
+    assert sorted(row["status"] for row in rows) == ["AUTO_ACCEPTED", "REJECTED"]
 
 
 async def test_an_unread_recipient_is_never_rejected_as_the_same_payment(

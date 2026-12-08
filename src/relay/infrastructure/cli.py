@@ -1621,6 +1621,24 @@ def _payee(text: str) -> str | None:
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
+def _payer(machine: Any, tesseract: Any) -> str | None:
+    """The sender's InstaPay address or account as Review shows it: classic
+    PaddleOCR's reading first, else Tesseract's (not on a photo of a bank
+    SMS, where the layout readers see other messages)."""
+    from relay.infrastructure.ppocr_reader import latest
+    from relay.infrastructure.text_recheck import VERSION as TEXT
+    from relay.infrastructure.text_recheck import sender
+
+    read = machine.get(TEXT) if isinstance(machine, dict) else None
+    read = read if isinstance(read, dict) else {}
+    paddle = latest(machine) if isinstance(machine, dict) else None
+    if paddle is not None and not read.get("sms_photo"):
+        found = sender(str(paddle.get("text") or ""))
+        if found:
+            return found
+    return str(tesseract) if tesseract else None
+
+
 def _paid_to_owner(texts: list[str], owner: tuple[str, str | None]) -> bool:
     """The account in Settings is read on the receipt: its phone, or its
     name or first name (YOUSSEF), unless another phone is printed."""
@@ -1772,10 +1790,12 @@ async def auto_confirm(
             # a screen often loses the rest).
             if _paid_to_owner(texts, owner):
                 payee = "owner"
+        tesseract_sender = text.get("sender") if isinstance(text, dict) else None
         return {
             "amount": values.get("amount"),
             "reference": values.get("reference_number"),
-            "sender": text.get("sender") if isinstance(text, dict) else None,
+            "sender": tesseract_sender,
+            "payer": _payer(machine, tesseract_sender),
             "recipient": payee,
         }
 
@@ -1828,7 +1848,7 @@ async def auto_confirm(
     ) -> UUID | None:
         """A receipt confirmed that day with this amount, the same sender and
         the same recipient, both read on both receipts."""
-        if not mine["sender"] or not mine["recipient"]:
+        if not mine["payer"] or not mine["recipient"]:
             return None
         for other_id, other_day, other in known:
             if (
@@ -1836,7 +1856,7 @@ async def auto_confirm(
                 and other_day == day
                 and status_of.get(other_id) == ReviewStatus.AUTO_ACCEPTED.value
                 and _same_amount(other["amount"], core["amount"])
-                and other["sender"] == mine["sender"]
+                and other["payer"] == mine["payer"]
                 and other["recipient"] == mine["recipient"]
             ):
                 found: UUID = other_id
