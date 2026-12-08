@@ -1651,6 +1651,9 @@ def _local_day(moment: datetime, settings: Settings) -> str:
 # before a person is told it never came. InstaPay returns a failed one's
 # money within two working days.
 PENDING_WAIT = timedelta(days=2)
+# A bank SMS phone heard from within this long counts as connected (as the
+# portal shows it).
+BANK_PHONE_CONNECTED = timedelta(hours=1)
 
 
 async def auto_confirm(
@@ -1673,7 +1676,8 @@ async def auto_confirm(
        same sender (or an unreadable one) need different references.
     4. Once one is confirmed, another receipt that day from the same sender
        to the same recipient (both read on both) with the same amount is
-       rejected as its copy when no other bank SMS of that amount is free.
+       rejected as its copy when no other bank SMS of that amount is free
+       and the bank phones are connected; with a free one, it confirms it.
 
     Everything else stays in Review. Auto-confirmed receipts are tagged and
     never used for training.
@@ -1806,7 +1810,8 @@ async def auto_confirm(
                 and other["sender"] == mine["sender"]
                 and other["recipient"] == mine["recipient"]
             ):
-                return other_id
+                found: UUID = other_id
+                return found
         return None
 
     def repeated(
@@ -1911,6 +1916,40 @@ async def auto_confirm(
             and other["amount"] is not None
             and _same_amount(other["amount"], amount)
             for other_id, other_day, other in known
+        )
+
+    async def bank_phones_connected(device_id: UUID, since: datetime) -> bool:
+        """Every bank SMS phone this receipt's SMS can come from has been in
+        touch since the receipt arrived, and within the last hour (shown as
+        connected in the portal): a second payment's SMS would be here."""
+        from relay.infrastructure.bank_accounts import sms_phones_for
+        from relay.infrastructure.models import DeviceRow
+
+        async with database.session() as session:
+            sources = set(await sms_phones_for(session, device_id))
+            if not sources:
+                sources = set(
+                    await session.scalars(
+                        select(RawEventRow.device_id)
+                        .where(RawEventRow.collector == "sms")
+                        .distinct()
+                    )
+                )
+            seen = list(
+                await session.scalars(
+                    select(DeviceRow.last_seen_at).where(DeviceRow.id.in_(sources))
+                )
+            )
+        now = datetime.now(UTC)
+        return (
+            bool(sources)
+            and len(seen) == len(sources)
+            and all(
+                moment is not None
+                and aware(moment) >= since
+                and now - aware(moment) < BANK_PHONE_CONNECTED
+                for moment in seen
+            )
         )
 
     used: set[UUID] = set()
@@ -2098,6 +2137,13 @@ async def auto_confirm(
             or (repeat is not None and repeat[0] == "reference")
             else same_payment(candidate_id, day, mine, core)
         )
+        if same is not None and not await bank_phones_connected(
+            device_id, aware(folder_at)
+        ):
+            # The bank phone is offline (or not heard from since this receipt
+            # came): the SMS of a second payment may still come, so nothing is
+            # rejected until it is back; checked as before meanwhile.
+            same = None
         if same is not None:
             async with database.session() as session:
                 free = await build_sms_verification_service(
@@ -2124,8 +2170,9 @@ async def auto_confirm(
                     )
                 counts["copies"] += 1
                 continue
-            # Another bank SMS of this amount is still free: it may be a
-            # second payment, or another customer's: checked as before.
+            # Another bank SMS of this amount is free: a second payment, so
+            # it is not held as a repeat; that SMS confirms it below.
+            repeat = None
         previous = resolution.get("possible_repeat")
         # The original goes on as usual (repeated() returns None for it); only
         # the copies wait in Review, shown side by side with it.

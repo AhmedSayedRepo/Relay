@@ -2,7 +2,7 @@
 same day backs up a receipt; everything else waits for review."""
 
 import copy
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import count, cycle
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -311,11 +311,14 @@ SAME_PAYMENT_TEXT = (
 PAYER = "amanymohamedelnadi@instapay"
 
 
-async def _same_payment(client, auth_headers, app, name, sms, texts, sender=PAYER):
+async def _same_payment(
+    client, auth_headers, app, name, sms, texts, sender=PAYER, offline=False
+):
     """Receipts of 2,150 from one sender, one text each (every other one
     without a reference number, the rest each with its own), and that many
     bank SMS of 2,150; auto-confirm runs twice (the next minute sees the
-    first one confirmed)."""
+    first one confirmed). The bank phone was last heard from just now, or two
+    hours ago when ``offline``. Each receipt's status and resolution."""
     receipts = [
         (await run_receipt(client, auth_headers, app, f"{name}-{i}"))[0]
         for i in range(len(texts))
@@ -355,15 +358,24 @@ async def _same_payment(client, auth_headers, app, name, sms, texts, sender=PAYE
                     "text": text,
                 }
             }
+        seen = datetime.now(UTC) - timedelta(hours=2 if offline else 0)
+        receipt_phones = {UUID(receipt["device_id"]) for receipt in receipts}
+        for device in await session.scalars(select(DeviceRow)):
+            if device.id not in receipt_phones:
+                device.last_seen_at = seen
         await session.commit()
     for _ in range(2):
         await auto_confirm(
             app.state.database, app.state.object_storage, app.state.settings
         )
     async with app.state.database.session() as session:
-        return [
+        rows = [
             await session.get(ReceiptCandidateRow, UUID(receipt["id"]))
             for receipt in receipts
+        ]
+        return [
+            {**row.resolution_result, "id": str(row.id), "status": row.review_status}
+            for row in rows
         ]
 
 
@@ -373,23 +385,40 @@ async def test_one_bank_sms_for_the_same_payment_keeps_one_and_rejects_the_rest(
     rows = await _same_payment(
         client, auth_headers, app, "same-pay", 1, [SAME_PAYMENT_TEXT] * 4
     )
-    statuses = sorted(row.review_status for row in rows)
+    statuses = sorted(row["status"] for row in rows)
     assert statuses == ["AUTO_ACCEPTED", "REJECTED", "REJECTED", "REJECTED"]
-    kept = next(row for row in rows if row.review_status == "AUTO_ACCEPTED")
+    kept = next(row for row in rows if row["status"] == "AUTO_ACCEPTED")
     for row in rows:
         if row is not kept:
-            assert row.resolution_result["rejected_reason"] == "copy"
-            assert row.resolution_result["copy_of"] == str(kept.id)
-            assert row.resolution_result["possible_repeat"]["kind"] == "same_payment"
+            assert row["rejected_reason"] == "copy"
+            assert row["copy_of"] == kept["id"]
+            assert row["possible_repeat"]["kind"] == "same_payment"
 
 
-async def test_a_second_bank_sms_leaves_the_same_payment_as_before(
+async def test_a_second_bank_sms_confirms_the_second_same_payment(
     client, auth_headers, app
 ):
     rows = await _same_payment(
         client, auth_headers, app, "two-pay", 2, [SAME_PAYMENT_TEXT] * 2
     )
-    assert "REJECTED" not in {row.review_status for row in rows}
+    # Two SMS of the amount that day: two payments, each confirmed by one.
+    assert [row["status"] for row in rows] == ["AUTO_ACCEPTED", "AUTO_ACCEPTED"]
+
+
+async def test_nothing_is_rejected_as_the_same_payment_while_the_bank_phone_is_off(
+    client, auth_headers, app
+):
+    rows = await _same_payment(
+        client,
+        auth_headers,
+        app,
+        "phone-off",
+        1,
+        [SAME_PAYMENT_TEXT] * 2,
+        offline=True,
+    )
+    # A second payment's SMS may still be on the phone: it waits as before.
+    assert sorted(row["status"] for row in rows) == ["AUTO_ACCEPTED", "NEEDS_REVIEW"]
 
 
 async def test_an_unread_sender_is_never_rejected_as_the_same_payment(
@@ -398,7 +427,7 @@ async def test_an_unread_sender_is_never_rejected_as_the_same_payment(
     rows = await _same_payment(
         client, auth_headers, app, "no-sender", 1, [SAME_PAYMENT_TEXT] * 2, None
     )
-    assert "REJECTED" not in {row.review_status for row in rows}
+    assert "REJECTED" not in {row["status"] for row in rows}
 
 
 async def test_an_unread_recipient_is_never_rejected_as_the_same_payment(
@@ -408,7 +437,7 @@ async def test_an_unread_recipient_is_never_rejected_as_the_same_payment(
     rows = await _same_payment(
         client, auth_headers, app, "no-payee", 1, [unread, unread]
     )
-    assert "REJECTED" not in {row.review_status for row in rows}
+    assert "REJECTED" not in {row["status"] for row in rows}
 
 
 async def test_another_recipient_is_never_rejected_as_the_same_payment(
@@ -418,7 +447,7 @@ async def test_another_recipient_is_never_rejected_as_the_same_payment(
     rows = await _same_payment(
         client, auth_headers, app, "other-payee", 1, [SAME_PAYMENT_TEXT, other]
     )
-    assert "REJECTED" not in {row.review_status for row in rows}
+    assert "REJECTED" not in {row["status"] for row in rows}
 
 
 async def test_an_sms_of_the_evening_before_confirms_an_after_midnight_photo(
