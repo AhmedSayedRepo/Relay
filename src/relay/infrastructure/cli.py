@@ -1621,6 +1621,25 @@ def _payee(text: str) -> str | None:
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
+def _paid_to_owner(texts: list[str], owner: tuple[str, str | None]) -> bool:
+    """The account in Settings is read on the receipt: its phone, or its
+    name or first name (YOUSSEF), unless another phone is printed."""
+    from relay.infrastructure.text_recheck import recipient_check
+
+    name, phone = owner
+    names = {name.strip()}
+    first = name.split()[0] if name.split() else ""
+    if len(first) >= 3:
+        names.add(first)
+    return any(
+        recipient_check(text.translate(_ARABIC_DIGITS), each, phone, True) == "match"
+        for text in texts
+        if text
+        for each in names
+        if each
+    )
+
+
 def _same_amount(first: Any, second: Any) -> bool:
     try:
         return float(first) == float(second)
@@ -1743,11 +1762,21 @@ async def auto_confirm(
         }
         text = machine.get(VERSION) if isinstance(machine, dict) else None
         printed = text.get("text") if isinstance(text, dict) else None
+        payee = _payee(printed) if isinstance(printed, str) else None
+        if owner is not None:
+            helper = _helper_read(machine) if isinstance(machine, dict) else None
+            texts = [printed if isinstance(printed, str) else ""]
+            if helper:
+                texts += [str(helper.get("text") or ""), str(helper.get("latin") or "")]
+            # One thing of the Settings account read is enough (the photo of
+            # a screen often loses the rest).
+            if _paid_to_owner(texts, owner):
+                payee = "owner"
         return {
             "amount": values.get("amount"),
             "reference": values.get("reference_number"),
             "sender": text.get("sender") if isinstance(text, dict) else None,
-            "recipient": _payee(printed) if isinstance(printed, str) else None,
+            "recipient": payee,
         }
 
     status_of = {row[0]: row[4] for row in rows}
