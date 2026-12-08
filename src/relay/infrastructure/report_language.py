@@ -162,7 +162,22 @@ AR = {
     "Several SMS": "أكتر من رسالة",
     "Bank transfer": "تحويل بنكي",
     "Unknown": "مش معروف",
+    "Confirmed by the bank SMS; fields still open": (
+        "اتأكد برسالة البنك، وفيه بيانات لسه مفتوحة"
+    ),
+    "No bank SMS with this amount yet": "لسه مفيش رسالة بنك بالمبلغ ده",
+    "No bank SMS with this amount; others wait today: check it": (
+        "مفيش رسالة بنك بالمبلغ ده، وفيه رسايل تانية مستنية النهارده: راجعه"
+    ),
+    "No transfer; no SMS of its amount, others wait": (
+        "مش تحويل، ومفيش رسالة بمبلغه، وفيه رسايل تانية مستنية"
+    ),
+    "Read again by every engine: no bank SMS with this amount": (
+        "اتقرا تاني بكل الموديلات: مفيش رسالة بنك بالمبلغ ده"
+    ),
 }
+# The Excel summary writes its headings in capitals ("CONFIRMED MONEY").
+AR_ANY_CASE = {label.casefold(): arabic for label, arabic in AR.items()}
 
 DAYS = {
     "Monday": "الاتنين",
@@ -244,7 +259,7 @@ def translate(text: str) -> str:
     stripped = text.strip()
     if not stripped:
         return text
-    found = AR.get(stripped)
+    found = AR.get(stripped) or AR_ANY_CASE.get(stripped.casefold())
     if found is None:
         for pattern, build in PATTERNS:
             match = pattern.match(stripped)
@@ -272,12 +287,10 @@ def arabic_text(text: str) -> str:
 
 
 _TEXT_NODE = re.compile(r">([^<>]+)<")
-_SENT_BY = "Sent by Relay &middot; "
 
 
 def arabic_html(html: str) -> str:
     """The HTML email in Arabic, laid out right to left."""
-    html = html.replace(_SENT_BY, translate("Sent by Relay") + " &middot; ")
     html = _TEXT_NODE.sub(lambda m: ">" + translate(m[1]) + "<", html)
     # Mirror the layout: what sat on the right moves to the left, and back.
     html = (
@@ -290,6 +303,9 @@ def arabic_html(html: str) -> str:
         .replace("padding-right:", "padding-__end:")
         .replace("padding-left:", "padding-right:")
         .replace("padding-__end:", "padding-left:")
+        .replace("border-left:", "border-__end:")
+        .replace("border-right:", "border-left:")
+        .replace("border-__end:", "border-right:")
     )
     return html.replace("<html>", "<html dir='rtl' lang='ar'>", 1).replace(
         "<body style='", "<body dir='rtl' style='direction:rtl;", 1

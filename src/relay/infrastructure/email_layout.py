@@ -44,25 +44,45 @@ def pill(text: str, tone: str = "brand") -> str:
     )
 
 
+def _ltr(value: object) -> str:
+    """Numbers and amounts keep their order inside an Arabic (RTL) email."""
+    return f"<span dir='ltr' style='unicode-bidi:embed'>{_e(value)}</span>"
+
+
 def kpis(items: Sequence[tuple[str, str, str]]) -> str:
-    """(label, value, tone) cells in one bordered strip."""
-    cells = ""
-    for index, (label, value, tone) in enumerate(items):
-        border = "" if index == 0 else f"border-left:1px solid {LINE2};"
-        cells += (
+    """(label, value, tone) cells in one bordered box. A long value (money)
+    gets a row of its own; the short ones share a row, so nothing overflows
+    on a phone."""
+
+    def cell(label: str, value: str, tone: str, first: bool) -> str:
+        border = "" if first else f"border-left:1px solid {LINE2};"
+        return (
             f"<td style='{border}padding:13px 6px 14px;text-align:center;"
             f"vertical-align:top'>"
-            f"<div style='font-size:9.5px;font-weight:700;letter-spacing:1px;"
-            f"color:{INK3};text-transform:uppercase'>{_e(label)}</div>"
+            f"<div style='font-size:10px;font-weight:700;letter-spacing:.6px;"
+            f"color:{INK3};text-transform:uppercase;line-height:1.3'>{_e(label)}</div>"
             f"<div style='font-family:{MONO};font-size:18px;font-weight:700;"
             f"white-space:nowrap;"
-            f"color:{TONES[tone][0]};margin-top:6px;line-height:1.1'>{_e(value)}</div>"
+            f"color:{TONES[tone][0]};margin-top:6px;line-height:1.1'>{_ltr(value)}</div>"
             f"</td>"
+        )
+
+    wide = [item for item in items if len(item[1]) > 7]
+    short = [item for item in items if len(item[1]) <= 7]
+    rows = [[item] for item in wide] + ([short] if short else [])
+    body = ""
+    for index, row in enumerate(rows):
+        line = "" if index == 0 else f"border-top:1px solid {LINE2};"
+        cells = "".join(cell(*item, first=i == 0) for i, item in enumerate(row))
+        body += (
+            f"<tr><td style='{line}padding:0'><table role='presentation' "
+            f"width='100%' cellpadding='0' cellspacing='0' "
+            f"style='table-layout:fixed'><tr>{cells}</tr></table></td></tr>"
         )
     return (
         f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' "
-        f"style='border:1px solid {LINE};border-radius:12px;table-layout:fixed'>"
-        f"<tr>{cells}</tr></table>"
+        f"style='border:1px solid {LINE};border-radius:12px;"
+        f"border-collapse:separate'>{body}</table>"
     )
 
 
@@ -95,17 +115,22 @@ def table(
     """A bordered table; columns in ``right`` (numbers) align right."""
 
     def side(index: int) -> str:
-        return "text-align:right;" if index in right else ""
+        # Numbers stay on one line and take only the room they need, so the
+        # text column gets the rest instead of wrapping.
+        return (
+            "text-align:right;white-space:nowrap;width:1%;" if index in right else ""
+        )
 
     def pad(index: int, count: int) -> str:
-        first, last = index == 0, index == count - 1
-        end, start = ("14px" if last else "8px"), ("14px" if first else "8px")
-        return f"padding:11px {end} 11px {start}"
+        # The same on both sides: the email is mirrored for Arabic.
+        return "padding:11px 6px" if count > 3 else "padding:11px 12px"
 
     count = len(headers)
     head = "".join(
-        f"<td style='{pad(i, count)};font-size:10.5px;letter-spacing:.5px;"
-        f"text-transform:uppercase;color:{INK3};font-weight:700;{side(i)}'>{_e(h)}</td>"
+        f"<td style='{pad(i, count)};font-size:10px;"
+        f"letter-spacing:{'0' if count > 3 else '.4px'};"
+        f"text-transform:uppercase;color:{INK3};font-weight:700;"
+        f"{'text-align:right;' if i in right else ''}'>{_e(h)}</td>"
         for i, h in enumerate(headers)
     )
     body = ""
@@ -115,12 +140,13 @@ def table(
             if isinstance(cell, tuple):
                 content = pill(cell[0], cell[1]) if cell[0] else ""
             else:
-                content = _e(cell)
+                content = _ltr(cell) if i in right else _e(cell)
             weight = "700" if i in right else ("600" if i == 0 else "400")
             font = f"font-family:{MONO};" if i in right else ""
             cells += (
                 f"<td style='{pad(i, count)};border-top:1px solid {LINE2};"
-                f"font-size:13px;font-weight:{weight};color:{INK};{font}{side(i)}'>"
+                f"font-size:{'12px' if count > 3 else '13px'};font-weight:{weight};"
+                f"color:{INK};{font}{side(i)}'>"
                 f"{content}</td>"
             )
         body += f"<tr>{cells}</tr>"
@@ -180,16 +206,18 @@ def page(
         f"{_e(subtitle)}</div>"
     )
     blocks = "".join(
-        f"<tr><td style='padding:24px 32px 6px;border-top:1px solid {LINE}'>"
+        f"<tr><td style='padding:22px 22px 6px;border-top:1px solid {LINE}'>"
         f"{block}</td></tr>"
         for block in sections
     )
     strip_row = (
-        f"<tr><td style='padding:18px 32px 6px'>{strip}</td></tr>" if strip else ""
+        f"<tr><td style='padding:18px 22px 6px'>{strip}</td></tr>" if strip else ""
     )
+    # Each part its own text, so the Arabic email translates both.
     end = (
         f"<div style='font-size:11.5px;font-weight:600;color:{INK3};line-height:1.6'>"
-        f"Sent by Relay{(' &middot; ' + _e(footer)) if footer else ''}</div>"
+        f"<span>Sent by Relay</span>"
+        f"{(' &middot; <span>' + _e(footer) + '</span>') if footer else ''}</div>"
     )
     return (
         "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' "
@@ -198,16 +226,16 @@ def page(
         "-webkit-text-size-adjust:100%'>"
         f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' "
         f"style='background:{PAPER}'><tr>"
-        "<td align='center' style='padding:26px 12px 48px'>"
+        "<td align='center' style='padding:20px 8px 40px'>"
         f"<table role='presentation' width='680' cellpadding='0' cellspacing='0' "
         f"style='width:100%;max-width:680px;background:{CARD};border:1px solid {LINE};"
         f"border-radius:16px;overflow:hidden;font-family:{UI};color:{INK}'>"
         f"<tr><td style='height:3px;line-height:3px;font-size:0;background:{BRAND}'>"
         "&nbsp;</td></tr>"
-        f"<tr><td style='padding:24px 32px 0'>{masthead}</td></tr>"
-        f"<tr><td style='padding:18px 32px 4px'>{hero}</td></tr>"
+        f"<tr><td style='padding:24px 22px 0'>{masthead}</td></tr>"
+        f"<tr><td style='padding:18px 22px 4px'>{hero}</td></tr>"
         f"{strip_row}{blocks}"
-        f"<tr><td style='padding:18px 32px 24px;border-top:1px solid {LINE};"
+        f"<tr><td style='padding:18px 22px 24px;border-top:1px solid {LINE};"
         f"background:{TINT}'>{end}</td></tr>"
         "</table></td></tr></table></body></html>"
     )
