@@ -159,7 +159,7 @@ export const en = {
     contents: "Transactions, Duplicates, and Summary sheets are created in memory. Relay retains only an export audit record.",
   },
   devices: {
-    behind: "Older than {latest}: update it", active: "Active", lastSeen: "Last seen", appVersion: "App version", configVersion: "Configuration version",
+    offline: "Not connected: last seen {ago}", neverConnected: "Never connected", behind: "Older than {latest}: update it", active: "Active", lastSeen: "Last seen", appVersion: "App version", configVersion: "Configuration version",
     transactions: "Transactions", duplicates: "Duplicates", needsReview: "Needs review", collection: "Collection configuration",
     sms: "SMS collection", images: "Image collection", smsRules: "SMS rules", imageRules: "Image rules", imageSources: "Approved image sources",
     readiness: "Pilot readiness signal", externalId: "Installation ID",

@@ -36,6 +36,15 @@ describe("device delete", () => {
     expect(await screen.findByRole("heading", { name: "Counter" })).toBeInTheDocument();
     expect(await screen.findAllByRole("checkbox", { name: "Use this device’s reviewed receipts for model training" })).toHaveLength(1);
   });
+  it("marks an active phone that has not connected for over an hour", async () => {
+    const seen = (id: string, name: string, last: string | null) => ({ id, name, status: "ACTIVE", last_seen_at: last, external_device_id: id, app_version: "0.9.3", configuration_version: 1, transaction_count: 0, duplicate_count: 0, needs_review_count: 0, configuration: { sms_enabled: true, images_enabled: false } });
+    const items = [seen("old", "Bank phone", new Date(Date.now() - 3 * 3_600_000).toISOString()), seen("new", "Counter", new Date().toISOString())];
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request).includes("/operations/devices") ? json({ items, total: 2, limit: 100, offset: 0 }) : json({ device_id: "x", enabled: false, sms_device_ids: [], direction: "IN" }));
+    render(<ThemeProvider><I18nProvider><Devices token="t" /></I18nProvider></ThemeProvider>);
+    const bank = await screen.findByRole("article", { name: "Bank phone" });
+    expect(bank.querySelector(".device-offline")?.textContent).toMatch(/^Not connected: last seen 3 hours ago$/);
+    expect(screen.getByRole("article", { name: "Counter" }).querySelector(".device-offline")).toBeNull();
+  });
   it("shows Change phone, not Link phone, on a phone that is linked already", () => {
     mount("ACTIVE");
     expect(screen.getByRole("button", { name: "Change phone" })).toBeInTheDocument();
