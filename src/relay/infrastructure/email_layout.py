@@ -117,9 +117,7 @@ def table(
     def side(index: int) -> str:
         # Numbers stay on one line and take only the room they need, so the
         # text column gets the rest instead of wrapping.
-        return (
-            "text-align:right;white-space:nowrap;width:1%;" if index in right else ""
-        )
+        return "text-align:right;white-space:nowrap;width:1%;" if index in right else ""
 
     def pad(index: int, count: int) -> str:
         # The same on both sides: the email is mirrored for Arabic.
