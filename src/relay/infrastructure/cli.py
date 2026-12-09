@@ -555,6 +555,7 @@ async def auto_close_shift(database: Database, settings: Settings) -> bool:
     email its report in the company's report language."""
     from datetime import time as clock
 
+    from relay.infrastructure.company_settings import day_end
     from relay.infrastructure.daily_report import send_shift_report
     from relay.infrastructure.email_settings import shift_close
     from relay.infrastructure.shifts import as_dict, close_when_due
@@ -567,9 +568,13 @@ async def auto_close_shift(database: Database, settings: Settings) -> bool:
     for company in companies:
         async with database.session(company) as session:
             branches = [row.id for row in await branches_of(session) if row.active]
+            # By date: every branch's day closes at the day's end, always.
+            ends = await day_end(session, company)
         for branch in branches:
             async with database.session(company) as session:
                 at, on, language = await shift_close(session, branch)
+                if ends is not None:
+                    at, on = ends, True
                 if not at or not on:
                     continue  # no time, or switched off (the time stays saved)
                 hour, minute = (int(part) for part in at.split(":"))

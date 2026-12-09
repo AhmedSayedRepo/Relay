@@ -5,6 +5,7 @@ import { cairoDate } from "./hooks";
 import { I18nProvider } from "./i18n";
 import { Dashboard, Transactions } from "./pages";
 import { ThemeProvider } from "./preferences";
+import { RoleContext } from "./role";
 
 const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } }));
 const today = cairoDate(); const yesterday = cairoDate(1);
@@ -47,6 +48,21 @@ describe("Dashboard shift bar", () => {
     expect(within(bar).getByRole("button", { name: /Shift 3/ })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(dashboardUrls(fetcher).some((url) => url.includes("time_from=16%3A00") && url.includes("time_to=23%3A59"))).toBe(true));
     expect(screen.getByRole("button", { name: "Close shift 3" })).toBeInTheDocument();
+  });
+
+  it("names each day by its date and has no Close button when the company works by date", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => {
+      const url = String(request);
+      if (url.includes("/shifts")) return json({ items: url.includes("date_from=") ? [open, shift("y1", yesterday, 1, "04:00", "23:59")] : [], open });
+      if (url.includes("/dashboard")) return json(dashboard);
+      return json({});
+    });
+    render(<ThemeProvider><I18nProvider><RoleContext.Provider value={{ role: "ADMIN", granted: [], byDay: { endsAt: "04:00" } }}><MemoryRouter><Dashboard token="t" /></MemoryRouter></RoleContext.Provider></I18nProvider></ThemeProvider>);
+    const bar = await screen.findByRole("group", { name: "Days" });
+    expect(within(bar).queryByText(/Shift \d/)).toBeNull();
+    expect(within(bar).getAllByRole("button")).toHaveLength(2);
+    expect(within(bar).getByText(/Open · closes 4:00/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Close shift/ })).toBeNull();
   });
 
   it("counts a closed shift's own hours when it is picked", async () => {

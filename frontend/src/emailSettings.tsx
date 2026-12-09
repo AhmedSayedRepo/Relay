@@ -8,6 +8,7 @@ import { branchName, useBranches } from "./branches";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
 import { formatMessage, useI18n } from "./i18n";
+import { useRole } from "./role";
 
 const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 const split = (text: string) => text.split(",").map((part) => part.trim().toLowerCase()).filter(Boolean);
@@ -117,7 +118,7 @@ type ShiftClose = { time: string | null; enabled: boolean; language: "en" | "ar"
 
 /** The open shift closes by itself every day at this time when switched on; its report is emailed. */
 function ShiftCloseCard({ token }: { token: string }) {
-  const { locale, messages: m } = useI18n(); const c = m.shiftCloseSettings; const { active, chosen, reload } = useBranches();
+  const { locale, messages: m } = useI18n(); const c = m.shiftCloseSettings; const { active, chosen, reload } = useBranches(); const byDay = useRole().byDay;
   // Per branch: with several branches, the one chosen at the top.
   const branch = active.find((item) => item.id === chosen); const pickFirst = active.length > 1 && !branch;
   const { data } = useApi<ShiftClose>("/settings/shift-close", token);
@@ -135,6 +136,7 @@ function ShiftCloseCard({ token }: { token: string }) {
       setNotice({ text: saved.enabled && saved.time ? formatMessage(c.saved, { time: saved.time }) : c.off, error: false }); reload();
     } catch { setNotice({ text: c.saveFailed, error: true }); } finally { setBusy(false); }
   }
+  if (byDay) return <div className="panel form-panel"><h2>{c.dayTitle}</h2><p className="hint">{formatMessage(c.dayHint, { time: byDay.endsAt })}</p></div>;
   if (pickFirst) return <div className="panel form-panel"><h2>{c.title}</h2><p className="hint">{m.branches.pickForClose}</p></div>;
   return <form className="panel form-panel" onSubmit={(event) => { event.preventDefault(); void save(time, enabled); }}><h2>{c.title}{branch && <span className="title-branch"> · {branchName(branch, locale)}</span>}</h2><p className="hint">{c.hint}</p>
     <label className="checkbox"><input type="checkbox" checked={enabled} disabled={busy || (!enabled && !time)} onChange={(event) => void save(time, event.target.checked)} />{enabled ? c.on : c.offLabel}</label>
