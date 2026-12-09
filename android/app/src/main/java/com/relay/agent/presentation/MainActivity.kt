@@ -248,4 +248,3 @@ private fun CompanyBrand.look(): CompanyLook = CompanyLook(
         runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
     }
 )
-
