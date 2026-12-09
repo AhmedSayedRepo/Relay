@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { HashRouter, Route, Routes } from "react-router-dom";
 import { Account } from "./account";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { Login } from "./auth";
 import { Layout } from "./components/Layout";
 import { BranchProvider } from "./branches";
@@ -14,6 +14,8 @@ import { clearFilters } from "./filters";
 import { CompareReceipts, Dashboard, Devices, DuplicateDetail, Duplicates, HelpPage, ProcessingQueue, Reports, ReviewQueue, SetAside, TransactionDetail, Transactions } from "./pages";
 import { RoleContext, can, type Access, type Role } from "./role";
 import { Users } from "./users";
+import { PlatformPage } from "./platform";
+import { chooseCompany, currentCompany, type Company } from "./company";
 
 export default function App() {
   const [token, setToken] = useState("");
@@ -36,10 +38,13 @@ export default function App() {
   useEffect(() => {
     if (!token) return;
     let live = true;
-    api<{ role?: Role; granted?: string[]; email?: string }>("/auth/me", token).then((user) => { if (live && user.role) setRole({ role: user.role, granted: Array.isArray(user.granted) ? user.granted : [], email: typeof user.email === "string" ? user.email : undefined }); }).catch(() => undefined);
+    api<{ role?: Role; granted?: string[]; email?: string; platform_admin?: boolean; companies?: Company[]; company_id?: string | null }>("/auth/me", token).then((user) => { if (live && user.role) setRole({ role: user.role, granted: Array.isArray(user.granted) ? user.granted : [], email: typeof user.email === "string" ? user.email : undefined, platform: user.platform_admin === true, companies: Array.isArray(user.companies) ? user.companies : [], company: user.company_id ?? null }); }).catch((failure) => {
+      // A company remembered from another account, or left since: start over with the first.
+      if (live && failure instanceof ApiError && failure.status === 403 && currentCompany()) { chooseCompany(null); window.location.reload(); }
+    });
     return () => { live = false; };
   }, [token]);
   if (!token && resuming) return <main className="resume-splash" aria-busy="true" aria-label="Relay"><RelayMark size={56} /></main>;
   if (!token) return <Login onLogin={(value) => { clearFilters(); rememberSignedIn(true); setToken(value); }} />;
-  return <RoleContext.Provider value={role}><BranchProvider token={token}><HashRouter><Routes><Route element={<Layout signOut={() => { endSession(); rememberSignedIn(false); clearFilters(); setToken(""); }} />}><Route index element={<Dashboard token={token} />} /><Route path="transactions" element={<Transactions token={token} />} /><Route path="transactions/:id" element={<TransactionDetail token={token} />} /><Route path="rejected" element={<SetAside token={token} />} /><Route path="compare/:id" element={<CompareReceipts token={token} />} /><Route path="duplicates" element={<Duplicates token={token} />} /><Route path="duplicates/:id" element={<DuplicateDetail token={token} />} /><Route path="review" element={<ReviewQueue token={token} />} /><Route path="bank-sms" element={can(role, "page.bank_sms") ? <BankSms token={token} /> : <Dashboard token={token} />} /><Route path="audit" element={can(role, "page.audit") ? <AuditTrail token={token} /> : <Dashboard token={token} />} /><Route path="processing" element={<ProcessingQueue token={token} />} /><Route path="reports" element={<Reports token={token} />} />{can(role, "page.devices") && <Route path="devices" element={<Devices token={token} />} />}{can(role, "page.users") && <Route path="users" element={<Users token={token} />} />}{can(role, "page.email_settings") && <Route path="email-settings" element={<EmailSettingsPage token={token} />} />}<Route path="account" element={<Account token={token} />} /><Route path="help" element={<HelpPage />} /></Route></Routes></HashRouter></BranchProvider></RoleContext.Provider>;
+  return <RoleContext.Provider value={role}><BranchProvider token={token}><HashRouter><Routes><Route element={<Layout signOut={() => { chooseCompany(null); endSession(); rememberSignedIn(false); clearFilters(); setToken(""); }} />}><Route index element={<Dashboard token={token} />} /><Route path="transactions" element={<Transactions token={token} />} /><Route path="transactions/:id" element={<TransactionDetail token={token} />} /><Route path="rejected" element={<SetAside token={token} />} /><Route path="compare/:id" element={<CompareReceipts token={token} />} /><Route path="duplicates" element={<Duplicates token={token} />} /><Route path="duplicates/:id" element={<DuplicateDetail token={token} />} /><Route path="review" element={<ReviewQueue token={token} />} /><Route path="bank-sms" element={can(role, "page.bank_sms") ? <BankSms token={token} /> : <Dashboard token={token} />} /><Route path="audit" element={can(role, "page.audit") ? <AuditTrail token={token} /> : <Dashboard token={token} />} /><Route path="processing" element={<ProcessingQueue token={token} />} /><Route path="reports" element={<Reports token={token} />} />{can(role, "page.devices") && <Route path="devices" element={<Devices token={token} />} />}{can(role, "page.users") && <Route path="users" element={<Users token={token} />} />}{can(role, "page.email_settings") && <Route path="email-settings" element={<EmailSettingsPage token={token} />} />}{role.platform && <Route path="platform" element={<PlatformPage token={token} />} />}<Route path="account" element={<Account token={token} />} /><Route path="help" element={<HelpPage />} /></Route></Routes></HashRouter></BranchProvider></RoleContext.Provider>;
 }

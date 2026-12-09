@@ -85,6 +85,9 @@ async def test_me_returns_current_admin_without_hash_or_token(
         "role",
         "permissions",
         "granted",
+        "platform_admin",
+        "companies",
+        "company_id",
     }
     assert body["id"] == str(admin.id)
     assert body["email"] == ADMIN_EMAIL

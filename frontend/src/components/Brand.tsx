@@ -41,6 +41,7 @@ const paths: Record<string, ReactNode> = {
   search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   logout: <><path d="M14.5 4.5H18a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-3.5" /><path d="M10 8l-4 4 4 4" /><path d="M6 12h10" /></>,
   chevron: <><path d="m7 10 5 5 5-5" /></>,
+  company: <><path d="M4 20.5V5.5l8-2.5v17.5" /><path d="M12 8.5l8 2.5v9.5" /><path d="M2.5 20.5h19" /><path d="M7 8h2M7 11.5h2M7 15h2M15 13.5h2M15 17h2" /></>,
   branch: <><path d="M3.5 9 5 4.5h14L20.5 9" /><path d="M4.5 9v10.5h15V9" /><path d="M3.5 9h17" /><path d="M10 19.5v-5h4v5" /></>,
   check: <><path d="m5 12.5 4.5 4.5L19 7.5" /></>,
   filter: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,

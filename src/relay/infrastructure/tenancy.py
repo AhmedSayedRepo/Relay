@@ -46,6 +46,7 @@ from sqlalchemy import (
     false,
     func,
     inspect,
+    literal,
     select,
     text,
 )
@@ -473,6 +474,15 @@ async def bind_branch(session: AsyncSession, branch_id: UUID) -> BranchRow | Non
         session.sync_session.info[SESSION_KEY] = row.tenant_id
         session.sync_session.info[BRANCH_KEY] = row.id
     return row
+
+
+async def bind_company(session: AsyncSession, tenant_id: UUID) -> None:
+    """Make a session work for one company from here on (a new company being
+    set up, an invite being accepted), PostgreSQL told at once so the next
+    write is checked against it."""
+    session.sync_session.info[SESSION_KEY] = tenant_id
+    session.sync_session.info.pop(BRANCH_KEY, None)
+    await session.execute(select(literal(1)))
 
 
 def unbind(session: AsyncSession) -> None:

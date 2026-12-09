@@ -36,6 +36,10 @@ class UserResponse(BaseModel):
     # Admin-set changes to the role defaults, and the permissions in effect.
     permissions: dict[str, bool] = {}
     granted: list[str] = []
+    # The platform owner; the person's companies and the one in use.
+    platform_admin: bool = False
+    companies: list[dict[str, str | None]] = []
+    company_id: UUID | None = None
 
     @model_validator(mode="after")
     def _granted(self) -> Self:

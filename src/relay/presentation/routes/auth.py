@@ -39,6 +39,7 @@ from relay.presentation.throttle import LoginThrottle
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 NewPassword = Annotated[SecretStr, Field(min_length=12, max_length=1024)]
+Uow = Annotated[SqlUnitOfWork, Depends(unit_of_work)]
 
 
 async def outgoing_mailer(request: Request, uow: SqlUnitOfWork) -> Any:
@@ -213,8 +214,25 @@ async def refresh(
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(user: AuthenticatedUser) -> UserResponse:
-    return UserResponse.model_validate(user)
+async def me(user: AuthenticatedUser, uow: Uow) -> UserResponse:
+    from relay.infrastructure.models import UserRow
+    from relay.infrastructure.tenancy import TenantRow, current_tenant, tenants_of
+
+    view = UserResponse.model_validate(user)
+    row = await uow.session.get(UserRow, user.id)
+    view.platform_admin = bool(row and row.platform_admin)
+    for company_id in await tenants_of(uow.session, user.id):
+        company = await uow.session.get(TenantRow, company_id)
+        if company is not None:
+            view.companies.append(
+                {
+                    "id": str(company.id),
+                    "name": company.name,
+                    "name_ar": company.name_ar,
+                }
+            )
+    view.company_id = current_tenant(uow.session)
+    return view
 
 
 @router.get("/recovery-options", response_model=RecoveryOptionsResponse)
