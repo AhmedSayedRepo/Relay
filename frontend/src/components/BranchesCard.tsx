@@ -1,3 +1,4 @@
+import { planLimitText } from "../billing";
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
 import { branchName, useBranches, type Branch } from "../branches";
@@ -17,7 +18,7 @@ export function BranchesCard({ token }: { token: string }) {
     try { await work(); setNotice({ text: done, error: false }); reload(); return true; }
     catch (failure) {
       const status = failure instanceof ApiError ? failure.status : 0;
-      setNotice({ text: status === 409 ? (failure as Error).message.includes("phones") ? b.movePhonesFirst : b.keepOne : b.saveFailed, error: true });
+      setNotice({ text: status === 402 ? planLimitText((failure as Error).message, m) ?? b.saveFailed : status === 409 ? (failure as Error).message.includes("phones") ? b.movePhonesFirst : b.keepOne : b.saveFailed, error: true });
       return false;
     } finally { setBusy(false); }
   }

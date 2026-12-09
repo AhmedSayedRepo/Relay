@@ -31,13 +31,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
     Boolean,
     Connection,
+    Date,
     DateTime,
     ForeignKey,
     String,
@@ -101,6 +102,13 @@ class TenantRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    # Billing (infrastructure.billing): no plan means no limits and no end.
+    plan_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("plans.id", ondelete="SET NULL")
+    )
+    paid_until: Mapped[date | None] = mapped_column(Date)
+    # Why it is suspended: "subscription" (not renewed) or "manual".
+    suspended_reason: Mapped[str | None] = mapped_column(String(32))
 
 
 class MembershipRow(Base):

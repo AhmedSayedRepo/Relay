@@ -2,7 +2,8 @@
 email) and the public side: a company's sign-up request, an invite link."""
 
 import smtplib
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -14,6 +15,16 @@ from sqlalchemy import func, select
 from relay.application.account_recovery_ports import OutgoingEmail
 from relay.application.errors import Conflict, Forbidden, NotFound
 from relay.domain.users import Role, User
+from relay.infrastructure.billing import (
+    SUBSCRIPTION,
+    PaymentRow,
+    PlanRow,
+    plan_view,
+    record_payment,
+    state,
+    stops_on,
+    usage,
+)
 from relay.infrastructure.config import Settings
 from relay.infrastructure.email_settings import encrypt
 from relay.infrastructure.mailer import SmtpMailer, send_quietly
@@ -147,6 +158,7 @@ async def change_company(
         # The owner would lock themselves out of the platform.
         raise Conflict("You cannot suspend a company you belong to.")
     company.status = body.status
+    company.suspended_reason = "manual" if body.status == "SUSPENDED" else None
     await uow.commit()
     return {"id": str(company.id), "status": company.status}
 
@@ -288,6 +300,173 @@ async def test_platform_email(
             detail="Could not reach the email server. Try again.",
         ) from None
     return {"sent_to": owner.email}
+
+
+# Plans and subscriptions ---------------------------------------------------
+
+
+class PlanBody(InputModel):
+    name: str = Field(min_length=1, max_length=60)
+    price: Decimal = Field(ge=0, le=10_000_000, max_digits=12, decimal_places=2)
+    max_devices: int | None = Field(default=None, ge=1, le=10_000)
+    max_branches: int | None = Field(default=None, ge=1, le=10_000)
+    max_users: int | None = Field(default=None, ge=1, le=10_000)
+
+
+@router.get("/plans")
+async def list_plans(uow: Uow) -> dict[str, Any]:
+    used = {
+        plan: count
+        for plan, count in (
+            await uow.session.execute(
+                select(TenantRow.plan_id, func.count())
+                .where(TenantRow.plan_id.is_not(None))
+                .group_by(TenantRow.plan_id)
+            )
+        ).all()
+    }
+    plans = await uow.session.scalars(select(PlanRow).order_by(PlanRow.price))
+    return {"items": [plan_view(plan, used.get(plan.id, 0)) for plan in plans]}
+
+
+@router.post("/plans", status_code=status.HTTP_201_CREATED)
+async def add_plan(body: PlanBody, uow: Uow) -> dict[str, Any]:
+    plan = PlanRow(id=uuid4(), created_at=datetime.now(UTC), **_plan_fields(body))
+    uow.session.add(plan)
+    await uow.commit()
+    return plan_view(plan)
+
+
+def _plan_fields(body: PlanBody) -> dict[str, Any]:
+    fields = body.model_dump()
+    fields["name"] = body.name.strip()
+    return fields
+
+
+@router.patch("/plans/{plan_id}")
+async def change_plan(plan_id: UUID, body: PlanBody, uow: Uow) -> dict[str, Any]:
+    plan = await uow.session.get(PlanRow, plan_id)
+    if plan is None:
+        raise NotFound("Plan not found.")
+    for key, value in _plan_fields(body).items():
+        setattr(plan, key, value)
+    await uow.commit()
+    return plan_view(plan)
+
+
+async def _company(uow: SqlUnitOfWork, company_id: UUID) -> TenantRow:
+    company = await uow.session.get(TenantRow, company_id)
+    if company is None:
+        raise NotFound("Company not found.")
+    return company
+
+
+@router.get("/companies/{company_id}/subscription")
+async def company_subscription(company_id: UUID, uow: Uow) -> dict[str, Any]:
+    company = await _company(uow, company_id)
+    payments = await uow.session.scalars(
+        select(PaymentRow)
+        .where(PaymentRow.tenant_id == company_id)
+        .order_by(PaymentRow.paid_on.desc(), PaymentRow.created_at.desc())
+        .limit(20)
+    )
+    return {
+        "plan_id": str(company.plan_id) if company.plan_id else None,
+        "paid_until": company.paid_until.isoformat() if company.paid_until else None,
+        "payments": [
+            {
+                "id": str(item.id),
+                "paid_on": item.paid_on.isoformat(),
+                "amount": float(item.amount),
+                "months": item.months,
+                "note": item.note,
+            }
+            for item in payments
+        ],
+    }
+
+
+class PlanChoice(InputModel):
+    plan_id: UUID | None
+
+
+@router.put("/companies/{company_id}/plan")
+async def choose_plan(company_id: UUID, body: PlanChoice, uow: Uow) -> dict[str, Any]:
+    company = await _company(uow, company_id)
+    if (
+        body.plan_id is not None
+        and await uow.session.get(PlanRow, body.plan_id) is None
+    ):
+        raise NotFound("Plan not found.")
+    company.plan_id = body.plan_id
+    if body.plan_id is None and company.suspended_reason == SUBSCRIPTION:
+        # No plan: nothing to renew, so it works again.
+        company.status, company.suspended_reason = "ACTIVE", None
+    await uow.commit()
+    return {"plan_id": str(company.plan_id) if company.plan_id else None}
+
+
+class PaymentBody(InputModel):
+    amount: Decimal = Field(gt=0, le=10_000_000, max_digits=12, decimal_places=2)
+    months: int = Field(ge=1, le=36)
+    paid_on: date
+    note: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/companies/{company_id}/payments", status_code=status.HTTP_201_CREATED)
+async def add_payment(
+    company_id: UUID, body: PaymentBody, request: Request, uow: Uow, owner: Owner
+) -> dict[str, Any]:
+    company = await _company(uow, company_id)
+    if company.plan_id is None:
+        raise Conflict("Choose a plan for this company first.")
+    zone = ZoneInfo(cast(Settings, request.app.state.settings).receipt_timezone)
+    if body.paid_on > datetime.now(zone).date():
+        raise Conflict("The payment date cannot be in the future.")
+    paid_until = await record_payment(
+        uow.session,
+        company,
+        amount=body.amount,
+        months=body.months,
+        paid_on=body.paid_on,
+        note=(body.note or "").strip() or None,
+        by=owner.id,
+    )
+    await uow.commit()
+    return {"paid_until": paid_until.isoformat(), "status": company.status}
+
+
+company_router = APIRouter(tags=["Platform"], dependencies=[Depends(current_user)])
+
+
+@company_router.get("/subscription")
+async def my_subscription(request: Request, uow: Uow) -> dict[str, Any]:
+    """The signed-in company's plan, until when it is paid, and its usage."""
+    from relay.infrastructure.tenancy import current_tenant
+
+    company_id = current_tenant(uow.session)
+    company = await uow.session.get(TenantRow, company_id) if company_id else None
+    if company is None:
+        raise NotFound("Company not found.")
+    plan = await uow.session.get(PlanRow, company.plan_id) if company.plan_id else None
+    zone = ZoneInfo(cast(Settings, request.app.state.settings).receipt_timezone)
+    used = await usage(uow.session, company.id)
+    end = stops_on(company) if plan else None
+    return {
+        "plan": {"name": plan.name} if plan else None,
+        "paid_until": (
+            company.paid_until.isoformat() if plan and company.paid_until else None
+        ),
+        "state": state(company, datetime.now(zone).date()) if plan else "none",
+        "stops_on": end.isoformat() if end else None,
+        "usage": {
+            kind: {
+                "used": used[kind],
+                "max": getattr(plan, f"max_{kind}") if plan else None,
+            }
+            for kind in ("devices", "branches", "users")
+        },
+    }
 
 
 # Public side ---------------------------------------------------------------

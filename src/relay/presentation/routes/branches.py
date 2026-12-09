@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from relay.infrastructure.billing import check_limit
 from relay.infrastructure.models import DeviceRow
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.tenancy import BranchRow, branches_of, current_tenant
@@ -79,6 +80,7 @@ async def list_branches(uow: Uow) -> BranchListResponse:
 
 @router.post("", response_model=BranchResponse, status_code=201)
 async def add_branch(body: BranchCreate, uow: Uow) -> BranchResponse:
+    await check_limit(uow.session, current_tenant(uow.session), "branches")
     row = BranchRow(
         id=uuid4(),
         tenant_id=current_tenant(uow.session),

@@ -13,6 +13,7 @@ from relay.application.errors import (
     RateLimited,
 )
 from relay.domain.errors import DomainError
+from relay.infrastructure.billing import PlanLimitReached
 from relay.infrastructure.logging import request_id_context
 
 
@@ -64,6 +65,10 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ImageExpired)
     async def image_expired(request: Request, exc: ImageExpired) -> JSONResponse:
         return error_response(410, "image_expired", str(exc))
+
+    @app.exception_handler(PlanLimitReached)
+    async def plan_limit(request: Request, exc: PlanLimitReached) -> JSONResponse:
+        return error_response(402, "plan_limit", str(exc))
 
     @app.exception_handler(Conflict)
     async def conflict(request: Request, exc: Conflict) -> JSONResponse:

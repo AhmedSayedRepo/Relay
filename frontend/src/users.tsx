@@ -1,3 +1,4 @@
+import { planLimitText } from "./billing";
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
 import { PageHeading, Status } from "./components/Layout";
@@ -21,7 +22,7 @@ export function Users({ token }: { token: string }) {
   const serverText: Record<string, string> = { "You cannot remove your own admin access.": m.users.selfAdmin, "You cannot delete your own account.": m.users.selfDelete, "Relay needs at least one active admin.": m.users.lastAdmin };
   async function run(action: () => Promise<unknown>, done: string) {
     setMessage(""); setFailed(false);
-    try { await action(); setMessage(done); reload(); } catch (reason) { setMessage(reason instanceof Error ? (serverText[reason.message] ?? reason.message) : m.users.failed); setFailed(true); }
+    try { await action(); setMessage(done); reload(); } catch (reason) { setMessage(reason instanceof Error ? (serverText[reason.message] ?? planLimitText(reason.message, m) ?? reason.message) : m.users.failed); setFailed(true); }
   }
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = event.currentTarget; const values = new FormData(form);

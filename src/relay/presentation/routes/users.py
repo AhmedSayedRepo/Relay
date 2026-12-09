@@ -9,8 +9,10 @@ from pydantic import BaseModel, EmailStr, Field, SecretStr
 from relay.application.users import UserAdminService
 from relay.domain.permissions import ACTIONS, PAGES, ROLE_DEFAULTS
 from relay.domain.users import Role
+from relay.infrastructure.billing import check_limit
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.security import Argon2Passwords
+from relay.infrastructure.tenancy import current_tenant
 from relay.presentation.dependencies import (
     AuthenticatedUser,
     current_user,
@@ -78,6 +80,8 @@ async def permission_list() -> PermissionListResponse:
 
 @router.post("", response_model=UserResponse, status_code=201)
 async def create_user(body: UserCreateRequest, service: Service) -> UserResponse:
+    session = cast(SqlUnitOfWork, service.uow).session
+    await check_limit(session, current_tenant(session), "users")
     user = await service.create(
         str(body.email), body.role, body.password.get_secret_value()
     )

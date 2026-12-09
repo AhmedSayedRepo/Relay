@@ -21,7 +21,7 @@ function serve(branches: unknown[]) {
 }
 
 function Page() { const { chosen } = useBranches(); return <p>page for {chosen ?? "all"}</p>; }
-const mount = () => render(<ThemeProvider><I18nProvider><BranchProvider token="t"><MemoryRouter><Routes><Route element={<Layout signOut={() => undefined} />}><Route index element={<Page />} /></Route></Routes></MemoryRouter></BranchProvider></I18nProvider></ThemeProvider>);
+const mount = () => render(<ThemeProvider><I18nProvider><BranchProvider token="t"><MemoryRouter><Routes><Route element={<Layout token="test-token" signOut={() => undefined} />}><Route index element={<Page />} /></Route></Routes></MemoryRouter></BranchProvider></I18nProvider></ThemeProvider>);
 
 beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 afterEach(() => cleanup());

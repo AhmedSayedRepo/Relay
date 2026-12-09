@@ -300,7 +300,7 @@ describe("Sprint 7 operator experience", () => {
 
   it("exposes keyboard-operable responsive navigation semantics", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(() => json(dashboard));
-    atRoute("/", "*", <Routes><Route element={<Layout signOut={() => undefined} />}><Route index element={<Dashboard token="token" />} /></Route></Routes>);
+    atRoute("/", "*", <Routes><Route element={<Layout token="test-token" signOut={() => undefined} />}><Route index element={<Dashboard token="token" />} /></Route></Routes>);
     const menu = screen.getByRole("button", { name: "Open navigation" });
     expect(menu).toHaveAttribute("aria-expanded", "false"); fireEvent.click(menu); expect(menu).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Transactions" })).toHaveAttribute("href", "/transactions");

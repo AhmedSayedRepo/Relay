@@ -6,8 +6,9 @@ from pydantic import BaseModel
 
 from relay.application.devices import CreateDevice, DeviceService, UpdateDevice
 from relay.application.errors import NotFound
+from relay.infrastructure.billing import check_limit
 from relay.infrastructure.repositories import SqlUnitOfWork
-from relay.infrastructure.tenancy import BranchRow
+from relay.infrastructure.tenancy import BranchRow, current_tenant
 from relay.presentation.dependencies import current_user, device_service
 from relay.presentation.schemas import (
     DeviceCreateRequest,
@@ -37,6 +38,8 @@ async def create_device(
     body: DeviceCreateRequest, service: Service, response: Response
 ) -> DeviceResponse:
     await _active_branch(service, body.branch_id)
+    session = cast(SqlUnitOfWork, service.uow).session
+    await check_limit(session, current_tenant(session), "devices")
     device = await service.create(CreateDevice(**body.model_dump()))
     response.headers["Location"] = f"/api/v1/devices/{device.id}"
     return DeviceResponse.model_validate(device)

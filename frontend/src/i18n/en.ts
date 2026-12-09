@@ -256,7 +256,7 @@ export const en = {
   },
   platform: {
     nav: "Platform", title: "Platform", intro: "The companies using Relay and new sign-up requests. Here you see numbers only, never a company's receipts.",
-    tabs: { companies: "Companies", requests: "Requests", email: "Platform email" },
+    tabs: { companies: "Companies", plans: "Plans", requests: "Requests", email: "Platform email" },
     add: "Add company", addTitle: "New company", name: "Company name", nameAr: "Arabic name (optional)", owner: "Owner's email", ownerHint: "They get an email to create their account, as the company's admin.",
     create: "Add and send the invite", cancel: "Cancel", created: "{name} added; the invite went to {email}.", failed: "Not saved. Check the details and try again.", noEmail: "Set up the platform email first so the invite can be sent.",
     active: "Active", suspended: "Suspended", suspend: "Suspend", resume: "Resume", suspendConfirm: "Suspend {name}? Its people can't sign in and its phones stop until you resume it.",
@@ -265,6 +265,18 @@ export const en = {
     requestsNone: "No new requests.", contact: "Contact", phone: "Mobile", branchCount: "Branches", notes: "Notes", received: "Received {time}",
     approve: "Approve and send the invite", reject: "Reject", approved: "{name} approved; the invite was sent.", rejectedDone: "Request rejected.",
     emailHint: "The address company owners' invites are sent from. Until it is set, invites are not sent.",
+  },
+  billing: {
+    plans: "Plans", newPlan: "New plan", planName: "Plan name", price: "Price per month (EGP)", maxDevices: "Most phones", maxBranches: "Most branches", maxUsers: "Most users",
+    unlimited: "Unlimited", unlimitedHint: "Leave empty for no limit.", savePlan: "Save plan", editPlan: "Edit", plansNone: "No plans yet. Make one to give it to companies.",
+    perMonth: "EGP {price} a month", usedBy: "{count} companies",
+    subscription: "Subscription", noPlan: "No subscription (unlimited)", paidUntil: "Paid until {date}", dueSoon: "Ends {date}", expired: "Ended {date} · stops {stop}", stopped: "Stopped: not renewed",
+    plan: "Plan", choosePlan: "Choose a plan", noPlanOption: "No subscription", savePlanChoice: "Save plan",
+    payment: "Record a payment", amount: "Amount (EGP)", months: "Period", monthsValue: "{count} months", paidOn: "Paid on", note: "Note (optional)", record: "Record payment and renew",
+    recorded: "Payment recorded. Paid until {date}.", history: "Latest payments", historyNone: "No payments yet.", close: "Close",
+    bannerDue: "Your company's subscription ends on {date}. Contact Relay to renew.", bannerGrace: "Your company's subscription ended on {date}; the company stops on {stop} unless it is renewed. Contact Relay.",
+    card: "Subscription", cardNone: "Your company has no plan: no limits.", devices: "phones", branches: "branches", users: "users", of: "{used} of {max}",
+    limitDevices: "Your plan allows {max} phones. Contact Relay to upgrade.", limitBranches: "Your plan allows {max} branches. Contact Relay to upgrade.", limitUsers: "Your plan allows {max} users. Contact Relay to upgrade.",
   },
   signup: {
     link: "Want Relay for your company? Request access", title: "Request access", intro: "Tell us about your company. We review each request; once approved you get an email to create your account.",
