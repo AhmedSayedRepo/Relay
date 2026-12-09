@@ -27,6 +27,7 @@ from relay.infrastructure.platform import (
     SignupRequestRow,
     companies_overview,
     invite_email,
+    is_platform_owner,
     join,
     new_company,
     new_invite,
@@ -53,7 +54,7 @@ Uow = Annotated[SqlUnitOfWork, Depends(unit_of_work)]
 async def platform_owner(user: AuthenticatedUser, uow: Uow) -> User:
     """Only the platform owner manages the companies."""
     row = await uow.session.get(UserRow, user.id)
-    if row is None or not row.platform_admin:
+    if not is_platform_owner(row):
         raise Forbidden("Only the platform owner can do this.")
     return user
 
@@ -338,11 +339,13 @@ async def request_signup(
         await uow.commit()
         mailer = await _mailer(request, uow)
         if mailer is not None:
-            owners = await session.scalars(
-                select(UserRow.email).where(
-                    UserRow.platform_admin.is_(True), UserRow.deleted_at.is_(None)
+            owners = [
+                row.email
+                for row in await session.scalars(
+                    select(UserRow).where(UserRow.deleted_at.is_(None))
                 )
-            )
+                if is_platform_owner(row)
+            ]
             text = (
                 f"طلب اشتراك جديد من {body.company_name.strip()} "
                 f"({body.contact_name.strip()}). افتح صفحة المنصة في Relay.\n\n"
