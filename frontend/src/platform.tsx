@@ -79,9 +79,11 @@ function Companies({ token, items, loading, error, reload }: { token: string; it
       <BillingLine company={company} />
       <div className="company-actions"><button type="button" className="quiet-button" aria-expanded={open === company.id} onClick={() => setOpen(open === company.id ? "" : company.id)}>{m.billing.subscription}</button>
         <button type="button" className="quiet-button" aria-expanded={open === "look:" + company.id} onClick={() => setOpen(open === "look:" + company.id ? "" : "look:" + company.id)}>{m.branding.look}</button>
+        <button type="button" className="quiet-button" aria-expanded={open === "set:" + company.id} onClick={() => setOpen(open === "set:" + company.id ? "" : "set:" + company.id)}>{m.companySettings.button}</button>
         <button type="button" className={company.status === "ACTIVE" ? "quiet-button danger-text" : ""} disabled={busy === company.id} onClick={() => void toggle(company)}>{company.status === "ACTIVE" ? p.suspend : p.resume}</button></div>
       {open === company.id && <SubscriptionPanel token={token} company={company} done={reload} />}
       {open === "look:" + company.id && <BrandingPanel token={token} company={company} />}
+      {open === "set:" + company.id && <CompanySettingsPanel token={token} company={company} />}
     </li>)}</ul>
   </>;
 }
@@ -261,6 +263,36 @@ function PlanForm({ token, plan, done, cancel }: { token: string; plan: Plan | n
     {error && <p className="status error" role="alert">{error}</p>}
     <div className="form-actions"><button type="submit" disabled={busy}>{b.savePlan}</button><button type="button" className="quiet-button" disabled={busy} onClick={cancel}>{m.platform.cancel}</button></div>
   </form>;
+}
+
+type CompanySettings = { period_mode: "shift" | "day"; day_ends_at: string | null };
+
+/** How the company works: shifts, or by date (one day per branch that closes by itself). */
+function CompanySettingsPanel({ token, company }: { token: string; company: PlatformCompany }) {
+  const { messages: m } = useI18n(); const g = m.companySettings;
+  const saved = useApi<CompanySettings>(`/platform/companies/${company.id}/settings`, token).data;
+  const [mode, setMode] = useState<"shift" | "day" | undefined>(undefined);
+  const [endsAt, setEndsAt] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const shownMode = mode ?? saved?.period_mode ?? "shift";
+  const shownEnd = endsAt ?? saved?.day_ends_at ?? "00:00";
+  async function save() {
+    setBusy(true); setNotice(null);
+    try { await api(`/platform/companies/${company.id}/settings`, token, { method: "PUT", body: JSON.stringify({ period_mode: shownMode, day_ends_at: shownMode === "day" ? shownEnd : null }) }); setNotice({ text: g.saved, error: false }); }
+    catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
+  return <div className="branding-panel settings-panel">
+    <h3>{g.mode}</h3>
+    <div className="segmented" role="group" aria-label={g.mode}>
+      <button type="button" className={shownMode === "shift" ? "active" : ""} aria-pressed={shownMode === "shift"} disabled={busy} onClick={() => setMode("shift")}>{g.shifts}</button>
+      <button type="button" className={shownMode === "day" ? "active" : ""} aria-pressed={shownMode === "day"} disabled={busy} onClick={() => setMode("day")}>{g.days}</button>
+    </div>
+    <p className="hint">{shownMode === "day" ? g.daysHint : g.shiftsHint}</p>
+    {shownMode === "day" && <><label className="day-end">{g.endsAt}<input type="time" dir="ltr" required value={shownEnd} disabled={busy} onChange={(event) => setEndsAt(event.target.value || "00:00")} /></label>
+      <p className="hint">{g.endsHint}</p></>}
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    <div className="form-actions"><button type="button" disabled={busy || !saved} onClick={() => void save()}>{g.save}</button></div>
+  </div>;
 }
 
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];

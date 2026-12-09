@@ -60,6 +60,10 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
   const to = (shift: Shift) => shift.closed_at ? formatMessage(s.toAt, { day: weekday(shift.closed_at), time: clock(shift.closed_at) }) : s.stillOpen;
   const shortDay = (iso: string) => new Date(iso + "T12:00:00Z").toLocaleDateString(tag, { day: "numeric", month: "short", timeZone: "UTC" });
   const number = (value: number) => new Intl.NumberFormat(tag).format(value);
+  // A company that works by date: one day per branch, closed by itself, named by its date.
+  const byDay = role.byDay ?? null;
+  const endsAt = byDay ? new Date(`2026-01-01T${byDay.endsAt}:00Z`).toLocaleTimeString(tag, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }) : "";
+  const label = (shift: Shift) => byDay ? dayName(shift.day) : formatMessage(s.label, { number: number(shift.number) });
   const [busy, setBusy] = useState(false);
   async function closeShift() {
     if (!open) return; setBusy(true);
@@ -79,22 +83,23 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
   const card = (shift: Shift, onPick?: () => void) => {
     const on = !onPick && shift.id === active?.id;
     return <button key={shift.id} type="button" className={"shift-card" + (on ? " active" : "") + (shift.closed_at ? " closed" : " live")} aria-pressed={onPick ? undefined : on} title={shift.note ?? undefined} onClick={onPick ?? (() => setPeriod(shift.closed_at ? { kind: "shift", shift } : null))}>
-      <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{formatMessage(s.label, { number: number(shift.number) })}{shift.adjusted && <span className="shift-adjusted" title={s.adjustedTip}>{s.adjusted}</span>}</span>
-      <small className="shift-when"><span>{from(shift)}</span><span>{to(shift)}</span></small>{shift.closed_at && <span className="shift-stamp" aria-hidden="true">{s.stamp}</span>}</button>;
+      <span className="shift-name">{!shift.closed_at && <span className="live-dot" role="img" aria-label={s.open} title={s.open} />}{label(shift)}{shift.adjusted && <span className="shift-adjusted" title={s.adjustedTip}>{s.adjusted}</span>}</span>
+      <small className="shift-when"><span>{from(shift)}</span><span>{byDay && !shift.closed_at ? formatMessage(s.dayOpen, { time: endsAt }) : to(shift)}</span></small>{shift.closed_at && <span className="shift-stamp" aria-hidden="true">{byDay ? s.dayClosed : s.stamp}</span>}</button>;
   };
   const showing = perBranch && period === null ? <><strong>{d.today}</strong> · {s.allBranches}</>
     : period?.kind === "day" ? <><strong>{formatMessage(s.wholeDay, { day: dayTitle(period.day) })}</strong></>
     : period?.kind === "range" ? <><strong>{s.period}</strong> · {formatMessage(s.rangeFromTo, { from: dayName(period.from), to: dayName(period.to) })}</>
-    : active ? <><strong>{formatMessage(s.label, { number: number(active.number) })}</strong> · {from(active)} · {to(active)}</> : null;
+    : active ? <><strong>{label(active)}</strong> · {from(active)} · {to(active)}</> : null;
   // A day or range beyond the bar shows as a chip that goes back to the open shift.
   const chip = period?.kind === "range" ? `${shortDay(period.from)} – ${shortDay(period.to)}` : period?.kind === "day" && !groups.some(([day]) => day === period.day) ? shortDay(period.day) : "";
   return <div className="shift-bar">
-    <div className="shift-bar-head"><h2>{s.title}</h2>{groups.length > 1 && <span className="hint">{s.swipeHint}</span>}</div>
+    <div className="shift-bar-head"><h2>{byDay ? s.daysTitle : s.title}</h2>{(byDay ? listed.length > 1 : groups.length > 1) && <span className="hint">{byDay ? s.swipeDays : s.swipeHint}</span>}</div>
     {perBranch ? <><p className="shift-branches-note">{s.perBranch}</p><div className="shift-strip shift-branches" role="group" aria-label={s.title}>
       {perBranch.map((shift) => <button key={shift.id} type="button" className="shift-card live" title={s.openBranch} onClick={() => { setPeriod(null); setOpen(null); if (shift.branch_id) choose(shift.branch_id); }}>
         <span className="shift-name"><span className="live-dot" aria-hidden="true" />{(locale === "ar" ? shift.branch_name_ar || shift.branch_name : shift.branch_name) ?? ""}</span>
-        <small className="shift-when"><span>{formatMessage(s.label, { number: number(shift.number) })} · {from(shift)}</span><span>{s.openBranch}</span></small></button>)}
-    </div></> : <div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
+        <small className="shift-when"><span>{label(shift)} · {from(shift)}</span><span>{s.openBranch}</span></small></button>)}
+    </div></> : byDay ? <div className="shift-strip by-day by-date" role="group" aria-label={s.daysTitle} ref={strip}>{listed.map((shift) => card(shift))}{older && card(older)}</div>
+    : <div className="shift-strip by-day" role="group" aria-label={s.title} ref={strip}>
       {groups.map(([day, shifts]) => {
         // The chosen day, or every day of the chosen period, is outlined with its shifts.
         const picked = period?.kind === "day" && period.day === day; const whole = picked || (period?.kind === "range" && day >= period.from && day <= period.to);
@@ -106,8 +111,8 @@ export function PeriodBar({ token, actions, children, allowClose = false }: { to
       {showing && <p><span className="muted">{s.showing}</span> {showing}</p>}
       <div className="shift-actions">
         {chip && <button type="button" className="period-chip" aria-label={s.backToOpen} title={s.backToOpen} onClick={() => setPeriod(null)}>{chip}<Icon name="close" size={14} /></button>}
-        <button type="button" className={"more-toggle" + (more ? " open" : "")} aria-expanded={more} aria-controls="period-more" onClick={() => setMore(!more)}><Icon name="calendar" size={16} />{s.more}<Icon name="chevron" size={16} /></button>
-        {allowClose && can(role, "action.close_shift") && open && active?.id === open.id && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}><Icon name="logout" size={16} />{busy ? s.closing : formatMessage(s.close, { number: number(open.number) })}</button>}
+        <button type="button" className={"more-toggle" + (more ? " open" : "")} aria-expanded={more} aria-controls="period-more" onClick={() => setMore(!more)}><Icon name="calendar" size={16} />{byDay ? s.moreDays : s.more}<Icon name="chevron" size={16} /></button>
+        {allowClose && !byDay && can(role, "action.close_shift") && open && active?.id === open.id && <button type="button" className="close-shift" disabled={busy} onClick={() => void closeShift()}><Icon name="logout" size={16} />{busy ? s.closing : formatMessage(s.close, { number: number(open.number) })}</button>}
         {actions}
       </div>
     </div>
@@ -175,14 +180,14 @@ function PeriodRange({ tag, today, current, apply }: { tag: string; today: strin
 
 /** "Older shifts": a month calendar of the days with shifts; a day shows its shifts, or all of it. */
 function OlderShifts(props: { token: string; tag: string; today: string; firstShown: string; pickShift: (shift: Shift) => void; pickDay: (day: string) => void; card: (shift: Shift, pick: () => void) => ReactNode }) {
-  const { messages: m } = useI18n(); const s = m.shifts;
+  const { messages: m } = useI18n(); const s = m.shifts; const older = useRole().byDay ? s.olderDays : s.older;
   const [isOpen, setOpen] = useState(false);
   return <Dialog.Root open={isOpen} onOpenChange={setOpen}>
-    <Dialog.Trigger asChild><button type="button" className="older-shifts"><span className="older-icon" aria-hidden="true"><Icon name="calendar" size={18} /></span><span className="older-text"><strong>{s.older}</strong><small>{s.olderHint}</small></span></button></Dialog.Trigger>
+    <Dialog.Trigger asChild><button type="button" className="older-shifts"><span className="older-icon" aria-hidden="true"><Icon name="calendar" size={18} /></span><span className="older-text"><strong>{older}</strong><small>{s.olderHint}</small></span></button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay sheet-overlay" />
       <Dialog.Content className="dialog shift-sheet" aria-describedby={undefined}>
-        <div className="dialog-heading"><Dialog.Title>{s.older}</Dialog.Title><Dialog.Close asChild><button className="icon-button" type="button" aria-label={m.common.close}><Icon name="close" /></button></Dialog.Close></div>
+        <div className="dialog-heading"><Dialog.Title>{older}</Dialog.Title><Dialog.Close asChild><button className="icon-button" type="button" aria-label={m.common.close}><Icon name="close" /></button></Dialog.Close></div>
         <MonthOfShifts {...props} pickShift={(shift) => { props.pickShift(shift); setOpen(false); }} pickDay={(day) => { props.pickDay(day); setOpen(false); }} />
       </Dialog.Content>
     </Dialog.Portal>

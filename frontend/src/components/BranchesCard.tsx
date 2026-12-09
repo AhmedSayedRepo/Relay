@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { api, ApiError } from "../api";
 import { branchName, useBranches, type Branch } from "../branches";
 import { formatMessage, useI18n } from "../i18n";
+import { useRole } from "../role";
 
 /** The company's branches: add one, rename one, switch one off. Phones,
  * shifts and their automatic close belong to a branch. */
@@ -12,7 +13,8 @@ export function BranchesCard({ token }: { token: string }) {
   const [editing, setEditing] = useState<Branch | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const phones = (count: number) => count === 1 ? b.onePhone : formatMessage(b.phones, { count: new Intl.NumberFormat(locale === "ar" ? "ar-EG" : "en-GB").format(count) });
-  const closes = (branch: Branch) => branch.close_on && branch.close_at ? formatMessage(b.closesAt, { time: branch.close_at }) : b.noAutoClose;
+  const byDay = useRole().byDay;
+  const closes = (branch: Branch) => byDay ? formatMessage(b.closesAt, { time: byDay.endsAt }) : branch.close_on && branch.close_at ? formatMessage(b.closesAt, { time: branch.close_at }) : b.noAutoClose;
   async function run(work: () => Promise<unknown>, done: string) {
     setBusy(true); setNotice(null);
     try { await work(); setNotice({ text: done, error: false }); reload(); return true; }

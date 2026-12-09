@@ -40,10 +40,18 @@ def _number(value: Any) -> int:
 
 
 def _subject(day: date, shift: dict[str, Any] | None) -> str:
-    if not shift:
+    if not shift or (shift.get("by_day") and not shift.get("correction")):
         return f"Relay daily report: {day.isoformat()}"
+    if shift.get("by_day"):
+        return f"Relay daily correction: {day.isoformat()}"
     kind = "correction" if shift.get("correction") else "report"
     return f"Relay shift {kind}: {day.isoformat()} shift {shift['number']}"
+
+
+def _changed_title(shift: dict[str, Any] | None) -> str:
+    if (shift or {}).get("by_day"):
+        return "Changed after the day closed"
+    return "Changed after the shift closed"
 
 
 def _amounts(money: Any, signed: bool = False) -> str:
@@ -123,7 +131,7 @@ def render(
     lines = [title, ""]
     correction = (shift or {}).get("correction")
     if isinstance(correction, dict):
-        lines += ["Changed after the shift closed"]
+        lines += [_changed_title(shift)]
         lines += [f"  {label}: {value}" for label, value in _changes(correction)]
         lines += [f"  {CORRECTION_NOTE}", ""]
     for heading, rows in (
@@ -202,9 +210,11 @@ def _html(
         ),
     ]
     correction = (shift or {}).get("correction")
+    # A company that works by date: its "shift" is the day.
+    by_day = bool((shift or {}).get("by_day"))
     changed = (
         [
-            layout.section_head("Changed after the shift closed", dot=layout.ACCENT)
+            layout.section_head(_changed_title(shift), dot=layout.ACCENT)
             + "<div style='margin-top:14px'>"
             + layout.facts(_changes(correction))
             + layout.note(CORRECTION_NOTE)
@@ -242,17 +252,21 @@ def _html(
     ]
     return layout.page(
         kind=(
-            "Shift correction"
+            ("Daily correction" if by_day else "Shift correction")
             if correction
-            else "Shift report" if shift else "Daily report"
+            else "Shift report" if shift and not by_day else "Daily report"
         ),
         stamp=day.isoformat(),
         badge=(
-            (f"SHIFT {shift['number']} CORRECTED", "warn")
+            (
+                ("DAY CORRECTED", "warn")
+                if by_day
+                else (f"SHIFT {shift['number']} CORRECTED", "warn")
+            )
             if correction and shift
             else (
                 (f"SHIFT {shift['number']}", "brand")
-                if shift
+                if shift and not by_day
                 else ("DAILY SUMMARY", "brand")
             )
         ),
@@ -349,6 +363,10 @@ async def send_window_report(
             brand = await email_brand(
                 session, current_tenant(session), settings.operator_public_url
             )
+            from relay.infrastructure.company_settings import day_end
+
+            if shift and await day_end(session, current_tenant(session)):
+                shift = shift | {"by_day": True}
             recipient: str = config.report_email
             mailer = SmtpMailer(config)
             uow = SqlUnitOfWork(session)
@@ -380,7 +398,9 @@ async def send_window_report(
     finally:
         await database.close()
     text, html = render(day, dict(summary), dict(sms), shift, brand)
-    name = f"relay-{day.isoformat()}" + (f"-shift-{shift['number']}" if shift else "")
+    name = f"relay-{day.isoformat()}"
+    if shift and not shift.get("by_day"):
+        name += f"-shift-{shift['number']}"
     if shift and shift.get("correction"):
         name += "-corrected"
     attachment = (f"{name}.xlsx", workbook) if workbook else None

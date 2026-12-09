@@ -282,11 +282,14 @@ async def close_shift(
     """Close the branch's open shift now and open the next; the closed
     shift's report is emailed with its Excel list."""
     from relay.application.errors import Conflict
+    from relay.infrastructure.company_settings import day_end
     from relay.infrastructure.daily_report import send_shift_report
     from relay.infrastructure.shifts import ShiftJustOpened, as_dict, close
-    from relay.infrastructure.tenancy import shift_branch
+    from relay.infrastructure.tenancy import current_tenant, shift_branch
 
     settings = cast(Settings, request.app.state.settings)
+    if await day_end(uow.session, current_tenant(uow.session)) is not None:
+        raise Conflict("This company works by date: each day closes by itself.")
     branch = await shift_branch(uow.session)
     if branch is None:
         raise HTTPException(422, "Choose a branch: shifts are per branch.")

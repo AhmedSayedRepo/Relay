@@ -503,7 +503,48 @@ async def put_company_branding(
     return _branding_view(company_id, row)
 
 
+class CompanySettingsBody(InputModel):
+    period_mode: Literal["shift", "day"]
+    # Day mode: when each day closes, local "HH:MM" (none: midnight).
+    day_ends_at: str | None = Field(
+        default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    )
+
+
+@router.get("/companies/{company_id}/settings")
+async def company_settings(company_id: UUID, uow: Uow) -> dict[str, Any]:
+    from relay.infrastructure.company_settings import view
+
+    return view(await _company(uow, company_id))
+
+
+@router.put("/companies/{company_id}/settings")
+async def put_company_settings(
+    company_id: UUID, body: CompanySettingsBody, uow: Uow
+) -> dict[str, Any]:
+    """How the company works: by shifts, or by date (platform owner only)."""
+    from relay.infrastructure.company_settings import MIDNIGHT, view
+
+    company = await _company(uow, company_id)
+    company.period_mode = body.period_mode
+    company.day_ends_at = (
+        (body.day_ends_at or MIDNIGHT) if body.period_mode == "day" else None
+    )
+    await uow.commit()
+    return view(company)
+
+
 company_router = APIRouter(tags=["Platform"], dependencies=[Depends(current_user)])
+
+
+@company_router.get("/company/settings")
+async def my_company_settings(uow: Uow) -> dict[str, Any]:
+    """How the signed-in company works (shifts or by date)."""
+    from relay.infrastructure.company_settings import view
+    from relay.infrastructure.tenancy import current_tenant
+
+    company_id = current_tenant(uow.session)
+    return view(await uow.session.get(TenantRow, company_id) if company_id else None)
 
 
 @company_router.get("/branding")

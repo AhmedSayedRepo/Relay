@@ -1296,3 +1296,6 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 .brand-preview { display: flex; align-items: center; gap: .6rem; padding: .7rem .8rem; border-radius: 12px; color: #fff; }
 .brand-preview strong { flex: 1; }
 .brand-preview span { padding: .3rem .7rem; border-radius: 8px; background: rgba(255,255,255,.16); font-size: .8rem; font-weight: 700; }
+.settings-panel .segmented { justify-self: start; }
+.settings-panel .day-end { display: grid; gap: .35rem; justify-self: start; font-weight: 700; }
+.settings-panel .day-end input { width: 9rem; }

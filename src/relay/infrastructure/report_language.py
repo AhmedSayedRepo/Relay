@@ -72,6 +72,9 @@ AR = {
         "اتأخرت). القايمة بعد التعديل مرفقة."
     ),
     "Daily report": "التقرير اليومي",
+    "Daily correction": "تصحيح التقرير اليومي",
+    "DAY CORRECTED": "اليوم · اتصحح",
+    "Changed after the day closed": "اتغيّر بعد قفل اليوم",
     "DAILY SUMMARY": "ملخص اليوم",
     "Nothing to show.": "مفيش حاجة.",
     # Excel only
@@ -216,6 +219,10 @@ PATTERNS: list[tuple[re.Pattern[str], Callable[[re.Match[str]], str]]] = [
     (
         re.compile(r"^Relay daily report: (\S+)$"),
         lambda m: f"تقرير Relay اليومي: {m[1]}",
+    ),
+    (
+        re.compile(r"^Relay daily correction: (\S+)$"),
+        lambda m: f"تصحيح تقرير Relay اليومي: {m[1]}",
     ),
     (
         re.compile(r"^Relay shift correction: (\S+) shift (\d+)$"),

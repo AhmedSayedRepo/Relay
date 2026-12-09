@@ -109,6 +109,13 @@ class TenantRow(Base):
     paid_until: Mapped[date | None] = mapped_column(Date)
     # Why it is suspended: "subscription" (not renewed) or "manual".
     suspended_reason: Mapped[str | None] = mapped_column(String(32))
+    # How it works, set by the platform owner: "shift" (closed by the cashier
+    # or at each branch's time) or "day" (one day per branch, closed by
+    # itself at ``day_ends_at``, local "HH:MM"; none: midnight).
+    period_mode: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="shift", server_default="shift"
+    )
+    day_ends_at: Mapped[str | None] = mapped_column(String(5))
 
 
 class MembershipRow(Base):

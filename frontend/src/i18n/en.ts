@@ -186,6 +186,7 @@ export const en = {
     moved: "Phone moved. Its past receipts stay in their branch.", moveHint: "Move this phone to another branch; its past receipts stay where they were.", pickForClose: "Shifts close per branch: choose a branch at the top to set its automatic close.",
   },
   shiftCloseSettings: {
+    dayTitle: "Day close", dayHint: "This company works by date: every branch's day closes by itself at {time} and its report is sent. Relay's team changes this time.",
     title: "Close the shift automatically", hint: "Every day at this time the open shift closes by itself and the next one opens; its report is emailed in the language you use now. Any time works, e.g. 02:00 or 03:00 at night.",
     time: "Close at", save: "Save", on: "On: the shift closes by itself", offLabel: "Off: close the shift by hand", saved: "The shift will close every day at {time}.", off: "Automatic closing is off.", saveFailed: "Could not save. Try again.",
   },
@@ -205,6 +206,7 @@ export const en = {
     privacy: "The app password is stored encrypted on the server and is never shown again.",
   },
   shifts: {
+    daysTitle: "Days", swipeDays: "Swipe for older days", moreDays: "Older days · Period", olderDays: "Older days", dayOpen: "Open · closes {time}", dayClosed: "Closed",
     fromAt: "From {day} {time}", toAt: "To {day} {time}", allDay: "Whole day", wholeDay: "{day}, whole day", wholeDayHint: "Show every shift of this day", period: "Period", rangeHint: "From a day to a day", rangeFromTo: "{from} to {to}", backToOpen: "Back to the open shift", more: "Older shifts · Period", last7: "Last 7 days", thisMonth: "This month", rangeSummary: "{from} to {to} · {days} days", rangePick: "Tap the first day, then the last.", showRange: "Show this period",
     showing: "Showing:", swipeHint: "Swipe for older shifts", older: "Older shifts", olderHint: "Pick a day", previousMonth: "Previous month", nextMonth: "Next month", ofDay: "Shifts on {day}: pick one", pickDay: "Days with a dot had shifts. Pick one.", noneThisMonth: "No shifts this month.", loading: "Loading…",
     perBranch: "Shifts are per branch: choose one to see and close its shifts.", openBranch: "Open · tap for this branch", allBranches: "all branches", title: "Shifts", label: "Shift {number}", stamp: "Closed", adjusted: "Adjusted", adjustedTip: "Its numbers changed after it closed", adjustedTitle: "Adjusted after close", adjustedBody: "A receipt of this shift was confirmed after the shift closed (for example a late bank SMS), so its numbers changed.", adjustedBefore: "At close", adjustedAfter: "Now", adjustedChange: "Difference", adjustedEmailed: "A correction email with the difference and a new Excel file was sent.", adjustedNoEmail: "No report email is set up, so no correction email was sent.", started: "From", ended: "To", stillOpen: "Still open", now: "now", range: "{start} → {end}", open: "Open now", close: "Close shift {number}", closeAsk: "Close shift {number} (started {start})? The next shift starts right away and the report is emailed.", notePlaceholder: "Note for the report (optional)", closing: "Closing…", cancel: "Cancel", closePrompt: "Close shift {number} now? A new shift starts right away. Add a note (optional):", closed: "Shift {number} closed. Its report is on the way by email.", justOpened: "This shift opened this minute, so there is nothing to close yet.", failed: "Could not close the shift.",
@@ -282,6 +284,12 @@ export const en = {
     look: "Look", logo: "Logo", logoHint: "PNG, JPG or WebP, up to 256 KB. Square works best.", upload: "Choose a logo", remove: "Remove logo",
     color: "Main colour", colorHint: "Made darker if needed so white text stays readable.", reset: "Relay colours", preview: "Preview", button: "Button",
     save: "Save look", saved: "Look saved.", tooBig: "The logo is larger than 256 KB.", wrongType: "The logo must be PNG, JPG or WebP.", poweredBy: "on Relay",
+  },
+  companySettings: {
+    button: "Settings", mode: "How it works", shifts: "Shifts", shiftsHint: "The cashier closes each shift, or it closes by itself at each branch's set time.",
+    days: "By date", daysHint: "One day per branch. The day closes by itself at this time and its report is sent; there is no Close button.",
+    endsAt: "The day closes at", endsHint: "If the shop stays open after midnight, pick its closing time (say 4:00 AM) so the night counts on the day before.",
+    save: "Save settings", saved: "Settings saved.",
   },
   signup: {
     link: "Want Relay for your company? Request access", title: "Request access", intro: "Tell us about your company. We review each request; once approved you get an email to create your account.",
