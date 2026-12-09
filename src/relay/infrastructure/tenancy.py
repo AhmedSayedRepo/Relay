@@ -36,6 +36,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     Boolean,
+    Connection,
     DateTime,
     ForeignKey,
     String,
@@ -45,6 +46,7 @@ from sqlalchemy import (
     func,
     inspect,
     select,
+    text,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
@@ -234,8 +236,46 @@ def all_branches() -> dict[str, bool]:
     return {ALL_BRANCHES: True}
 
 
+# Row Level Security (row_security): PostgreSQL is told each transaction's
+# company too, so it hides other companies' rows even from a raw query.
+_TOLD = "relay.told_tenant"  # connection.info: the company told in this transaction
+
+
+def _tell(connection: Connection, tenant: str) -> None:
+    if connection.info.get(_TOLD) == tenant:
+        return
+    # Local to the transaction: it ends with it, the pooled connection forgets.
+    connection.execute(
+        text("SELECT set_config('relay.tenant_id', :tenant, true)"), {"tenant": tenant}
+    )
+    connection.info[_TOLD] = tenant
+
+
+@event.listens_for(Session, "after_begin")
+def _tell_on_begin(session: Session, _transaction: Any, connection: Connection) -> None:
+    if connection.dialect.name != "postgresql":
+        return
+    connection.info[_TOLD] = ""  # a new transaction starts without a company
+    tenant = current_tenant(session)
+    if tenant is not None:
+        _tell(connection, str(tenant))
+
+
+def _tell_for(state: ORMExecuteState) -> None:
+    session = state.session
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    tenant = (
+        None if state.execution_options.get(ALL_TENANTS) else current_tenant(session)
+    )
+    _tell(session.connection(), "" if tenant is None else str(tenant))
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _only_this_tenant(state: ORMExecuteState) -> None:
+    # The company may be set after the transaction began (sign-in), or a read
+    # may be across companies on purpose: tell PostgreSQL before each query.
+    _tell_for(state)
     if state.execution_options.get(ALL_TENANTS):
         return
     if not (state.is_select or state.is_update or state.is_delete):

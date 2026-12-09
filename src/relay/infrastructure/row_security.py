@@ -1,0 +1,146 @@
+"""PostgreSQL Row Level Security: the database's own wall between companies.
+
+The ORM already adds ``tenant_id = <current>`` to every query (tenancy). This
+is the second wall, for anything that slips past it (a raw SQL query, a Core
+statement): on every company table, PostgreSQL itself hides and refuses the
+rows of other companies.
+
+- The app connects as the database owner but works as ``relay_app``
+  (``SET ROLE`` on each new connection), a role without the owner's right to
+  skip these rules. Migrations and backups keep the owner's rights.
+- Each transaction tells PostgreSQL its company (``relay.tenant_id``, set by
+  tenancy). A transaction without a company (a background job working for
+  all of them, a phone signing in before its company is known) sees every
+  row, as before; one with a company sees and writes only that company's.
+
+Migration 0026 installs it; tests install the same on their own schema.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+logger = logging.getLogger(__name__)
+
+APP_ROLE = "relay_app"
+POLICY = "relay_tenant"
+SETTING = "relay.tenant_id"
+
+# Every table with a tenant_id (tenancy.TenantScoped), as of migration 0026. A
+# new company table needs its own migration adding the same policy.
+TENANT_TABLES = (
+    "bank_account_branches",
+    "bank_accounts",
+    "binary_objects",
+    "binary_upload_sessions",
+    "branches",
+    "configuration_deliveries",
+    "device_configurations",
+    "device_credentials",
+    "device_installations",
+    "devices",
+    "enrollment_challenges",
+    "ocr_results",
+    "operator_audit",
+    "processing_attempts",
+    "processing_jobs",
+    "raw_events",
+    "receipt_candidates",
+    "receipt_evidence",
+    "receipt_exception_commands",
+    "receipt_review_audit",
+    "receipt_reviewed_fields",
+    "receipt_sms_verifications",
+    "shifts",
+    "sms_verification_links",
+    "training_capture_consents",
+    "training_examples",
+)
+
+# No company set (or set to ''): every row; else only that company's rows.
+# nullif keeps '' from ever being cast to uuid.
+CONDITION = (
+    f"coalesce(current_setting('{SETTING}', true), '') = '' "
+    f"OR tenant_id = nullif(current_setting('{SETTING}', true), '')::uuid"
+)
+
+_NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
+def _name(value: str) -> str:
+    if not _NAME.match(value):
+        raise ValueError(f"not a plain SQL name: {value!r}")
+    return value
+
+
+def setup_statements(role: str = APP_ROLE, schema: str = "public") -> list[str]:
+    """The role, its rights, and the policy on every company table."""
+    role, schema = _name(role), _name(schema)
+    statements = [
+        f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{role}') "
+        f"THEN CREATE ROLE {role} NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$",
+        f"GRANT USAGE ON SCHEMA {schema} TO {role}",
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} "
+        f"TO {role}",
+        f"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {schema} TO {role}",
+        # Tables later migrations create get the same rights.
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} "
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {role}",
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} "
+        f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {role}",
+    ]
+    for table in TENANT_TABLES:
+        statements += [
+            f"ALTER TABLE {schema}.{table} ENABLE ROW LEVEL SECURITY",
+            f"ALTER TABLE {schema}.{table} FORCE ROW LEVEL SECURITY",
+            f"CREATE POLICY {POLICY} ON {schema}.{table} "
+            f"USING ({CONDITION}) WITH CHECK ({CONDITION})",
+        ]
+    return statements
+
+
+def teardown_statements(role: str = APP_ROLE, schema: str = "public") -> list[str]:
+    """Undo setup_statements; the role stays (it may serve other schemas)."""
+    role, schema = _name(role), _name(schema)
+    statements = []
+    for table in TENANT_TABLES:
+        statements += [
+            f"DROP POLICY IF EXISTS {POLICY} ON {schema}.{table}",
+            f"ALTER TABLE {schema}.{table} NO FORCE ROW LEVEL SECURITY",
+            f"ALTER TABLE {schema}.{table} DISABLE ROW LEVEL SECURITY",
+        ]
+    return statements + [
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} "
+        f"REVOKE SELECT, INSERT, UPDATE, DELETE ON TABLES FROM {role}",
+        f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} "
+        f"REVOKE USAGE, SELECT, UPDATE ON SEQUENCES FROM {role}",
+        f"REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM {role}",
+        f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {schema} FROM {role}",
+        f"REVOKE USAGE ON SCHEMA {schema} FROM {role}",
+    ]
+
+
+def use_role(engine: AsyncEngine, role: str) -> None:
+    """Each new connection works as ``role`` when that role exists (after
+    migration 0026); before it, or if the switch is refused, it keeps the
+    connecting user's rights, as before."""
+    role = _name(role)
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _switch(dbapi_connection: Any, _record: Any) -> None:
+        async def switch(connection: Any) -> None:
+            # Outside a transaction on purpose: a rollback must not undo it.
+            try:
+                if await connection.fetchval(
+                    "SELECT 1 FROM pg_roles WHERE rolname = $1", role
+                ):
+                    await connection.execute(f"SET ROLE {role}")
+            except Exception:  # noqa: BLE001 - keep working without the wall
+                logger.warning("row security: could not switch to %s", role)
+
+        dbapi_connection.run_async(switch)

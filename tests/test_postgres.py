@@ -41,9 +41,12 @@ from relay.infrastructure.models import UserRow
 from relay.infrastructure.object_storage import FilesystemObjectStorage
 from relay.infrastructure.processing_models import ProcessingJobRow, ReceiptCandidateRow
 from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.row_security import APP_ROLE, setup_statements, use_role
 from relay.infrastructure.tenancy import (
     DEFAULT_TENANT_ID,
     SESSION_KEY,
+    BranchRow,
+    TenantRow,
     ensure_default_tenant,
 )
 
@@ -61,28 +64,33 @@ async def pg_sessions():
     if not parsed.database or "test" not in parsed.database.lower():
         pytest.fail("Refusing a database whose name does not contain 'test'")
     schema = f"relay_test_{uuid4().hex}"
-    engine = create_async_engine(
-        url,
-        hide_parameters=True,
-        execution_options={"schema_translate_map": {None: schema}},
-    )
+    translate = {"schema_translate_map": {None: schema}}
+    # The owner builds the schema and its Row Level Security (as migrations
+    # do); the app works as relay_app, under those rules (row_security).
+    owner = create_async_engine(url, hide_parameters=True, execution_options=translate)
+    engine = create_async_engine(url, hide_parameters=True, execution_options=translate)
+    use_role(engine, APP_ROLE)
     try:
-        async with engine.begin() as connection:
+        async with owner.begin() as connection:
             await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
             await connection.run_sync(Base.metadata.create_all)
+            for statement in setup_statements(schema=schema):
+                await connection.execute(text(statement))
         sessions = async_sessionmaker(
             engine,
             expire_on_commit=False,
             info={SESSION_KEY: DEFAULT_TENANT_ID},
         )
+        sessions.schema = schema
         async with sessions() as session:
             await ensure_default_tenant(session)
             await session.commit()
         yield sessions
     finally:
-        async with engine.begin() as connection:
-            await connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
         await engine.dispose()
+        async with owner.begin() as connection:
+            await connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+        await owner.dispose()
 
 
 async def create_device(sessions, external_id="generic-source-001"):
@@ -630,3 +638,52 @@ async def test_postgres_concurrent_same_reference_preserves_one_canonical(
         )
         assert promoted.duplicate_reason is None
         assert remaining_duplicate.duplicate_of_candidate_id == promoted.id
+
+
+async def test_postgres_row_security_walls_off_other_companies(pg_sessions):
+    """Even a raw query, which the ORM's company filter never sees, reads and
+    writes only the transaction's company; without a company, every row."""
+    from sqlalchemy.exc import DBAPIError
+
+    schema = pg_sessions.schema
+    engine = pg_sessions.kw["bind"]
+    other = uuid4()
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        session.add(TenantRow(id=other, name="Other", slug=f"other-{other.hex[:8]}"))
+        await session.commit()
+    others = async_sessionmaker(
+        engine, expire_on_commit=False, info={SESSION_KEY: other}
+    )
+    async with others() as session:
+        session.add(BranchRow(id=uuid4(), name="Other main"))
+        await session.commit()
+    await create_device(pg_sessions, "rls-ours")
+    await create_device(others, "rls-theirs")
+
+    count = text(f'SELECT count(*) FROM "{schema}".devices')
+    async with pg_sessions() as session:
+        assert await session.scalar(text("SELECT current_user")) == APP_ROLE
+        assert await session.scalar(count) == 1
+        renamed = await session.execute(
+            text(f'UPDATE "{schema}".devices SET name = name')
+        )
+        assert renamed.rowcount == 1
+        with pytest.raises(DBAPIError, match="row-level security"):
+            await session.execute(
+                text(
+                    f'INSERT INTO "{schema}".branches (id, tenant_id, name, active, '
+                    "created_at) VALUES (:id, :tenant, 'Sneaky', true, now())"
+                ),
+                {"id": uuid4(), "tenant": other},
+            )
+    async with others() as session:
+        assert await session.scalar(count) == 1
+    # No company (a background job for all of them): every row, as before.
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        assert await session.scalar(count) == 2
+    # A company told, then a commit: the next transaction starts without it.
+    async with pg_sessions() as session:
+        assert await session.scalar(count) == 1
+        await session.commit()
+        session.sync_session.info.pop(SESSION_KEY)
+        assert await session.scalar(count) == 2
