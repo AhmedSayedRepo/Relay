@@ -64,6 +64,22 @@ class AgentControllerTest {
     }
 
     @Test
+    fun syncPassesTheCompanyLookOnAndStandsWithoutIt() = runTest {
+        val initial = credentials("installation")
+        val store = FakeStore(installationId = "installation", initialCredentials = initial)
+        val api = FakeApi().apply { brandingDocument = """{"name":"Sweet"}""" }
+        val looks = mutableListOf<String?>()
+        val controller =
+            AgentController(store, api, PassParser, brandingChanged = { looks += it })
+        assertEquals(SyncOutcome.SUCCESS, controller.sync())
+        assertEquals(listOf<String?>("""{"name":"Sweet"}"""), looks)
+        // An older server has no look: the sync still succeeds.
+        api.brandingFailure = ApiFailure(404)
+        assertEquals(SyncOutcome.SUCCESS, controller.sync())
+        assertEquals(1, looks.size)
+    }
+
+    @Test
     fun unauthorizedSyncRotatesOnceWithDurableStableRequestId() = runTest {
         val initial = credentials("installation")
         val store = FakeStore(installationId = "installation", initialCredentials = initial)
@@ -211,6 +227,8 @@ private class FakeApi : RelayApi {
     val configurationTokens = mutableListOf<String>()
     val acknowledgements = mutableListOf<Int>()
     val heartbeats = mutableListOf<Int>()
+    var brandingDocument: String? = null
+    var brandingFailure: Exception? = null
 
     override suspend fun enroll(challenge: String, installationId: String): Credentials {
         enrollmentCalls += 1
@@ -236,6 +254,11 @@ private class FakeApi : RelayApi {
 
     override suspend fun heartbeat(accessToken: String, version: Int) {
         heartbeats += version
+    }
+
+    override suspend fun branding(accessToken: String): String? {
+        brandingFailure?.let { throw it }
+        return brandingDocument
     }
 
     override suspend fun uploadEvents(

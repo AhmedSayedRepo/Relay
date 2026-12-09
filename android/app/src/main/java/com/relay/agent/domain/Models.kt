@@ -201,6 +201,12 @@ interface RelayApi {
     ): Int = throw ApiFailure(501)
     suspend fun finalizeImage(accessToken: String, sessionId: String): String =
         throw ApiFailure(501)
+
+    /** The company's look (name, colour, logo path) as JSON; null: none. */
+    suspend fun branding(accessToken: String): String? = null
+
+    /** A small public file on the Relay server (the company logo), at most [maxBytes]. */
+    suspend fun download(path: String, maxBytes: Int): ByteArray? = null
 }
 
 interface AgentStore {

@@ -19,6 +19,11 @@ from relay.presentation.errors import error_response
 
 logger = logging.getLogger(__name__)
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", flags=re.ASCII)
+# The platform owner's logo upload (base64 of up to 256 KB).
+LOGO_UPLOAD_PATH = re.compile(r"^/api/v1/platform/companies/[^/]+/branding$")
+LOGO_UPLOAD_BYTES = 400 * 1024
+# A company's public logo keeps its own caching.
+LOGO_PATH = re.compile(r"^/api/v1/branding/[^/]+/logo$")
 CHUNK_PATH = re.compile(
     r"/api/v1/device/objects/uploads/"
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
@@ -80,7 +85,8 @@ class RequestMiddleware:
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-ID"] = request_id
                 headers["X-Content-Type-Options"] = "nosniff"
-                headers["Cache-Control"] = "no-store"
+                if not (LOGO_PATH.fullmatch(path) and "cache-control" in headers):
+                    headers["Cache-Control"] = "no-store"
                 headers["Referrer-Policy"] = "no-referrer"
                 headers["Permissions-Policy"] = (
                     "camera=(), microphone=(), geolocation=(), payment=()"
@@ -99,6 +105,8 @@ class RequestMiddleware:
                 scope["method"] == "PUT" and CHUNK_PATH.fullmatch(path) is not None
             )
             body_limit = self.max_chunk_bytes if chunk_request else self.max_body_bytes
+            if scope["method"] == "PUT" and LOGO_UPLOAD_PATH.fullmatch(path):
+                body_limit = LOGO_UPLOAD_BYTES
             body = bytearray()
             while True:
                 message = await receive()

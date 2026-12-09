@@ -7,6 +7,7 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import android.os.PowerManager
@@ -23,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -34,7 +37,9 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.relay.agent.BuildConfig
 import com.relay.agent.R
 import com.relay.agent.RelayApplication
+import com.relay.agent.data.CompanyBrand
 import com.relay.agent.data.KeepConnectedService
+import com.relay.agent.presentation.theme.CompanyLook
 import com.relay.agent.presentation.theme.RelayTheme
 
 class MainActivity : ComponentActivity() {
@@ -52,8 +57,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The header is deep teal in both themes, so status-bar icons stay light.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
+        val branding = (application as RelayApplication).branding
         setContent {
-            RelayTheme {
+            // The company's look, once the platform owner set one.
+            val brand by branding.brand.collectAsStateWithLifecycle()
+            val look = remember(brand) { brand?.look() }
+            RelayTheme(look = look) {
                 // One window at a time: the update first, then the rest.
                 var updating by remember { mutableStateOf(false) }
                 AgentScreen(
@@ -231,3 +240,12 @@ internal fun askToRunInBackground(context: Context) {
         }
     }
 }
+
+private fun CompanyBrand.look(): CompanyLook = CompanyLook(
+    name,
+    color?.let { ComposeColor(it) },
+    logo?.let { file ->
+        runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
+    }
+)
+

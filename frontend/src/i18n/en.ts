@@ -278,6 +278,11 @@ export const en = {
     card: "Subscription", cardNone: "Your company has no plan: no limits.", devices: "phones", branches: "branches", users: "users", of: "{used} of {max}",
     limitDevices: "Your plan allows {max} phones. Contact Relay to upgrade.", limitBranches: "Your plan allows {max} branches. Contact Relay to upgrade.", limitUsers: "Your plan allows {max} users. Contact Relay to upgrade.",
   },
+  branding: {
+    look: "Look", logo: "Logo", logoHint: "PNG, JPG or WebP, up to 256 KB. Square works best.", upload: "Choose a logo", remove: "Remove logo",
+    color: "Main colour", colorHint: "Made darker if needed so white text stays readable.", reset: "Relay colours", preview: "Preview", button: "Button",
+    save: "Save look", saved: "Look saved.", tooBig: "The logo is larger than 256 KB.", wrongType: "The logo must be PNG, JPG or WebP.", poweredBy: "on Relay",
+  },
   signup: {
     link: "Want Relay for your company? Request access", title: "Request access", intro: "Tell us about your company. We review each request; once approved you get an email to create your account.",
     company: "Company name", contact: "Your name", email: "Email", phone: "Mobile number", branches: "Number of branches", notes: "Notes (optional)",

@@ -8,7 +8,15 @@ from typing import Annotated, Any, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from pydantic import BaseModel, EmailStr, Field, SecretStr
 from sqlalchemy import func, select
 
@@ -24,6 +32,13 @@ from relay.infrastructure.billing import (
     state,
     stops_on,
     usage,
+)
+from relay.infrastructure.branding import (
+    BadLogo,
+    BrandingRow,
+    logo_path,
+    read_logo,
+    save_branding,
 )
 from relay.infrastructure.config import Settings
 from relay.infrastructure.email_settings import encrypt
@@ -436,7 +451,92 @@ async def add_payment(
     return {"paid_until": paid_until.isoformat(), "status": company.status}
 
 
+class LogoUpload(InputModel):
+    data: str = Field(max_length=360_000)  # base64 of up to 256 KB
+    type: Literal["image/png", "image/jpeg", "image/webp"]
+
+
+class BrandingBody(InputModel):
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    # Left out: the logo stays; null: no logo.
+    logo: LogoUpload | None = None
+
+
+def _branding_view(company_id: UUID, row: BrandingRow | None) -> dict[str, Any]:
+    return {
+        "color": row.color if row else None,
+        "logo_url": logo_path(company_id, row),
+    }
+
+
+@router.get("/companies/{company_id}/branding")
+async def company_branding(company_id: UUID, uow: Uow) -> dict[str, Any]:
+    await _company(uow, company_id)
+    return _branding_view(company_id, await uow.session.get(BrandingRow, company_id))
+
+
+@router.put("/companies/{company_id}/branding")
+async def put_company_branding(
+    company_id: UUID, body: BrandingBody, uow: Uow, owner: Owner
+) -> dict[str, Any]:
+    """The company's logo and main colour (platform owner only)."""
+    await _company(uow, company_id)
+    keep = "logo" not in body.model_fields_set
+    logo = None
+    if body.logo is not None:
+        try:
+            logo = read_logo(body.logo.data, body.logo.type)
+        except BadLogo as error:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)
+            ) from None
+    row = await save_branding(
+        uow.session,
+        company_id,
+        color=body.color,
+        logo=logo,
+        logo_type=body.logo.type if body.logo else None,
+        keep_logo=keep,
+        by=owner.id,
+    )
+    await uow.commit()
+    return _branding_view(company_id, row)
+
+
 company_router = APIRouter(tags=["Platform"], dependencies=[Depends(current_user)])
+
+
+@company_router.get("/branding")
+async def my_branding(uow: Uow) -> dict[str, Any]:
+    """The signed-in company's logo and colour (none: Relay's look)."""
+    from relay.infrastructure.tenancy import current_tenant
+
+    company_id = current_tenant(uow.session)
+    if company_id is None:
+        return {"color": None, "logo_url": None}
+    return _branding_view(company_id, await uow.session.get(BrandingRow, company_id))
+
+
+@public_router.get("/branding/{company_id}/logo")
+async def company_logo(company_id: UUID, uow: Uow, v: str | None = None) -> Response:
+    """A company's logo, public: emails show it without signing in."""
+    row = await uow.session.get(BrandingRow, company_id)
+    if row is None or row.logo is None or row.logo_type is None:
+        raise NotFound("No logo.")
+    fixed = v is not None and v == row.logo_version
+    return Response(
+        content=row.logo,
+        media_type=row.logo_type,
+        headers={
+            "Cache-Control": (
+                "public, max-age=31536000, immutable"
+                if fixed
+                else "public, max-age=300"
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+        },
+    )
 
 
 @company_router.get("/subscription")

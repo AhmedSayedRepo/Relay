@@ -15,6 +15,7 @@ import com.relay.agent.domain.ImageFolder
 import com.relay.agent.domain.RelayApi
 import com.relay.agent.domain.StoredState
 import com.relay.agent.domain.SyncOutcome
+import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 import java.util.logging.Logger
@@ -34,7 +35,9 @@ class AgentController(
     private val smsPermissionGranted: () -> Boolean = { false },
     private val imageAccessGranted: (ApprovedImageSource) -> Boolean = { false },
     private val now: () -> String = { Instant.now().toString() },
-    private val newRequestId: () -> String = { UUID.randomUUID().toString() }
+    private val newRequestId: () -> String = { UUID.randomUUID().toString() },
+    /** Gets the company's look (JSON, null: none) after each sync. */
+    private val brandingChanged: suspend (String?) -> Unit = {}
 ) : AgentOperations {
     private val mutex = Mutex()
     private val mutableStatus = MutableStateFlow(AgentStatus())
@@ -135,6 +138,14 @@ class AgentController(
             val applied = configuration
             if (applied != null) authenticated { api.acknowledge(it, applied.version) }
             authenticated { api.heartbeat(it, applied?.version ?: 0) }
+            // The company's look: best effort, the sync stands without it.
+            try {
+                brandingChanged(authenticated { api.branding(it) })
+            } catch (error: ApiFailure) {
+                logger.fine("No company look: ${error.statusCode}")
+            } catch (error: IOException) {
+                logger.fine("No company look: ${error.javaClass.simpleName}")
+            }
             store.lastSuccessfulSync(now())
             publish(store.read(), ConnectionState.CONNECTED, "Configuration is up to date.")
             SyncOutcome.SUCCESS

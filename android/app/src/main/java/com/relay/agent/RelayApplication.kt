@@ -11,6 +11,7 @@ import com.relay.agent.application.AgentController
 import com.relay.agent.application.ImageCollector
 import com.relay.agent.application.ImageUploader
 import com.relay.agent.application.SmsCollector
+import com.relay.agent.data.BrandingStore
 import com.relay.agent.data.ConfigurationCodec
 import com.relay.agent.data.CrashLog
 import com.relay.agent.data.CredentialCodec
@@ -91,9 +92,13 @@ class RelayApplication : Application() {
             outbox,
             binaryOutbox,
             ::smsPermissionGranted,
-            imageSource::accessGranted
+            imageSource::accessGranted,
+            brandingChanged = branding::update
         )
     }
+
+    /** The company's look (logo, colour, name), kept between syncs. */
+    val branding by lazy { BrandingStore(this, api) }
     val scheduler by lazy { SyncScheduler(this, store) }
     val uploadScheduler by lazy { EventUploadScheduler(this) }
 

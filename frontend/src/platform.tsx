@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
-import { Icon } from "./components/Brand";
+import { Icon, RelayMark } from "./components/Brand";
+import { PRESETS, shades, type Branding } from "./branding";
 import { PageHeading, Status } from "./components/Layout";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
@@ -77,8 +78,10 @@ function Companies({ token, items, loading, error, reload }: { token: string; it
         <span>{company.last_activity ? formatMessage(p.lastActive, { time: when(company.last_activity, locale) }) : p.never}</span></p>
       <BillingLine company={company} />
       <div className="company-actions"><button type="button" className="quiet-button" aria-expanded={open === company.id} onClick={() => setOpen(open === company.id ? "" : company.id)}>{m.billing.subscription}</button>
+        <button type="button" className="quiet-button" aria-expanded={open === "look:" + company.id} onClick={() => setOpen(open === "look:" + company.id ? "" : "look:" + company.id)}>{m.branding.look}</button>
         <button type="button" className={company.status === "ACTIVE" ? "quiet-button danger-text" : ""} disabled={busy === company.id} onClick={() => void toggle(company)}>{company.status === "ACTIVE" ? p.suspend : p.resume}</button></div>
       {open === company.id && <SubscriptionPanel token={token} company={company} done={reload} />}
+      {open === "look:" + company.id && <BrandingPanel token={token} company={company} />}
     </li>)}</ul>
   </>;
 }
@@ -258,4 +261,57 @@ function PlanForm({ token, plan, done, cancel }: { token: string; plan: Plan | n
     {error && <p className="status error" role="alert">{error}</p>}
     <div className="form-actions"><button type="submit" disabled={busy}>{b.savePlan}</button><button type="button" className="quiet-button" disabled={busy} onClick={cancel}>{m.platform.cancel}</button></div>
   </form>;
+}
+
+const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const LOGO_MOST = 256 * 1024;
+
+/** The company's logo and main colour, with a preview of the portal's rail. */
+function BrandingPanel({ token, company }: { token: string; company: PlatformCompany }) {
+  const { locale, messages: m } = useI18n(); const g = m.branding;
+  const saved = useApi<Branding>(`/platform/companies/${company.id}/branding`, token).data;
+  const [color, setColor] = useState<string | null | undefined>(undefined);
+  const [logo, setLogo] = useState<{ data: string; type: string; preview: string } | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const shownColor = color === undefined ? saved?.color ?? null : color;
+  const shownLogo = logo === undefined ? saved?.logo_url ?? null : logo ? logo.preview : null;
+  const rail = shades(shownColor ?? "#103e46");
+  function pick(file: File | undefined) {
+    setNotice(null);
+    if (!file) return;
+    if (!LOGO_TYPES.includes(file.type)) { setNotice({ text: g.wrongType, error: true }); return; }
+    if (file.size > LOGO_MOST) { setNotice({ text: g.tooBig, error: true }); return; }
+    // A blob: preview (the portal's CSP allows blob: images, not data:).
+    const preview = URL.createObjectURL(file);
+    const reader = new FileReader();
+    reader.onload = () => setLogo((old) => { if (old) URL.revokeObjectURL(old.preview); return { data: String(reader.result).split(",")[1] ?? "", type: file.type, preview }; });
+    reader.readAsDataURL(file);
+  }
+  async function save() {
+    setBusy(true); setNotice(null);
+    const body: Record<string, unknown> = { color: shownColor };
+    if (logo !== undefined) body.logo = logo ? { data: logo.data, type: logo.type } : null;
+    try { await api(`/platform/companies/${company.id}/branding`, token, { method: "PUT", body: JSON.stringify(body) }); setNotice({ text: g.saved, error: false }); }
+    catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
+  return <div className="branding-panel">
+    <h3>{g.logo}</h3>
+    <div className="logo-pick">{shownLogo ? <img className="company-logo" src={shownLogo} alt="" /> : <span className="logo-empty"><Icon name="company" size={22} /></span>}
+      <label className="button-link quiet-button">{g.upload}<input type="file" accept={LOGO_TYPES.join(",")} hidden disabled={busy} onChange={(event) => pick(event.target.files?.[0])} /></label>
+      {shownLogo && <button type="button" className="quiet-button danger-text" disabled={busy} onClick={() => setLogo(null)}>{g.remove}</button>}</div>
+    <p className="hint">{g.logoHint}</p>
+    <h3>{g.color}</h3>
+    <div className="color-pick" role="group" aria-label={g.color}>
+      {PRESETS.map((preset) => <button key={preset} type="button" aria-label={preset} aria-pressed={shownColor === preset} style={{ background: preset }} onClick={() => setColor(preset)} />)}
+      <input type="color" aria-label={g.color} value={shownColor ?? "#103e46"} onChange={(event) => setColor(event.target.value)} />
+      <button type="button" className="quiet-button reset-color" style={{ width: "auto", borderRadius: 10, padding: "0 .7rem", boxShadow: "none" }} onClick={() => setColor(null)}>{g.reset}</button>
+    </div>
+    <p className="hint">{g.colorHint}</p>
+    <h3>{g.preview}</h3>
+    <div className="brand-preview" style={{ background: rail?.["--company-brand"] ?? "#103e46" }}>
+      {shownLogo ? <img className="company-logo" src={shownLogo} alt="" /> : <RelayMark size={38} />}
+      <strong><bdi>{locale === "ar" ? company.name_ar || company.name : company.name}</bdi></strong><span>{g.button}</span></div>
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role="status">{notice.text}</p>}
+    <div className="form-actions"><button type="button" disabled={busy} onClick={() => void save()}>{g.save}</button></div>
+  </div>;
 }
