@@ -162,3 +162,26 @@ async def test_a_row_with_no_company_is_never_written(app):
             pass
         else:  # pragma: no cover - the point of the test
             raise AssertionError("a shift was written without a company")
+
+
+def test_row_security_covers_every_company_table():
+    """Every table with a tenant_id has PostgreSQL's wall (row_security); a
+    new one needs a migration adding the policy and a place in the list."""
+    import importlib.util
+    from pathlib import Path
+
+    from relay.infrastructure.database import Base
+    from relay.infrastructure.row_security import TENANT_TABLES
+    from relay.infrastructure.tenancy import TenantScoped
+
+    scoped = {
+        mapper.local_table.name
+        for mapper in Base.registry.mappers
+        if issubclass(mapper.class_, TenantScoped)
+    }
+    assert set(TENANT_TABLES) == scoped
+    path = Path(__file__).parents[1] / "migrations/versions/0026_row_security.py"
+    spec = importlib.util.spec_from_file_location("m0026", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert set(module.TABLES) == scoped

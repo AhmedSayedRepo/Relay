@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import DeclarativeBase
 
 from relay.infrastructure.config import Settings
+from relay.infrastructure.row_security import use_role
 
 
 class Base(DeclarativeBase):
@@ -60,6 +61,8 @@ class Database:
                     "command_timeout": 30,
                 },
             )
+            if settings.db_role:
+                use_role(self.engine, settings.db_role)
         self.session_factory = async_sessionmaker(self.engine, expire_on_commit=False)
 
     @asynccontextmanager

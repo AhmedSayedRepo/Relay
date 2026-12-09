@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     )
     readiness_timeout_seconds: float = Field(default=3, gt=0, le=30)
     db_pool_size: int = Field(default=5, ge=1, le=50)
+    # PostgreSQL role the app works as, so Row Level Security applies to it
+    # (row_security). Empty: keep the connecting user's rights.
+    db_role: str = Field(default="relay_app", pattern=r"^([a-z_][a-z0-9_]*)?$")
     db_max_overflow: int = Field(default=5, ge=0, le=50)
     db_pool_timeout_seconds: float = Field(default=5, gt=0, le=30)
 
