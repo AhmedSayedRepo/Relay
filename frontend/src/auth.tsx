@@ -58,6 +58,19 @@ function readPassword(form: FormData, messages: ReturnType<typeof useI18n>["mess
 type RelayAuth = { hasSaved(): boolean; unlock(): void; offerSave(email: string, password: string): void };
 const appAuth = () => (window as { RelayAuth?: RelayAuth }).RelayAuth;
 const REMEMBER_KEY = "relay.remember";
+// Which account is behind the fingerprint, as far as this page knows: the
+// one the fingerprint last signed in, or the last one offered for saving.
+const FINGERPRINT_KEY = "relay.fingerprintEmail";
+const fingerprintEmail = () => { try { return localStorage.getItem(FINGERPRINT_KEY); } catch { return null; } };
+const markFingerprint = (address: string) => { try { localStorage.setItem(FINGERPRINT_KEY, address.trim().toLowerCase()); } catch { /* storage off */ } };
+
+/** Offer the fingerprint for a typed sign-in when nothing is saved yet, or
+ * when it is another account than the saved one (saving replaces it). Asked
+ * once per account: the same account is never asked again. */
+export function shouldOfferFingerprint(saved: boolean, address: string, known: string | null): boolean {
+  if (!saved) return true;
+  return known !== address.trim().toLowerCase();
+}
 
 function SignIn({ onLogin, onForgot, onSignup, notice, email }: { onLogin: (token: string) => void; onForgot: () => void; onSignup: () => void; notice: string; email: string }) {
   const { messages: m } = useI18n();
@@ -72,7 +85,11 @@ function SignIn({ onLogin, onForgot, onSignup, notice, email }: { onLogin: (toke
       if (!response.ok) throw new Error();
       try { localStorage.setItem(REMEMBER_KEY, keep ? "1" : "0"); } catch { /* storage off */ }
       // In the app, offer to keep these details behind the fingerprint.
-      if (offer && bridge && !saved) { try { bridge.offerSave(address, password); } catch { /* app without fingerprint */ } }
+      if (offer && bridge && shouldOfferFingerprint(saved, address, fingerprintEmail())) {
+        markFingerprint(address);
+        try { bridge.offerSave(address, password); } catch { /* app without fingerprint */ }
+      }
+      if (!offer) markFingerprint(address); // signed in by the fingerprint: that is the saved one
       const body = await response.json() as { access_token: string }; onLogin(body.access_token);
     } catch { setError(m.auth.failed); } finally { setBusy(false); }
   }
