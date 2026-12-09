@@ -31,6 +31,7 @@ from relay.infrastructure.binary_models import BinaryObjectRow
 from relay.infrastructure.database import Database
 from relay.infrastructure.object_storage import FilesystemObjectStorage
 from relay.infrastructure.processing_models import ReceiptCandidateRow
+from relay.infrastructure.tenancy import for_each_company
 
 # v1-v3 readings all failed (numpy results, missing python-bidi, no Arabic
 # model in PP-OCRv6); v5 adds the Latin recognizer's lines on their own;
@@ -632,13 +633,21 @@ async def _carry_over(database: Database, candidate_id: Any) -> bool:
     return True
 
 
+async def _both_passes(database: Database, storage: FilesystemObjectStorage) -> int:
+    return await ppocr_pass(database, storage, 5) + await retry_pass(database, storage)
+
+
 async def ppocr_loop(database: Database, storage: FilesystemObjectStorage) -> None:
     """Read five at a time, then the photos to read again; rest 30 seconds
     when caught up."""
     while True:
         try:
-            done = await ppocr_pass(database, storage, 5)
-            done += await retry_pass(database, storage)
+            done = sum(
+                await for_each_company(
+                    database,
+                    lambda: _both_passes(database, storage),
+                )
+            )
         except Exception as error:  # keep the loop alive
             print(f"PP-OCR pass failed ({type(error).__name__}).", flush=True)
             done = 0

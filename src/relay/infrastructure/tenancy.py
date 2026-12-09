@@ -29,6 +29,7 @@ filter, so a bank-SMS phone still serves every branch.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
@@ -498,3 +499,27 @@ async def active_tenants(session: AsyncSession) -> list[UUID]:
         .order_by(TenantRow.created_at)
     )
     return list(rows)
+
+
+async def for_each_company[T](
+    database: Any, action: Callable[[], Awaitable[T]]
+) -> list[T]:
+    """Run a background job's ``action`` once for each active company, its
+    sessions working for that company only (the ORM filter and PostgreSQL's
+    wall both apply), as a request does. A company that fails does not stop
+    the others; the first failure is raised once all have run."""
+    async with database.session() as session:
+        companies = await active_tenants(session)
+    results: list[T] = []
+    failure: Exception | None = None
+    for company in companies:
+        token = _request_tenant.set(company)
+        try:
+            results.append(await action())
+        except Exception as error:  # noqa: BLE001 - raised after the others
+            failure = failure or error
+        finally:
+            _request_tenant.reset(token)
+    if failure is not None:
+        raise failure
+    return results

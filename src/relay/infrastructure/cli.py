@@ -48,7 +48,7 @@ from relay.infrastructure.security import Argon2Passwords
 from relay.infrastructure.sms_verification_repository import (
     build_sms_verification_service,
 )
-from relay.infrastructure.tenancy import active_tenants
+from relay.infrastructure.tenancy import active_tenants, for_each_company
 from relay.infrastructure.tesseract_ocr import create_tesseract_provider
 
 IMPORT_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -2639,6 +2639,31 @@ async def confirm_suggestions(
     return counts
 
 
+COMPANY_COMMANDS = {"process-pending-images", "verify-sms"}
+
+
+async def _company_command(
+    command: str, uow: SqlUnitOfWork, settings: Settings, limit: int | None
+) -> None:
+    if command == "process-pending-images":
+        provider = create_tesseract_provider(
+            settings.ocr_tesseract_executable,
+            settings.ocr_tessdata_dir,
+        )
+        await ProcessingService(
+            uow,
+            FilesystemObjectStorage(settings.object_storage_root),
+            PillowImagePreprocessor(),
+            provider,
+            InstaPayReceiptParser(),
+            ocr_timeout_seconds=settings.ocr_timeout_seconds,
+            stale_job_minutes=settings.processing_stale_minutes,
+            evidence_extractor=InstaPayReceiptAdapter(provider),
+        ).process_pending(limit=limit or settings.processing_batch_limit)
+    elif command == "verify-sms":
+        await build_sms_verification_service(uow, settings).run()
+
+
 async def run(
     command: str,
     email: str | None,
@@ -2653,6 +2678,17 @@ async def run(
 ) -> None:
     settings = load_settings()
     database = Database(settings)
+    if command in COMPANY_COMMANDS:
+        # Scheduled work: once per company, on that company's data only.
+        async def once() -> None:
+            async with database.session() as session:
+                await _company_command(command, SqlUnitOfWork(session), settings, limit)
+
+        try:
+            await for_each_company(database, once)
+        finally:
+            await database.close()
+        return
     try:
         async with database.session() as session:
             uow = SqlUnitOfWork(session)
@@ -2696,21 +2732,6 @@ async def run(
                 await EventService(
                     uow, retention_days=settings.raw_event_retention_days
                 ).purge_expired()
-            elif command == "process-pending-images":
-                provider = create_tesseract_provider(
-                    settings.ocr_tesseract_executable,
-                    settings.ocr_tessdata_dir,
-                )
-                await ProcessingService(
-                    uow,
-                    FilesystemObjectStorage(settings.object_storage_root),
-                    PillowImagePreprocessor(),
-                    provider,
-                    InstaPayReceiptParser(),
-                    ocr_timeout_seconds=settings.ocr_timeout_seconds,
-                    stale_job_minutes=settings.processing_stale_minutes,
-                    evidence_extractor=InstaPayReceiptAdapter(provider),
-                ).process_pending(limit=limit or settings.processing_batch_limit)
             elif command == "reopen-rejected":
                 await reopen_rejected(uow, device_id)
             elif command == "model-suggest":
@@ -2753,8 +2774,6 @@ async def run(
                 )
             elif command == "import-images" and device_id is not None:
                 await import_images(uow, settings, device_id, images or [])
-            elif command == "verify-sms":
-                await build_sms_verification_service(uow, settings).run()
             elif command in {"capture-training", "export-training"}:
                 training = TrainingDatasetService(
                     uow,
@@ -2781,6 +2800,21 @@ async def run_steps(steps: list[tuple[str, Callable[[], Awaitable[Any]]]]) -> li
             failed.append(name)
             print(f"Reader step {name} failed ({type(error).__name__}).", flush=True)
     return failed
+
+
+def per_company(
+    database: Database, steps: list[tuple[str, Callable[[], Awaitable[Any]]]]
+) -> list[tuple[str, Callable[[], Awaitable[Any]]]]:
+    """Each step run once per company, working only on that company's data.
+    The shift close already goes company by company, branch by branch."""
+
+    def each(action: Callable[[], Awaitable[Any]]) -> Callable[[], Awaitable[Any]]:
+        return lambda: for_each_company(database, action)
+
+    return [
+        (name, action if name == "auto_close_shift" else each(action))
+        for name, action in steps
+    ]
 
 
 async def reader_loop(settings: Settings, interval_seconds: int = 60) -> None:
@@ -2858,7 +2892,7 @@ async def reader_loop(settings: Settings, interval_seconds: int = 60) -> None:
             steps.append(
                 ("shift_corrections", lambda: shift_corrections(settings, database))
             )
-            await run_steps(steps)
+            await run_steps(per_company(database, steps))
             elapsed = time.monotonic() - started
             await asyncio.sleep(max(5.0, interval_seconds - elapsed))
     finally:

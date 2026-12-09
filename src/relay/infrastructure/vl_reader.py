@@ -30,6 +30,7 @@ from relay.infrastructure.binary_models import BinaryObjectRow
 from relay.infrastructure.database import Database
 from relay.infrastructure.object_storage import FilesystemObjectStorage
 from relay.infrastructure.processing_models import ReceiptCandidateRow
+from relay.infrastructure.tenancy import for_each_company
 
 # Which model read it (PaddleOCR-VL: vl_ocr_v1, GLM-OCR: vl_glm_v1) and the
 # model's plain text task ("OCR:" for PaddleOCR-VL, "Text Recognition:" for
@@ -187,7 +188,15 @@ async def vl_loop(
             # One receipt takes 6-9 minutes on the server's two cores, and the
             # model does not confirm anything yet: read only at night, so the
             # main reader keeps the cores all day.
-            done = await vl_pass(database, storage, url, 2) if night() else 0
+            done = (
+                sum(
+                    await for_each_company(
+                        database, lambda: vl_pass(database, storage, url, 2)
+                    )
+                )
+                if night()
+                else 0
+            )
         except Exception as error:  # keep the loop alive
             print(f"Model pass failed ({type(error).__name__}).", flush=True)
             done = 0
