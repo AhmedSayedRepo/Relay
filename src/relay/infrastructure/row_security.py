@@ -13,7 +13,8 @@ rows of other companies.
   all of them, a phone signing in before its company is known) sees every
   row, as before; one with a company sees and writes only that company's.
 
-Migration 0026 installs it; tests install the same on their own schema.
+Migrations 0026 and 0027 install it; tests install the same on their own
+schema.
 """
 
 from __future__ import annotations
@@ -31,9 +32,11 @@ APP_ROLE = "relay_app"
 POLICY = "relay_tenant"
 SETTING = "relay.tenant_id"
 
-# Every table with a tenant_id (tenancy.TenantScoped), as of migration 0026. A
-# new company table needs its own migration adding the same policy.
+# Every table with a tenant_id (tenancy.TenantScoped): migration 0026, then
+# 0027 (the settings). A new company table needs its own migration adding the
+# same policy.
 TENANT_TABLES = (
+    "app_settings",
     "bank_account_branches",
     "bank_accounts",
     "binary_objects",
@@ -44,6 +47,7 @@ TENANT_TABLES = (
     "device_credentials",
     "device_installations",
     "devices",
+    "email_settings",
     "enrollment_challenges",
     "ocr_results",
     "operator_audit",

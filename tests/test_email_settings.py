@@ -70,3 +70,62 @@ async def test_report_goes_to_several_comma_separated_emails(
         url, headers=auth_headers, json=body | {"report_email": "ok@x.com, nope"}
     )
     assert bad.status_code == 422
+
+
+async def test_each_company_has_its_own_settings(app: Any) -> None:
+    """Email sender, receipt recipient and report language belong to one
+    company; work done without a company uses the main company's."""
+    from uuid import uuid4
+
+    from relay.infrastructure.email_settings import (
+        recipient,
+        save,
+        save_recipient,
+        shift_close,
+    )
+    from relay.infrastructure.tenancy import (
+        DEFAULT_TENANT_ID,
+        TenantRow,
+        ensure_default_tenant,
+    )
+
+    database, settings = app.state.database, app.state.settings
+    other = uuid4()
+    async with database.session() as session:
+        await ensure_default_tenant(session)
+        session.add(TenantRow(id=other, name="Other", slug="other-settings"))
+        await session.commit()
+    async with database.session(DEFAULT_TENANT_ID) as session:
+        await save_recipient(session, "Ahmed", "0100", uuid4())
+        await save(
+            session,
+            settings,
+            sender_name="AbuAfsa",
+            sender_email="main@example.com",
+            password="main-pass",
+            report_email="boss@example.com",
+            actor_id=uuid4(),
+        )
+    async with database.session(other) as session:
+        assert await recipient(session) is None
+        assert await load_row(session) is None
+        await save_recipient(session, "Mona", None, uuid4())
+        await save(
+            session,
+            settings,
+            sender_name="Other",
+            sender_email="other@example.com",
+            password="other-pass",
+            report_email=None,
+            actor_id=uuid4(),
+        )
+        assert await recipient(session) == ("Mona", None)
+        assert (await load_row(session)).sender_email == "other@example.com"
+        assert (await shift_close(session))[2] == "en"
+    async with database.session(DEFAULT_TENANT_ID) as session:
+        assert await recipient(session) == ("Ahmed", "0100")
+        assert (await load_row(session)).sender_email == "main@example.com"
+    # No company (a password reset): the main company's.
+    async with database.session() as session:
+        assert (await load_row(session)).sender_email == "main@example.com"
+        assert await recipient(session) == ("Ahmed", "0100")

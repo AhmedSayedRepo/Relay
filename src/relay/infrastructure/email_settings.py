@@ -1,6 +1,10 @@
 """Sender email settings entered by an admin in the portal (like QA Studio's
 Gmail sender): sender name, Gmail address and app password. The password is
-stored encrypted and is never sent back to the browser."""
+stored encrypted and is never sent back to the browser.
+
+Each company has its own (and its own small settings, AppSettingRow). Work
+done without a company (a password-reset email, a command run by hand) uses
+the main company's, as before companies existed."""
 
 import base64
 import hashlib
@@ -8,23 +12,33 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import DateTime, Integer, String, Text, Uuid, select
+from sqlalchemy import (
+    DateTime,
+    Integer,
+    PrimaryKeyConstraint,
+    String,
+    Text,
+    Uuid,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from relay.infrastructure.config import Settings
 from relay.infrastructure.database import Base
 from relay.infrastructure.mailer import MailConfig
+from relay.infrastructure.tenancy import DEFAULT_TENANT_ID, TenantScoped, current_tenant
 
-ROW_ID = 1
 GMAIL_HOST = "smtp.gmail.com"
 GMAIL_SSL_PORT = 465
 
 
-class EmailSettingsRow(Base):
-    __tablename__ = "email_settings"
+class EmailSettingsRow(TenantScoped, Base):
+    """One per company."""
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    __tablename__ = "email_settings"
+    __table_args__ = (PrimaryKeyConstraint("tenant_id"),)
+
     sender_name: Mapped[str] = mapped_column(String(120), nullable=False)
     sender_email: Mapped[str] = mapped_column(String(254), nullable=False)
     smtp_host: Mapped[str] = mapped_column(String(253), nullable=False)
@@ -36,15 +50,46 @@ class EmailSettingsRow(Base):
     updated_by: Mapped[UUID | None] = mapped_column(Uuid)
 
 
-class AppSettingRow(Base):
-    """Small admin settings kept as text, e.g. who receipts must be sent to."""
+class AppSettingRow(TenantScoped, Base):
+    """Small admin settings kept as text, e.g. who receipts must be sent to;
+    each company has its own."""
 
     __tablename__ = "app_settings"
+    __table_args__ = (PrimaryKeyConstraint("tenant_id", "key"),)
 
-    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    key: Mapped[str] = mapped_column(String(64))
     value: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_by: Mapped[UUID | None] = mapped_column(Uuid)
+
+
+def company(session: AsyncSession) -> UUID:
+    """The company whose settings a session reads: its own, else (no company:
+    a password reset, a command run by hand) the main company's."""
+    return current_tenant(session) or DEFAULT_TENANT_ID
+
+
+async def get_setting(session: AsyncSession, key: str) -> AppSettingRow | None:
+    row: AppSettingRow | None = await session.scalar(
+        select(AppSettingRow).where(
+            AppSettingRow.tenant_id == company(session), AppSettingRow.key == key
+        )
+    )
+    return row
+
+
+async def put_setting(
+    session: AsyncSession, key: str, value: str, actor_id: UUID | None = None
+) -> AppSettingRow:
+    """Set (not commit) one of the company's settings."""
+    row = await get_setting(session, key)
+    if row is None:
+        row = AppSettingRow(tenant_id=company(session), key=key)
+        session.add(row)
+    row.value = value
+    row.updated_at = datetime.now(UTC)
+    row.updated_by = actor_id
+    return row
 
 
 RECIPIENT_NAME = "recipient_name"
@@ -62,9 +107,8 @@ async def shift_close(
     language is the company's."""
     from relay.infrastructure.tenancy import BranchRow
 
-    language = await session.scalar(
-        select(AppSettingRow.value).where(AppSettingRow.key == SHIFT_CLOSE_LANGUAGE)
-    )
+    setting = await get_setting(session, SHIFT_CLOSE_LANGUAGE)
+    language = setting.value if setting is not None else None
     row = await session.get(BranchRow, branch) if branch is not None else None
     if row is None:
         return None, False, language or "en"
@@ -81,18 +125,11 @@ async def save_shift_close(
 ) -> None:
     from relay.infrastructure.tenancy import BranchRow
 
-    now = datetime.now(UTC)
     row = await session.get(BranchRow, branch)
     if row is not None:
         row.close_at = at or None
         row.close_on = on
-    setting = await session.get(AppSettingRow, SHIFT_CLOSE_LANGUAGE)
-    if setting is None:
-        setting = AppSettingRow(key=SHIFT_CLOSE_LANGUAGE)
-        session.add(setting)
-    setting.value = language
-    setting.updated_at = now
-    setting.updated_by = actor_id
+    await put_setting(session, SHIFT_CLOSE_LANGUAGE, language, actor_id)
     await session.commit()
 
 
@@ -103,7 +140,8 @@ async def recipient(session: AsyncSession) -> tuple[str, str | None] | None:
         row.key: row.value
         for row in await session.scalars(
             select(AppSettingRow).where(
-                AppSettingRow.key.in_((RECIPIENT_NAME, RECIPIENT_PHONE))
+                AppSettingRow.tenant_id == company(session),
+                AppSettingRow.key.in_((RECIPIENT_NAME, RECIPIENT_PHONE)),
             )
         )
     }
@@ -114,15 +152,8 @@ async def recipient(session: AsyncSession) -> tuple[str, str | None] | None:
 async def save_recipient(
     session: AsyncSession, name: str, phone: str | None, actor_id: UUID
 ) -> None:
-    now = datetime.now(UTC)
     for key, value in ((RECIPIENT_NAME, name), (RECIPIENT_PHONE, phone or "")):
-        row = await session.get(AppSettingRow, key)
-        if row is None:
-            row = AppSettingRow(key=key)
-            session.add(row)
-        row.value = value
-        row.updated_at = now
-        row.updated_by = actor_id
+        await put_setting(session, key, value, actor_id)
     await session.commit()
 
 
@@ -146,7 +177,10 @@ def decrypt(settings: Settings, value: str | None) -> str | None:
 
 
 async def load_row(session: AsyncSession) -> EmailSettingsRow | None:
-    return await session.get(EmailSettingsRow, ROW_ID)
+    row: EmailSettingsRow | None = await session.scalar(
+        select(EmailSettingsRow).where(EmailSettingsRow.tenant_id == company(session))
+    )
+    return row
 
 
 def env_config(settings: Settings) -> MailConfig | None:
@@ -197,7 +231,7 @@ async def save(
     row = await load_row(session)
     if row is None:
         row = EmailSettingsRow(
-            id=ROW_ID,
+            tenant_id=company(session),
             smtp_host=GMAIL_HOST,
             smtp_port=GMAIL_SSL_PORT,
             smtp_security="ssl",
