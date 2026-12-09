@@ -1,0 +1,420 @@
+"""The platform owner's page (companies, sign-up requests, the platform's
+email) and the public side: a company's sign-up request, an invite link."""
+
+import smtplib
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal, cast
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from pydantic import BaseModel, EmailStr, Field, SecretStr
+from sqlalchemy import func, select
+
+from relay.application.account_recovery_ports import OutgoingEmail
+from relay.application.errors import Conflict, Forbidden, NotFound
+from relay.domain.users import Role, User
+from relay.infrastructure.config import Settings
+from relay.infrastructure.email_settings import encrypt
+from relay.infrastructure.mailer import SmtpMailer, send_quietly
+from relay.infrastructure.models import UserRow
+from relay.infrastructure.platform import (
+    APPROVED,
+    PENDING,
+    PLATFORM_EMAIL_ID,
+    REJECTED,
+    PlatformEmailRow,
+    SignupRequestRow,
+    companies_overview,
+    invite_email,
+    join,
+    new_company,
+    new_invite,
+    open_invite,
+    platform_email,
+    platform_mail,
+)
+from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.tenancy import (
+    MembershipRow,
+    TenantRow,
+    bind_company,
+)
+from relay.presentation.dependencies import (
+    AuthenticatedUser,
+    current_user,
+    unit_of_work,
+)
+from relay.presentation.schemas import InputModel
+
+Uow = Annotated[SqlUnitOfWork, Depends(unit_of_work)]
+
+
+async def platform_owner(user: AuthenticatedUser, uow: Uow) -> User:
+    """Only the platform owner manages the companies."""
+    row = await uow.session.get(UserRow, user.id)
+    if row is None or not row.platform_admin:
+        raise Forbidden("Only the platform owner can do this.")
+    return user
+
+
+router = APIRouter(
+    prefix="/platform",
+    tags=["Platform"],
+    dependencies=[Depends(current_user), Depends(platform_owner)],
+)
+public_router = APIRouter(tags=["Platform"])
+Owner = Annotated[User, Depends(platform_owner)]
+
+
+async def _mailer(request: Request, uow: SqlUnitOfWork) -> Any:
+    """The platform's mailer: a test fake, else the platform Gmail. None
+    while it is not set up."""
+    if request.app.state.mailer is not None:
+        return request.app.state.mailer
+    config = await platform_mail(
+        uow.session, cast(Settings, request.app.state.settings)
+    )
+    return SmtpMailer(config) if config else None
+
+
+def _public_url(request: Request) -> str | None:
+    return cast(Settings, request.app.state.settings).operator_public_url
+
+
+class NewCompany(InputModel):
+    name: str = Field(min_length=1, max_length=120)
+    name_ar: str | None = Field(default=None, max_length=120)
+    owner_email: EmailStr = Field(max_length=254)
+
+
+class CompanyStatus(InputModel):
+    status: Literal["ACTIVE", "SUSPENDED"]
+
+
+@router.get("/companies")
+async def list_companies(request: Request, uow: Uow) -> dict[str, Any]:
+    zone = ZoneInfo(cast(Settings, request.app.state.settings).receipt_timezone)
+    return {"items": await companies_overview(uow.session, zone)}
+
+
+async def _invite(
+    request: Request,
+    uow: SqlUnitOfWork,
+    background: BackgroundTasks,
+    company: TenantRow,
+    email: str,
+    by: UUID,
+    mailer: Any,
+) -> None:
+    token = await new_invite(uow.session, company.id, email, by)
+    await uow.commit()
+    background.add_task(
+        send_quietly, mailer, invite_email(_public_url(request), token, company, email)
+    )
+
+
+@router.post("/companies", status_code=status.HTTP_201_CREATED)
+async def add_company(
+    body: NewCompany,
+    request: Request,
+    uow: Uow,
+    owner: Owner,
+    background: BackgroundTasks,
+) -> dict[str, str]:
+    mailer = await _mailer(request, uow)
+    if mailer is None:
+        raise Conflict("Set up the platform email first.")
+    company = await new_company(
+        uow.session, body.name.strip(), (body.name_ar or "").strip() or None
+    )
+    email = str(body.owner_email).strip().lower()
+    await _invite(request, uow, background, company, email, owner.id, mailer)
+    return {"id": str(company.id)}
+
+
+@router.patch("/companies/{company_id}")
+async def change_company(
+    company_id: UUID, body: CompanyStatus, uow: Uow, owner: Owner
+) -> dict[str, str]:
+    company = await uow.session.get(TenantRow, company_id)
+    if company is None:
+        raise NotFound("Company not found.")
+    if body.status == "SUSPENDED" and (
+        await uow.session.get(MembershipRow, (owner.id, company_id)) is not None
+    ):
+        # The owner would lock themselves out of the platform.
+        raise Conflict("You cannot suspend a company you belong to.")
+    company.status = body.status
+    await uow.commit()
+    return {"id": str(company.id), "status": company.status}
+
+
+def _request_view(row: SignupRequestRow) -> dict[str, Any]:
+    created = (
+        row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)
+    )
+    return {
+        "id": str(row.id),
+        "company_name": row.company_name,
+        "contact_name": row.contact_name,
+        "email": row.email,
+        "phone": row.phone,
+        "branches": row.branches,
+        "notes": row.notes,
+        "created_at": created.isoformat(),
+    }
+
+
+@router.get("/requests")
+async def list_requests(uow: Uow) -> dict[str, Any]:
+    rows = await uow.session.scalars(
+        select(SignupRequestRow)
+        .where(SignupRequestRow.status == PENDING)
+        .order_by(SignupRequestRow.created_at.desc())
+    )
+    return {"items": [_request_view(row) for row in rows]}
+
+
+async def _pending(uow: SqlUnitOfWork, request_id: UUID) -> SignupRequestRow:
+    row = await uow.session.get(SignupRequestRow, request_id)
+    if row is None:
+        raise NotFound("Request not found.")
+    if row.status != PENDING:
+        raise Conflict("This request was already answered.")
+    return row
+
+
+@router.post("/requests/{request_id}/approve")
+async def approve_request(
+    request_id: UUID,
+    request: Request,
+    uow: Uow,
+    owner: Owner,
+    background: BackgroundTasks,
+) -> dict[str, str]:
+    row = await _pending(uow, request_id)
+    mailer = await _mailer(request, uow)
+    if mailer is None:
+        raise Conflict("Set up the platform email first.")
+    company = await new_company(uow.session, row.company_name, None)
+    row.status, row.tenant_id = APPROVED, company.id
+    row.decided_at, row.decided_by = datetime.now(UTC), owner.id
+    await _invite(request, uow, background, company, row.email, owner.id, mailer)
+    return {"company_id": str(company.id)}
+
+
+@router.post("/requests/{request_id}/reject")
+async def reject_request(request_id: UUID, uow: Uow, owner: Owner) -> dict[str, str]:
+    row = await _pending(uow, request_id)
+    row.status = REJECTED
+    row.decided_at, row.decided_by = datetime.now(UTC), owner.id
+    await uow.commit()
+    return {"status": REJECTED}
+
+
+class PlatformEmailRequest(InputModel):
+    sender_name: str = Field(min_length=1, max_length=120)
+    sender_email: EmailStr = Field(max_length=254)
+    app_password: SecretStr | None = Field(default=None, max_length=200)
+
+
+def _email_view(row: PlatformEmailRow | None) -> dict[str, Any]:
+    return {
+        "sender_name": row.sender_name if row else "Relay",
+        "sender_email": row.sender_email if row else "",
+        "password_set": bool(row and row.password_encrypted),
+    }
+
+
+@router.get("/email")
+async def get_platform_email(uow: Uow) -> dict[str, Any]:
+    return _email_view(await platform_email(uow.session))
+
+
+@router.put("/email")
+async def put_platform_email(
+    body: PlatformEmailRequest, request: Request, uow: Uow, owner: Owner
+) -> dict[str, Any]:
+    row = await platform_email(uow.session)
+    # Gmail shows app passwords in groups of four; spaces are not part of it.
+    password = (
+        "".join(body.app_password.get_secret_value().split())
+        if body.app_password
+        else ""
+    )
+    if not password and (row is None or not row.password_encrypted):
+        raise Conflict("Enter the Gmail app password.")
+    if row is None:
+        row = PlatformEmailRow(id=PLATFORM_EMAIL_ID)
+        uow.session.add(row)
+    row.sender_name = body.sender_name.strip()
+    row.sender_email = str(body.sender_email).strip().lower()
+    if password:
+        row.password_encrypted = encrypt(
+            cast(Settings, request.app.state.settings), password
+        )
+    row.updated_at, row.updated_by = datetime.now(UTC), owner.id
+    await uow.commit()
+    return _email_view(row)
+
+
+@router.post("/email/test")
+async def test_platform_email(
+    request: Request, uow: Uow, owner: Owner
+) -> dict[str, str]:
+    config = await platform_mail(
+        uow.session, cast(Settings, request.app.state.settings)
+    )
+    if config is None:
+        raise Conflict("Save the platform email first.")
+    body = (
+        "This is a test email from the Relay platform. It works.\n\n"
+        "دي رسالة تجريبية من منصة Relay. الإعدادات شغالة."
+    )
+    try:
+        await SmtpMailer(config).send(
+            OutgoingEmail(owner.email, "Relay test email", body)
+        )
+    except smtplib.SMTPAuthenticationError:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Gmail rejected the address or app password.",
+        ) from None
+    except (OSError, smtplib.SMTPException):
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Could not reach the email server. Try again.",
+        ) from None
+    return {"sent_to": owner.email}
+
+
+# Public side ---------------------------------------------------------------
+
+MAX_PENDING = 200  # all companies together: a flood of requests is refused
+
+
+class SignupRequestBody(InputModel):
+    company_name: str = Field(min_length=1, max_length=120)
+    contact_name: str = Field(min_length=1, max_length=120)
+    email: EmailStr = Field(max_length=254)
+    phone: str = Field(pattern=r"^[0-9+ ]{8,20}$")
+    branches: int = Field(ge=1, le=500)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+@public_router.post("/signup-requests", status_code=status.HTTP_202_ACCEPTED)
+async def request_signup(
+    body: SignupRequestBody, request: Request, uow: Uow, background: BackgroundTasks
+) -> dict[str, str]:
+    email = str(body.email).strip().lower()
+    session = uow.session
+    waiting = await session.scalar(
+        select(func.count())
+        .select_from(SignupRequestRow)
+        .where(SignupRequestRow.status == PENDING)
+    )
+    if (waiting or 0) >= MAX_PENDING:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Try again later.")
+    already = await session.scalar(
+        select(SignupRequestRow.id).where(
+            SignupRequestRow.email == email, SignupRequestRow.status == PENDING
+        )
+    )
+    if already is None:  # the same company sending twice: one request
+        session.add(
+            SignupRequestRow(
+                id=uuid4(),
+                company_name=body.company_name.strip(),
+                contact_name=body.contact_name.strip(),
+                email=email,
+                phone=body.phone.strip(),
+                branches=body.branches,
+                notes=(body.notes or "").strip() or None,
+                status=PENDING,
+                created_at=datetime.now(UTC),
+            )
+        )
+        await uow.commit()
+        mailer = await _mailer(request, uow)
+        if mailer is not None:
+            owners = await session.scalars(
+                select(UserRow.email).where(
+                    UserRow.platform_admin.is_(True), UserRow.deleted_at.is_(None)
+                )
+            )
+            text = (
+                f"طلب اشتراك جديد من {body.company_name.strip()} "
+                f"({body.contact_name.strip()}). افتح صفحة المنصة في Relay.\n\n"
+                f"New sign-up request from {body.company_name.strip()}. Open the "
+                "Platform page in Relay."
+            )
+            for address in owners:
+                background.add_task(
+                    send_quietly,
+                    mailer,
+                    OutgoingEmail(address, "Relay: new sign-up request", text),
+                )
+    return {"status": "received"}
+
+
+class InviteView(BaseModel):
+    company: str
+    email: str
+    existing: bool
+
+
+async def _existing(uow: SqlUnitOfWork, email: str) -> UserRow | None:
+    row = await uow.session.scalar(select(UserRow).where(UserRow.email == email))
+    return row if row is not None and row.deleted_at is None else None
+
+
+@public_router.get("/invites/{token}", response_model=InviteView)
+async def show_invite(token: str, uow: Uow) -> InviteView:
+    invite = await open_invite(uow.session, token)
+    if invite is None:
+        raise NotFound("This link has expired or was already used.")
+    company = await uow.session.get(TenantRow, invite.tenant_id)
+    assert company is not None
+    return InviteView(
+        company=company.name_ar or company.name,
+        email=invite.email,
+        existing=await _existing(uow, invite.email) is not None,
+    )
+
+
+class AcceptInvite(InputModel):
+    password: SecretStr | None = Field(default=None, max_length=1024)
+
+
+@public_router.post("/invites/{token}/accept", status_code=status.HTTP_204_NO_CONTENT)
+async def accept_invite(
+    token: str, body: AcceptInvite, request: Request, uow: Uow
+) -> None:
+    invite = await open_invite(uow.session, token)
+    if invite is None:
+        raise NotFound("This link has expired or was already used.")
+    found = await _existing(uow, invite.email)
+    if found is not None:
+        await join(uow.session, found.id, invite.tenant_id)
+    else:
+        password = body.password.get_secret_value() if body.password else ""
+        if not 12 <= len(password) <= 1024:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Password must contain 12 to 1024 characters.",
+            )
+        # The new person joins the invite's company (users.add uses it).
+        await bind_company(uow.session, invite.tenant_id)
+        await uow.users.add(
+            User(
+                id=uuid4(),
+                email=invite.email,
+                password_hash=await request.app.state.passwords.hash(password),
+                is_active=True,
+                created_at=datetime.now(UTC),
+                role=Role.ADMIN,
+            )
+        )
+    invite.accepted_at = datetime.now(UTC)
+    await uow.commit()

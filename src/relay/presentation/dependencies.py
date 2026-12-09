@@ -16,6 +16,7 @@ from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.security import Argon2Passwords, JwtTokens
 from relay.infrastructure.tenancy import (
     BranchRow,
+    MembershipRow,
     all_tenants,
     set_request_branch,
     set_request_tenant,
@@ -79,6 +80,11 @@ async def _use_company(request: Request, service: AuthService, user: User) -> No
     elif companies:
         chosen = companies[0]
     else:
+        member = await session.scalar(
+            select(MembershipRow.tenant_id).where(MembershipRow.user_id == user.id)
+        )
+        if member is not None:
+            raise Forbidden("Your company is suspended.")
         raise Forbidden("Your account is not in any company yet.")
     set_request_tenant(chosen)
     # The branch the portal shows (none: all branches).

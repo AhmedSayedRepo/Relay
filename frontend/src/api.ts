@@ -1,4 +1,5 @@
 import { branchHeader } from "./branches";
+import { companyHeader } from "./company";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -16,7 +17,7 @@ export async function api<T>(
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
-      ...branchHeader(),
+      ...companyHeader(), ...branchHeader(),
       ...(init.body ? { "Content-Type": "application/json" } : {}),
       ...init.headers,
     },
@@ -48,7 +49,7 @@ export function query(values: Record<string, string | number | undefined>): stri
 
 export async function downloadExport(path: string, token: string): Promise<void> {
   const response = await fetch(`/api/v1${path}`, {
-    headers: { Authorization: `Bearer ${token}`, ...branchHeader() },
+    headers: { Authorization: `Bearer ${token}`, ...companyHeader(), ...branchHeader() },
   });
   if (!response.ok) throw new ApiError(response.status, "Export could not be created.");
   const blob = await response.blob();
@@ -81,7 +82,7 @@ export async function send<T = null>(
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}`, ...branchHeader() } : {}),
+      ...(token ? { Authorization: `Bearer ${token}`, ...companyHeader(), ...branchHeader() } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

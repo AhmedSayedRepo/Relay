@@ -2,12 +2,17 @@ import { FormEvent, useEffect, useState, type ReactNode } from "react";
 import { ApiError, send } from "./api";
 import { Icon, RelayMark } from "./components/Brand";
 import { AppsLink, PreferenceControls, RailArt } from "./components/Layout";
-import { useI18n } from "./i18n";
+import { formatMessage, useI18n } from "./i18n";
 
-type View = "sign-in" | "email" | "reset";
+type View = "sign-in" | "email" | "reset" | "signup" | "invite";
 
 function resetToken(): string {
   const match = window.location.hash.match(/^#\/reset-password\?token=([A-Za-z0-9_-]{20,128})$/);
+  return match ? match[1] : "";
+}
+
+function inviteToken(): string {
+  const match = window.location.hash.match(/^#\/invite\?token=([A-Za-z0-9_-]{20,128})$/);
   return match ? match[1] : "";
 }
 
@@ -54,7 +59,7 @@ type RelayAuth = { hasSaved(): boolean; unlock(): void; offerSave(email: string,
 const appAuth = () => (window as { RelayAuth?: RelayAuth }).RelayAuth;
 const REMEMBER_KEY = "relay.remember";
 
-function SignIn({ onLogin, onForgot, notice, email }: { onLogin: (token: string) => void; onForgot: () => void; notice: string; email: string }) {
+function SignIn({ onLogin, onForgot, onSignup, notice, email }: { onLogin: (token: string) => void; onForgot: () => void; onSignup: () => void; notice: string; email: string }) {
   const { messages: m } = useI18n();
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [shown, setShown] = useState(false);
   const [remember, setRemember] = useState(() => { try { return localStorage.getItem(REMEMBER_KEY) !== "0"; } catch { return true; } });
@@ -91,6 +96,7 @@ function SignIn({ onLogin, onForgot, notice, email }: { onLogin: (token: string)
       <button disabled={busy} type="submit">{busy ? m.auth.signingIn : m.auth.signIn}</button>
     </form>
     <button className="text-button forgot" type="button" onClick={onForgot}>{m.recovery.forgot}</button>
+    <button className="text-button signup-link" type="button" onClick={onSignup}><Icon name="company" size={18} />{m.signup.link}</button>
     <p className="pilot-note">{m.auth.pilotNote}</p>
     <AppsLink />
   </AuthFrame>;
@@ -140,9 +146,77 @@ function ResetForm({ token, done }: { token: string; done: (notice: string) => v
   </AuthFrame>;
 }
 
+/** A company's sign-up request: waits for the platform owner's approval. */
+function SignupForm({ back }: { back: () => void }) {
+  const { messages: m } = useI18n(); const s = m.signup;
+  const [sent, setSent] = useState(false); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setError("");
+    const text = (key: string) => String(form.get(key) ?? "").trim();
+    try {
+      await send("/signup-requests", { company_name: text("company_name"), contact_name: text("contact_name"), email: text("email").toLowerCase(), phone: text("phone"), branches: Number(text("branches") || "1"), notes: text("notes") || null });
+      setSent(true);
+    } catch { setError(s.failed); } finally { setBusy(false); }
+  }
+  return <AuthFrame title={s.title} intro={sent ? undefined : s.intro}>
+    {sent ? <Notice tone="success">{s.sent}</Notice> : <>
+      {error && <Notice tone="error">{error}</Notice>}
+      <form className="signup-form" onSubmit={(event) => void submit(event)}>
+        <label>{s.company}<input name="company_name" required maxLength={120} autoComplete="organization" /></label>
+        <label>{s.contact}<input name="contact_name" required maxLength={120} autoComplete="name" /></label>
+        <label>{s.email}<input name="email" type="email" dir="ltr" required maxLength={254} autoComplete="email" /></label>
+        <div className="form-row"><label>{s.phone}<input name="phone" type="tel" dir="ltr" required maxLength={20} pattern="[0-9+ ]{8,20}" autoComplete="tel" /></label>
+          <label>{s.branches}<input name="branches" type="number" min={1} max={500} defaultValue={1} required /></label></div>
+        <label>{s.notes}<textarea name="notes" rows={3} maxLength={1000} /></label>
+        <button disabled={busy} type="submit">{busy ? m.recovery.working : s.send}</button>
+      </form>
+    </>}
+    <BackLink onClick={back} />
+  </AuthFrame>;
+}
+
+type Invite = { company: string; email: string; existing: boolean };
+
+/** The link a new company's owner (or a person added to one) gets by email. */
+function InviteForm({ token, done }: { token: string; done: (notice: string, email: string) => void }) {
+  const { messages: m } = useI18n(); const v = m.invite;
+  const [invite, setInvite] = useState<Invite | null>(null); const [gone, setGone] = useState(false);
+  const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/v1/invites/" + token).then((response) => response.ok ? response.json() as Promise<Invite> : Promise.reject(new Error()))
+      .then((body) => { if (live) setInvite(body); }).catch(() => { if (live) setGone(true); });
+    return () => { live = false; };
+  }, [token]);
+  async function accept(password: string | null) {
+    if (!invite) return;
+    setBusy(true); setError("");
+    try { await send(`/invites/${token}/accept`, { password }); done(formatMessage(v.joined, { company: invite.company }), invite.email); }
+    catch (reason) { if (reason instanceof ApiError && reason.status < 500) setGone(true); else setError(m.recovery.unavailable); } finally { setBusy(false); }
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    const { error: invalid, password } = readPassword(form, m); if (invalid) { setError(invalid); return; }
+    void accept(password);
+  }
+  if (gone) return <AuthFrame title={v.join}><Notice tone="error">{v.expired}</Notice><BackLink onClick={() => done("", "")} /></AuthFrame>;
+  if (!invite) return <AuthFrame title={v.join}><p className="login-intro" aria-busy="true">…</p></AuthFrame>;
+  const title = formatMessage(v.title, { company: invite.company });
+  return <AuthFrame title={title} intro={invite.existing ? formatMessage(v.existing, { company: invite.company }) : v.intro}>
+    {error && <Notice tone="error">{error}</Notice>}
+    <p className="invite-email"><bdi dir="ltr">{invite.email}</bdi></p>
+    {invite.existing ? <button disabled={busy} type="button" onClick={() => void accept(null)}>{v.join}</button> : <form onSubmit={submit}>
+      <PasswordPair />
+      <button disabled={busy} type="submit">{busy ? m.recovery.working : v.create}</button>
+    </form>}
+    <BackLink onClick={() => done("", "")} />
+  </AuthFrame>;
+}
+
 export function Login({ onLogin }: { onLogin: (token: string) => void }) {
-  const [token] = useState(resetToken);
-  const [view, setView] = useState<View>(token ? "reset" : "sign-in");
+  const [token] = useState(resetToken); const [invited] = useState(inviteToken);
+  // "#/signup" opens the sign-up request directly (a link from the landing page).
+  const [view, setView] = useState<View>(token ? "reset" : invited ? "invite" : window.location.hash === "#/signup" ? "signup" : "sign-in");
   const [notice, setNotice] = useState(""); const [email, setEmail] = useState("");
   const [emailReset, setEmailReset] = useState(false);
   useEffect(() => {
@@ -153,10 +227,12 @@ export function Login({ onLogin }: { onLogin: (token: string) => void }) {
   }, []);
   function signIn(message = "", username = "") {
     // Drop the reset token from the address bar once it has been used or abandoned.
-    if (window.location.hash.startsWith("#/reset-password")) history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (window.location.hash.startsWith("#/reset-password") || window.location.hash.startsWith("#/invite")) history.replaceState(null, "", window.location.pathname + window.location.search);
     setNotice(message); if (username) setEmail(username); setView("sign-in");
   }
   if (view === "reset") return <ResetForm token={token} done={(message) => signIn(message)} />;
   if (view === "email") return <EmailForm available={emailReset} back={() => setView("sign-in")} />;
-  return <SignIn key={email} onLogin={onLogin} onForgot={() => { setNotice(""); setView("email"); }} notice={notice} email={email} />;
+  if (view === "signup") return <SignupForm back={() => setView("sign-in")} />;
+  if (view === "invite") return <InviteForm token={invited} done={(message, username) => signIn(message, username)} />;
+  return <SignIn key={email} onLogin={onLogin} onForgot={() => { setNotice(""); setView("email"); }} onSignup={() => { setNotice(""); setView("signup"); }} notice={notice} email={email} />;
 }

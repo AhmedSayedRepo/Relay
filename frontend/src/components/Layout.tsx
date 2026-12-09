@@ -4,6 +4,7 @@ import { useI18n, type Locale } from "../i18n";
 import { can, useRole } from "../role";
 import { useTheme, type Theme } from "../preferences";
 import { branchName, useBranches } from "../branches";
+import { chooseCompany, companyName } from "../company";
 import { usePeriod } from "../period";
 import { Icon, RelayMark } from "./Brand";
 import { HelpDialog } from "./HelpDialog";
@@ -84,15 +85,29 @@ function usePopover() {
 
 /** "My account": who is signed in (email and role) opens password, the
  * phone apps, language and theme (on phones), and signing out. */
+/** The person's companies (when more than one): picking one reloads the portal for it. */
+function CompanyChoice({ close }: { close: () => void }) {
+  const { locale, messages: m } = useI18n(); const access = useRole();
+  const companies = access.companies ?? [];
+  if (companies.length < 2) return null;
+  const pick = (id: string) => { close(); if (id === access.company) return; chooseCompany(id); window.location.reload(); };
+  return <div className="company-choice" role="group" aria-label={m.companies.switch}><small>{m.companies.switch}</small>
+    {companies.map((company) => <button key={company.id} role="menuitemradio" aria-checked={company.id === access.company} type="button" className={company.id === access.company ? "on" : ""} onClick={() => pick(company.id)}>
+      <Icon name="company" size={16} /><span><bdi>{companyName(company, locale)}</bdi></span>{company.id === access.company && <Icon name="check" size={14} />}</button>)}
+    <hr /></div>;
+}
+
 function AccountMenu({ email, role, signOut }: { email?: string; role: string; signOut: () => void }) {
-  const { locale, messages: m } = useI18n(); const { open, setOpen, box } = usePopover();
+  const { locale, messages: m } = useI18n(); const { open, setOpen, box } = usePopover(); const access = useRole();
+  const company = access.companies?.find((item) => item.id === access.company);
   return <div className="account-menu" ref={box}>
     <button type="button" className="account-button" aria-haspopup="menu" aria-expanded={open} aria-label={m.navigation.account} onClick={() => setOpen((value) => !value)}>
       <span className="avatar" aria-hidden="true">{initial(email)}</span>
-      <span className="account-who"><strong>{m.common.workspace}</strong><span className="who-line"><bdi>{email ?? m.common.operator}</bdi><span className="role-chip">{role}</span></span></span>
+      <span className="account-who"><strong>{company ? <bdi>{companyName(company, locale)}</bdi> : m.common.workspace}</strong><span className="who-line"><bdi>{email ?? m.common.operator}</bdi><span className="role-chip">{role}</span></span></span>
       <Icon name="chevron" size={16} /></button>
     {open && <div className="account-popover" role="menu">
       {email && <p className="account-email"><bdi>{email}</bdi><small>{role}</small></p>}
+      <CompanyChoice close={() => setOpen(false)} />
       <NavLink role="menuitem" to="/account" onClick={() => setOpen(false)}><Icon name="account" size={18} />{m.navigation.account}</NavLink>
       <a role="menuitem" href={locale === "en" ? LANDING + "en/" : LANDING} target="_blank" rel="noopener noreferrer" onClick={() => setOpen(false)}><Icon name="devices" size={18} />{m.common.getApps}</a>
       <div className="account-prefs"><PreferenceControls compact /></div>
@@ -129,7 +144,7 @@ export function Layout({ signOut }: { signOut: () => void }) {
   const current = routes.find((key, index) => index > 0 && (pathname === paths[index] || pathname.startsWith(paths[index] + "/")));
   const blocked = current !== undefined && !visible(current);
   return <div className="app-shell"><a className="skip-link" href="#main-content">{m.common.skip}</a>
-    <aside className={"side-rail" + (open ? " open" : "")}><NavLink className="brand" to="/" aria-label={m.common.appName + " " + m.navigation.dashboard} onClick={() => setOpen(false)}><RelayMark /><b>{m.common.appName}</b></NavLink><p className="rail-caption">{m.common.secureEvidence}</p><nav className="primary-nav" aria-label={m.common.workspace}>{routes.map((key, index) => visible(key) && <NavLink end={index === 0} key={key} to={paths[index]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}</nav><AppsLink /><RailArt /><div className="signal-mark"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /><small className="app-version" dir="ltr">v{__APP_VERSION__}</small>{operatorApp && <small className="version-tag operator-version" dir="ltr" title="Relay Operator">{"Operator v" + operatorApp}</small>}</div></aside>
+    <aside className={"side-rail" + (open ? " open" : "")}><NavLink className="brand" to="/" aria-label={m.common.appName + " " + m.navigation.dashboard} onClick={() => setOpen(false)}><RelayMark /><b>{m.common.appName}</b></NavLink><p className="rail-caption">{m.common.secureEvidence}</p><nav className="primary-nav" aria-label={m.common.workspace}>{routes.map((key, index) => visible(key) && <NavLink end={index === 0} key={key} to={paths[index]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}{access.platform && <NavLink className="platform-link" to="/platform" onClick={() => setOpen(false)}><Icon name="company" /><span>{m.navigation.platform}</span></NavLink>}</nav><AppsLink /><RailArt /><div className="signal-mark"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /><small className="app-version" dir="ltr">v{__APP_VERSION__}</small>{operatorApp && <small className="version-tag operator-version" dir="ltr" title="Relay Operator">{"Operator v" + operatorApp}</small>}</div></aside>
     <header className="topbar"><button className="menu-button" type="button" aria-label={m.common.menu} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /></button>
       <div className="top-context"><AccountMenu email={access.email} role={m.users.roles[role]} signOut={signOut} /><BranchMenu manage={visible("emailSettings")} /></div>
       <div className="top-actions"><PreferenceControls /><span className="top-sep" aria-hidden="true" /><HelpDialog key={topic} topicId={topic} iconOnly /></div></header>

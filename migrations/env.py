@@ -13,6 +13,7 @@ from relay.infrastructure import (
     event_models,  # noqa: F401
     models,  # noqa: F401
     operation_models,  # noqa: F401
+    platform,  # noqa: F401
     processing_models,  # noqa: F401
     recovery_models,  # noqa: F401
     sms_verification_models,  # noqa: F401

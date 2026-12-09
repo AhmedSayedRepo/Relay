@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     String,
     Uuid,
+    false,
     func,
     text,
 )
@@ -43,6 +44,10 @@ class UserRow(Base):
     )
     # Users with review history are kept (decisions point at them) but hidden.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The platform owner: manages the companies (infrastructure.platform).
+    platform_admin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false()
+    )
 
 
 class BankAccountRow(TenantScoped, Base):
