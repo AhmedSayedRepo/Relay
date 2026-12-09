@@ -511,57 +511,64 @@ def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
 
 
 async def check_alerts(settings: Settings, now: datetime | None = None) -> int:
-    """Email warnings not emailed before; returns how many were sent."""
+    """Email warnings not emailed before, company by company (each company's
+    own warnings); returns how many were sent."""
     from relay.infrastructure.database import Database
+    from relay.infrastructure.tenancy import for_each_company
+
+    moment = now or datetime.now(UTC)
+    database = Database(settings)
+    try:
+        return sum(
+            await for_each_company(
+                database, lambda: _check_company(database, settings, moment)
+            )
+        )
+    finally:
+        await database.close()
+
+
+async def _check_company(database: Any, settings: Settings, moment: datetime) -> int:
     from relay.infrastructure.email_settings import AppSettingRow, mail_config
     from relay.infrastructure.mailer import SmtpMailer
 
-    moment = now or datetime.now(UTC)
     zone = ZoneInfo(settings.receipt_timezone)
-    database = Database(settings)
-    try:
-        async with database.session() as session:
-            alerts = await current_alerts(session, settings, moment)
-            row = await session.get(AppSettingRow, SENT_KEY)
-            sent: dict[str, str] = {}
-            if row is not None:
-                try:
-                    loaded = json.loads(row.value)
-                    sent = loaded if isinstance(loaded, dict) else {}
-                except ValueError:
-                    sent = {}
-            fresh = [alert for alert in alerts if alert["key"] not in sent]
-            config = await mail_config(session, settings)
-            if not fresh or config is None or not config.report_email:
-                return 0
-            lines = [describe(alert, zone) for alert in fresh]
-            text = "Relay needs attention:\n\n" + "\n".join(
-                f"- {line}" for line in lines
-            )
-            html = render_email(fresh, zone, moment)
-            await SmtpMailer(config).send_report(
-                config.report_email,
-                f"Relay: {len(fresh)} warning(s)",
-                text,
-                html,
-                None,
-            )
-            # Remember for two days; older keys are dropped.
-            keep = moment - timedelta(days=2)
-            sent = {
-                key: at
-                for key, at in sent.items()
-                if datetime.fromisoformat(at) >= keep
-            } | {alert["key"]: moment.isoformat() for alert in fresh}
-            value = json.dumps(sent)
-            if row is None:
-                session.add(AppSettingRow(key=SENT_KEY, value=value, updated_at=moment))
-            else:
-                row.value, row.updated_at = value, moment
-            await session.commit()
-            return len(fresh)
-    finally:
-        await database.close()
+    async with database.session() as session:
+        alerts = await current_alerts(session, settings, moment)
+        row = await session.get(AppSettingRow, SENT_KEY)
+        sent: dict[str, str] = {}
+        if row is not None:
+            try:
+                loaded = json.loads(row.value)
+                sent = loaded if isinstance(loaded, dict) else {}
+            except ValueError:
+                sent = {}
+        fresh = [alert for alert in alerts if alert["key"] not in sent]
+        config = await mail_config(session, settings)
+        if not fresh or config is None or not config.report_email:
+            return 0
+        lines = [describe(alert, zone) for alert in fresh]
+        text = "Relay needs attention:\n\n" + "\n".join(f"- {line}" for line in lines)
+        html = render_email(fresh, zone, moment)
+        await SmtpMailer(config).send_report(
+            config.report_email,
+            f"Relay: {len(fresh)} warning(s)",
+            text,
+            html,
+            None,
+        )
+        # Remember for two days; older keys are dropped.
+        keep = moment - timedelta(days=2)
+        sent = {
+            key: at for key, at in sent.items() if datetime.fromisoformat(at) >= keep
+        } | {alert["key"]: moment.isoformat() for alert in fresh}
+        value = json.dumps(sent)
+        if row is None:
+            session.add(AppSettingRow(key=SENT_KEY, value=value, updated_at=moment))
+        else:
+            row.value, row.updated_at = value, moment
+        await session.commit()
+        return len(fresh)
 
 
 def render_email(alerts: list[dict[str, Any]], zone: ZoneInfo, moment: datetime) -> str:

@@ -185,3 +185,54 @@ def test_row_security_covers_every_company_table():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert set(module.TABLES) == scoped
+
+
+async def test_background_work_runs_company_by_company(app):
+    """for_each_company: each run sees only its company's rows; a suspended
+    company is skipped; one company failing does not stop the next."""
+    import pytest
+    from sqlalchemy import func, select
+
+    from relay.infrastructure.tenancy import (
+        DEFAULT_TENANT_ID,
+        TenantRow,
+        current_tenant,
+        ensure_default_tenant,
+        for_each_company,
+    )
+
+    database = app.state.database
+    other, paused = uuid4(), uuid4()
+    async with database.session() as session:
+        await ensure_default_tenant(session)
+        session.add(TenantRow(id=other, name="Other", slug="other-co"))
+        session.add(
+            TenantRow(id=paused, name="Paused", slug="paused", status="SUSPENDED")
+        )
+        await session.commit()
+    for company in (DEFAULT_TENANT_ID, other):
+        async with database.session(company) as session:
+            session.add(BranchRow(id=uuid4(), name=f"Extra {company.hex[:4]}"))
+            await session.commit()
+
+    async def look() -> tuple[object, int]:
+        async with database.session() as session:
+            count = await session.scalar(select(func.count()).select_from(BranchRow))
+            return current_tenant(session), count
+
+    seen = await for_each_company(database, look)
+    assert {company for company, _ in seen} == {DEFAULT_TENANT_ID, other}
+    assert dict(seen)[other] == 1  # its own branch only
+    assert current_tenant() is None  # back to every company afterwards
+
+    ran = []
+
+    async def flaky() -> None:
+        company = current_tenant()
+        ran.append(company)
+        if company == DEFAULT_TENANT_ID:
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        await for_each_company(database, flaky)
+    assert set(ran) == {DEFAULT_TENANT_ID, other}
