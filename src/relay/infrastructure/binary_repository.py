@@ -11,6 +11,7 @@ from relay.infrastructure.binary_models import BinaryObjectRow, UploadSessionRow
 from relay.infrastructure.datetime_utils import aware
 from relay.infrastructure.event_models import RawEventRow
 from relay.infrastructure.models import DeviceRow
+from relay.infrastructure.tenancy import current_tenant
 
 
 def to_session(row: UploadSessionRow) -> UploadSession:
@@ -66,6 +67,15 @@ def to_object(row: BinaryObjectRow) -> BinaryObject:
 class SqlBinaryRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.db = session
+
+    def object_key(self, installation_id: UUID, object_id: UUID) -> str:
+        """Where a new photo is stored: under its company's folder. Photos
+        stored before companies keep their old place (the key is saved with
+        each photo), as does one stored without a company (an import by hand)."""
+        company = current_tenant(self.db)
+        if company is None:
+            return f"objects/{installation_id}/{object_id}.blob"
+        return f"objects/tenant/{company}/{installation_id}/{object_id}.blob"
 
     async def lock_device(self, device_id: UUID) -> None:
         # Serialize quota decisions for one device. PostgreSQL honors this row lock;

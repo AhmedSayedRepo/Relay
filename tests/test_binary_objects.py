@@ -11,6 +11,7 @@ from relay.application.binaries import BinaryService
 from relay.infrastructure.binary_models import BinaryObjectRow, UploadSessionRow
 from relay.infrastructure.event_models import RawEventRow
 from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.tenancy import DEFAULT_TENANT_ID
 
 
 def png(width: int = 2, height: int = 3, suffix: bytes = b"") -> bytes:
@@ -180,6 +181,15 @@ async def test_resumable_upload_links_event_and_admin_can_download_and_delete(
     metadata = await client.get(f"/api/v1/objects/{object_id}", headers=auth_headers)
     assert metadata.status_code == 200
     assert "storage_key" not in metadata.text
+    # Stored in its company's folder.
+    async with app.state.database.session() as session:
+        key = await session.scalar(
+            select(BinaryObjectRow.storage_key).where(
+                BinaryObjectRow.id == UUID(object_id)
+            )
+        )
+    assert key.startswith(f"objects/tenant/{DEFAULT_TENANT_ID}/")
+    assert (app.state.settings.object_storage_root / key).exists()
     content = await client.get(
         f"/api/v1/objects/{object_id}/content", headers=auth_headers
     )
