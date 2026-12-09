@@ -180,11 +180,14 @@ def test_row_security_covers_every_company_table():
         if issubclass(mapper.class_, TenantScoped)
     }
     assert set(TENANT_TABLES) == scoped
-    path = Path(__file__).parents[1] / "migrations/versions/0026_row_security.py"
-    spec = importlib.util.spec_from_file_location("m0026", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert set(module.TABLES) == scoped
+    covered: set[str] = set()
+    for name in ("0026_row_security", "0027_settings_per_company"):
+        path = Path(__file__).parents[1] / f"migrations/versions/{name}.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        covered |= set(module.TABLES)
+    assert covered == scoped
 
 
 async def test_background_work_runs_company_by_company(app):

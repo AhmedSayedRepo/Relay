@@ -529,13 +529,17 @@ async def check_alerts(settings: Settings, now: datetime | None = None) -> int:
 
 
 async def _check_company(database: Any, settings: Settings, moment: datetime) -> int:
-    from relay.infrastructure.email_settings import AppSettingRow, mail_config
+    from relay.infrastructure.email_settings import (
+        get_setting,
+        mail_config,
+        put_setting,
+    )
     from relay.infrastructure.mailer import SmtpMailer
 
     zone = ZoneInfo(settings.receipt_timezone)
     async with database.session() as session:
         alerts = await current_alerts(session, settings, moment)
-        row = await session.get(AppSettingRow, SENT_KEY)
+        row = await get_setting(session, SENT_KEY)
         sent: dict[str, str] = {}
         if row is not None:
             try:
@@ -563,10 +567,7 @@ async def _check_company(database: Any, settings: Settings, moment: datetime) ->
             key: at for key, at in sent.items() if datetime.fromisoformat(at) >= keep
         } | {alert["key"]: moment.isoformat() for alert in fresh}
         value = json.dumps(sent)
-        if row is None:
-            session.add(AppSettingRow(key=SENT_KEY, value=value, updated_at=moment))
-        else:
-            row.value, row.updated_at = value, moment
+        await put_setting(session, SENT_KEY, value)
         await session.commit()
         return len(fresh)
 
