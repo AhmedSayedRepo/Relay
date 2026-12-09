@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -155,3 +155,15 @@ async def heartbeat(
             ),
         )
     )
+
+
+@device_router.get("/branding")
+async def branding(principal: AuthenticatedDevice, service: Service) -> dict[str, Any]:
+    """The phone's company look for the receipts app: its name, colour (dark
+    enough for white text) and logo path. All null: Relay's own look."""
+    from relay.infrastructure.branding import device_branding
+    from relay.infrastructure.repositories import SqlUnitOfWork
+    from relay.infrastructure.tenancy import current_tenant
+
+    session = cast(SqlUnitOfWork, service.uow).session
+    return await device_branding(session, current_tenant(session))

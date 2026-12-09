@@ -1,0 +1,48 @@
+/** A company's look in the portal: its logo and one main colour. The colour
+ * is made dark enough for white text (and darker still in dark mode), so any
+ * colour the platform owner picks stays readable. */
+export type Branding = { color: string | null; logo_url: string | null };
+
+type Rgb = [number, number, number];
+const hex = (value: string): Rgb | null => {
+  const found = /^#?([0-9a-f]{6})$/i.exec(value.trim());
+  if (!found) return null;
+  const n = parseInt(found[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const toHex = (rgb: Rgb) => "#" + rgb.map((part) => Math.round(Math.max(0, Math.min(255, part))).toString(16).padStart(2, "0")).join("");
+const channel = (value: number) => { const v = value / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const luminance = ([r, g, b]: Rgb) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+/** Contrast of white text on this colour (WCAG). */
+export const contrastWithWhite = (rgb: Rgb) => 1.05 / (luminance(rgb) + 0.05);
+const mix = (rgb: Rgb, toward: Rgb, share: number): Rgb => [0, 1, 2].map((i) => rgb[i] + (toward[i] - rgb[i]) * share) as Rgb;
+
+/** Darken until white text reaches `target` contrast. */
+function darkEnough(rgb: Rgb, target: number): Rgb {
+  let value = rgb;
+  for (let step = 0; step < 40 && contrastWithWhite(value) < target; step += 1) value = mix(value, [0, 0, 0], 0.08);
+  return value;
+}
+
+/** The portal's colours for one company colour; null for a colour that is not #rrggbb. */
+export function shades(color: string): Record<string, string> | null {
+  const rgb = hex(color);
+  if (!rgb) return null;
+  const brand = darkEnough(rgb, 7);
+  const dark = darkEnough(mix(rgb, [10, 20, 24], 0.55), 12);
+  return {
+    "--company-brand": toHex(brand), "--company-brand-2": toHex(darkEnough(mix(brand, [255, 255, 255], 0.14), 4.5)),
+    "--company-brand-dark": toHex(dark), "--company-brand-2-dark": toHex(mix(dark, [255, 255, 255], 0.12)),
+  };
+}
+
+/** Apply (or, with no colour, remove) the company colour on the page. */
+export function applyBranding(color: string | null) {
+  const root = document.documentElement; const values = color ? shades(color) : null;
+  for (const key of ["--company-brand", "--company-brand-2", "--company-brand-dark", "--company-brand-2-dark"]) root.style.removeProperty(key);
+  if (!values) { delete root.dataset.branded; return; }
+  for (const [key, value] of Object.entries(values)) root.style.setProperty(key, value);
+  root.dataset.branded = "true";
+}
+
+export const PRESETS = ["#103e46", "#1f4e8c", "#5b2a86", "#8c1d40", "#a2381c", "#6b4e16", "#2f6b2f", "#334155"];

@@ -85,6 +85,28 @@ class HttpRelayApi(
         allowNotModified = knownVersion > 0
     )
 
+    override suspend fun branding(accessToken: String): String? = execute(
+        Request.Builder()
+            .url(base.newBuilder().addPathSegments("api/v1/device/branding").build())
+            .header("Authorization", "Bearer $accessToken").get().build()
+    )
+
+    override suspend fun download(path: String, maxBytes: Int): ByteArray? {
+        // Only from the Relay server itself.
+        val url = base.resolve(path) ?: return null
+        if (url.scheme != base.scheme || url.host != base.host || url.port != base.port) {
+            return null
+        }
+        return withContext(Dispatchers.IO) {
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                if (!response.isSuccessful) throw ApiFailure(response.code)
+                val source = response.body?.source() ?: throw ApiFailure(502)
+                if (source.request(maxBytes.toLong() + 1)) throw ApiFailure(502)
+                source.readByteArray()
+            }
+        }
+    }
+
     override suspend fun acknowledge(accessToken: String, version: Int) {
         post(
             "api/v1/device/configuration/ack",

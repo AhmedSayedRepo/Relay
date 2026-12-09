@@ -6,6 +6,7 @@ it the same. Every value is escaped here; callers pass plain text."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from html import escape
 
 PAPER = "#E9ECED"
@@ -169,6 +170,16 @@ def note(text: str) -> str:
     return f"<div style='margin-top:10px;font-size:12px;color:{INK2}'>{_e(text)}</div>"
 
 
+@dataclass(frozen=True)
+class Brand:
+    """A company's look in its emails; colour as #rrggbb (dark enough for
+    white text), logo as a public URL."""
+
+    name: str
+    color: str | None = None
+    logo_url: str | None = None
+
+
 def page(
     *,
     kind: str,
@@ -179,19 +190,29 @@ def page(
     strip: str = "",
     sections: Sequence[str] = (),
     footer: str = "",
+    brand: Brand | None = None,
 ) -> str:
-    """The whole email. ``sections`` are HTML built with the helpers above."""
+    """The whole email. ``sections`` are HTML built with the helpers above.
+    ``brand``: the company's name, colour and logo in place of Relay's."""
+    color = brand.color if brand and brand.color else BRAND
+    name = brand.name if brand else "Relay"
     mark = (
-        f"<table role='presentation' cellpadding='0' cellspacing='0'><tr>"
+        f"<img src='{_e(brand.logo_url)}' width='34' height='34' alt='' "
+        f"style='display:block;width:34px;height:34px;border-radius:9px;"
+        f"object-fit:contain;background:#FFFFFF'>"
+        if brand and brand.logo_url
+        else f"<table role='presentation' cellpadding='0' cellspacing='0'><tr>"
         f"<td width='34' height='34' align='center' valign='middle' style='width:34px;"
-        f"height:34px;background:{BRAND};border-radius:9px;color:#FFFFFF;"
-        f"font-size:17px;font-weight:800;font-family:{UI}'>R</td></tr></table>"
+        f"height:34px;background:{color};border-radius:9px;color:#FFFFFF;"
+        f"font-size:17px;font-weight:800;font-family:{UI}'>{_e(name[:1].upper())}</td>"
+        "</tr></table>"
     )
     masthead = (
         f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
         f"<td width='34' valign='middle' style='padding-right:13px'>{mark}</td>"
         f"<td valign='middle'><div style='font-size:15px;font-weight:700;color:{INK};"
-        f"letter-spacing:-.2px'>Relay</div><div style='font-size:12px;font-weight:700;"
+        f"letter-spacing:-.2px'>{_e(name)}</div>"
+        f"<div style='font-size:12px;font-weight:700;"
         f"color:{ACCENT};margin-top:2px'>{_e(kind)}</div></td>"
         f"<td valign='middle' align='right' style='font-family:{MONO};font-size:11px;"
         f"color:{INK3};font-weight:700'>{_e(stamp)}</td></tr></table>"
@@ -228,7 +249,7 @@ def page(
         f"<table role='presentation' width='680' cellpadding='0' cellspacing='0' "
         f"style='width:100%;max-width:680px;background:{CARD};border:1px solid {LINE};"
         f"border-radius:16px;overflow:hidden;font-family:{UI};color:{INK}'>"
-        f"<tr><td style='height:3px;line-height:3px;font-size:0;background:{BRAND}'>"
+        f"<tr><td style='height:3px;line-height:3px;font-size:0;background:{color}'>"
         "&nbsp;</td></tr>"
         f"<tr><td style='padding:24px 22px 0'>{masthead}</td></tr>"
         f"<tr><td style='padding:18px 22px 4px'>{hero}</td></tr>"

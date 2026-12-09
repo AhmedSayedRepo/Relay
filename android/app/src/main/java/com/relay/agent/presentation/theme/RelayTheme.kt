@@ -15,6 +15,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -144,11 +146,49 @@ private val RelayShapes = Shapes(
     large = RoundedCornerShape(16.dp)
 )
 
+/** The company's look set by the platform owner; null: Relay's own. */
+@Immutable
+data class CompanyLook(val name: String, val color: Color?, val logo: ImageBitmap?)
+
+val LocalCompanyLook = staticCompositionLocalOf<CompanyLook?> { null }
+
+private val Ink = Color(0xFF0A1C20)
+
+/**
+ * [brand] comes from the server dark enough for white text (as the portal's
+ * rail). Light: the header and buttons wear it; dark: a deeper header, and
+ * lighter buttons that read on the dark background.
+ */
+private fun branded(dark: Boolean, brand: Color?): Pair<RelayColors, ColorScheme> {
+    if (brand == null) return if (dark) DarkRelay to DarkColors else LightRelay to LightColors
+    return if (dark) {
+        val header = lerp(brand, Ink, 0.55f)
+        DarkRelay.copy(header = header, headerRule = lerp(header, Color.White, 0.14f)) to
+            DarkColors.copy(
+                primary = lerp(brand, Color.White, 0.55f),
+                onPrimary = Ink,
+                primaryContainer = lerp(brand, Ink, 0.35f)
+            )
+    } else {
+        LightRelay.copy(header = brand, headerRule = lerp(brand, Color.White, 0.16f)) to
+            LightColors.copy(
+                primary = brand,
+                onPrimaryContainer = brand,
+                primaryContainer = lerp(brand, Color.White, 0.86f)
+            )
+    }
+}
+
 @Composable
-fun RelayTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalRelayColors provides if (dark) DarkRelay else LightRelay) {
+fun RelayTheme(
+    dark: Boolean = isSystemInDarkTheme(),
+    look: CompanyLook? = null,
+    content: @Composable () -> Unit
+) {
+    val (relay, scheme) = branded(dark, look?.color)
+    CompositionLocalProvider(LocalRelayColors provides relay, LocalCompanyLook provides look) {
         MaterialTheme(
-            colorScheme = if (dark) DarkColors else LightColors,
+            colorScheme = scheme,
             typography = RelayTypography,
             shapes = RelayShapes,
             content = content

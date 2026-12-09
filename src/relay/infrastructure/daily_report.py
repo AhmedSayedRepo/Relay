@@ -84,8 +84,10 @@ def render(
     summary: dict[str, Any],
     sms: dict[str, Any],
     shift: dict[str, Any] | None = None,
+    brand: Any = None,
 ) -> tuple[str, str]:
-    """Plain-text and HTML bodies for one day's report, or one shift's."""
+    """Plain-text and HTML bodies for one day's report, or one shift's
+    (``brand``: the company's look, email_layout.Brand)."""
     sms_status = summary.get("sms_by_status") or {}
     bank = sms.get("counts") or {}
     facts = [
@@ -142,7 +144,7 @@ def render(
         lines.append("  No receipts today.")
     lines += ["", "The full list is in the attached Excel file."]
 
-    html = _html(day, summary, sms, matching, activity, phones, shift)
+    html = _html(day, summary, sms, matching, activity, phones, shift, brand)
     return "\n".join(lines), html
 
 
@@ -154,6 +156,7 @@ def _html(
     activity: list[tuple[str, Any]],
     phones: list[dict[str, Any]],
     shift: dict[str, Any] | None = None,
+    brand: Any = None,
 ) -> str:
     """The QA-Studio-style HTML body (see email_layout)."""
     from relay.infrastructure import email_layout as layout
@@ -262,6 +265,7 @@ def _html(
         strip=strip,
         sections=sections,
         footer="The full list is attached as Excel.",
+        brand=brand,
     )
 
 
@@ -339,6 +343,12 @@ async def send_window_report(
             if config is None or not config.report_email:
                 print("Report email is not configured; nothing sent.")
                 return False
+            from relay.infrastructure.branding import email_brand
+            from relay.infrastructure.tenancy import current_tenant
+
+            brand = await email_brand(
+                session, current_tenant(session), settings.operator_public_url
+            )
             recipient: str = config.report_email
             mailer = SmtpMailer(config)
             uow = SqlUnitOfWork(session)
@@ -369,7 +379,7 @@ async def send_window_report(
                 )
     finally:
         await database.close()
-    text, html = render(day, dict(summary), dict(sms), shift)
+    text, html = render(day, dict(summary), dict(sms), shift, brand)
     name = f"relay-{day.isoformat()}" + (f"-shift-{shift['number']}" if shift else "")
     if shift and shift.get("correction"):
         name += "-corrected"

@@ -1277,3 +1277,22 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 [dir="ltr"] .usage-bar { background: linear-gradient(to right, var(--brand-2, var(--brand)) var(--share), var(--surface-soft) var(--share)); }
 .usage-bar.full { background: var(--danger); }
 @media (max-width: 640px) { .form-row.three { grid-template-columns: 1fr; } .company-stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* A company's colour (branding.ts), dark enough for white text in each theme. */
+:root[data-branded] { --brand: var(--company-brand); --brand-2: var(--company-brand-2); --panel-brand: var(--company-brand); }
+:root[data-branded][data-theme="dark"] { --brand: var(--company-brand-dark); --brand-2: var(--company-brand-2-dark); --panel-brand: var(--company-brand-dark); }
+.company-logo { display: block; width: 2.4rem; height: 2.4rem; flex: none; object-fit: contain; border-radius: .6rem; background: #fff; padding: .2rem; box-sizing: border-box; }
+.brand-caption { display: block; color: rgba(231,242,239,.68); font-size: .72rem; font-weight: 650; }
+.brand b small { display: block; }
+.branding-panel { display: grid; gap: .9rem; padding-block-start: .9rem; border-block-start: 1px solid var(--line); }
+.branding-panel h3 { margin: 0; font-size: .92rem; }
+.logo-pick { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.logo-pick .company-logo { width: 3.5rem; height: 3.5rem; border: 1px solid var(--line); }
+.logo-empty { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: .6rem; border: 1px dashed var(--line-strong); color: var(--ink-faint); }
+.color-pick { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.color-pick button { width: 2rem; height: 2rem; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.color-pick button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.color-pick input[type="color"] { width: 2.4rem; height: 2.2rem; padding: .1rem; border-radius: .5rem; }
+.brand-preview { display: flex; align-items: center; gap: .6rem; padding: .7rem .8rem; border-radius: 12px; color: #fff; }
+.brand-preview strong { flex: 1; }
+.brand-preview span { padding: .3rem .7rem; border-radius: 8px; background: rgba(255,255,255,.16); font-size: .8rem; font-weight: 700; }
