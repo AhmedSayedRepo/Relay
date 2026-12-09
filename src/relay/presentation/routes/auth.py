@@ -216,11 +216,12 @@ async def refresh(
 @router.get("/me", response_model=UserResponse)
 async def me(user: AuthenticatedUser, uow: Uow) -> UserResponse:
     from relay.infrastructure.models import UserRow
+    from relay.infrastructure.platform import is_platform_owner
     from relay.infrastructure.tenancy import TenantRow, current_tenant, tenants_of
 
     view = UserResponse.model_validate(user)
     row = await uow.session.get(UserRow, user.id)
-    view.platform_admin = bool(row and row.platform_admin)
+    view.platform_admin = is_platform_owner(row)
     for company_id in await tenants_of(uow.session, user.id):
         company = await uow.session.get(TenantRow, company_id)
         if company is not None:

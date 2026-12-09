@@ -226,3 +226,38 @@ async def test_suspend_and_join_a_second_company(app, client, auth_headers):
         "/api/v1/auth/me", headers=nile | {"X-Relay-Tenant": second}
     )
     assert stranger.status_code == 403
+
+
+async def test_the_owners_account_made_later_is_the_platform_owner(
+    app, client, auth_headers
+):
+    """An account with the owner's email is the platform owner even when it is
+    created after the migration ran (matched by its SHA-256, any letter case)."""
+    import hashlib
+
+    from relay.infrastructure import platform
+
+    email = "owner.later@example.com"
+    platform.OWNER_EMAIL_SHA256 = hashlib.sha256(email.encode()).hexdigest()
+    try:
+        made = await client.post(
+            "/api/v1/users",
+            headers=auth_headers,
+            json={
+                "email": "Owner.Later@example.com",
+                "role": "ADMIN",
+                "password": PASSWORD,
+            },
+        )
+        assert made.status_code == 201, made.text
+        owner = await _login(client, email, PASSWORD)
+        assert (await client.get("/api/v1/auth/me", headers=owner)).json()[
+            "platform_admin"
+        ]
+        assert (
+            await client.get("/api/v1/platform/companies", headers=owner)
+        ).status_code == 200
+    finally:
+        platform.OWNER_EMAIL_SHA256 = (
+            "65af9b9913a360ffb2c8b9232468e2ea739e22dd788e958078fd867a3b7df44a"
+        )
