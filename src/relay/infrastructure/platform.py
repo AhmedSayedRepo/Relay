@@ -317,9 +317,14 @@ async def companies_overview(
             )
         ).all()
     }
+    from relay.infrastructure.billing import PlanRow, state, stops_on
+
+    plans = {plan.id: plan.name for plan in await session.scalars(select(PlanRow))}
+    today = moment.astimezone(zone).date()
     rows = await session.scalars(select(TenantRow).order_by(TenantRow.created_at))
     items = []
     for company in rows:
+        end = stops_on(company)
         last = seen.get(company.id)
         items.append(
             {
@@ -335,6 +340,16 @@ async def companies_overview(
                 "users": users.get(company.id, 0),
                 "receipts_month": receipts.get(company.id, 0),
                 "last_activity": _aware(last).isoformat() if last else None,
+                "plan": (
+                    {"id": str(company.plan_id), "name": plans[company.plan_id]}
+                    if company.plan_id in plans
+                    else None
+                ),
+                "paid_until": (
+                    company.paid_until.isoformat() if company.paid_until else None
+                ),
+                "billing": state(company, today),
+                "stops_on": end.isoformat() if end else None,
             }
         )
     return items

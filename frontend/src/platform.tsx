@@ -10,7 +10,13 @@ import { formatMessage, useI18n } from "./i18n";
 export type PlatformCompany = {
   id: string; name: string; name_ar: string | null; status: "ACTIVE" | "SUSPENDED"; created_at: string;
   owner_email: string | null; owner_pending: boolean; branches: number; devices: number; users: number; receipts_month: number; last_activity: string | null;
+  plan: { id: string; name: string } | null; paid_until: string | null; billing: Billing; stops_on: string | null;
 };
+/** none: no plan (unlimited, never ends); due: ends within 7 days; grace: ended, stops on stops_on. */
+export type Billing = "none" | "active" | "due" | "grace" | "stopped";
+export type Plan = { id: string; name: string; price: number; max_devices: number | null; max_branches: number | null; max_users: number | null; companies: number };
+type Payment = { id: string; paid_on: string; amount: number; months: number; note: string | null };
+type Subscription = { plan_id: string | null; paid_until: string | null; payments: Payment[] };
 export type SignupRequest = { id: string; company_name: string; contact_name: string; email: string; phone: string; branches: number; notes: string | null; created_at: string };
 type PlatformEmail = { sender_name: string; sender_email: string; password_set: boolean };
 
@@ -18,7 +24,8 @@ const number = (value: number, locale: string) => new Intl.NumberFormat(locale =
 const when = (value: string, locale: string) => new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo" }).format(new Date(value));
 const day = (value: string, locale: string) => new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Cairo" }).format(new Date(value));
 
-type Tab = "companies" | "requests" | "email";
+type Tab = "companies" | "plans" | "requests" | "email";
+const shortDay = (value: string, locale: string) => day(value + "T12:00:00Z", locale);
 
 /** The platform owner's page: companies, sign-up requests, the platform's sender. */
 export function PlatformPage({ token }: { token: string }) {
@@ -30,10 +37,11 @@ export function PlatformPage({ token }: { token: string }) {
   const reload = () => setRound((value) => value + 1);
   return <section><PageHeading title={p.title} description={p.intro} help={contextHelp.help} />
     <div className="platform-tabs" role="tablist">
-      {(["companies", "requests", "email"] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
+      {(["companies", "plans", "requests", "email"] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
         {p.tabs[key]}{key === "requests" && waiting > 0 && <span className="count-pill danger">{waiting}</span>}</button>)}
     </div>
     {tab === "companies" && <Companies token={token} items={companies.data?.items} loading={companies.loading} error={companies.error} reload={reload} />}
+    {tab === "plans" && <Plans token={token} />}
     {tab === "requests" && <Requests token={token} items={requests.data?.items} loading={requests.loading} error={requests.error} reload={reload} />}
     {tab === "email" && <PlatformEmailCard token={token} />}
   </section>;
@@ -42,6 +50,7 @@ export function PlatformPage({ token }: { token: string }) {
 function Companies({ token, items, loading, error, reload }: { token: string; items?: PlatformCompany[]; loading: boolean; error: string; reload: () => void }) {
   const { locale, messages: m } = useI18n(); const p = m.platform;
   const [adding, setAdding] = useState(false); const [busy, setBusy] = useState(""); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [open, setOpen] = useState("");
   async function toggle(company: PlatformCompany) {
     const name = locale === "ar" ? company.name_ar || company.name : company.name;
     if (company.status === "ACTIVE" && !window.confirm(formatMessage(p.suspendConfirm, { name }))) return;
@@ -66,7 +75,10 @@ function Companies({ token, items, loading, error, reload }: { token: string; it
       </dl>
       <p className="company-meta"><span>{p.owner_}: <bdi dir="ltr">{company.owner_email ?? "—"}</bdi>{company.owner_pending && <em> · {p.invited}</em>}</span>
         <span>{company.last_activity ? formatMessage(p.lastActive, { time: when(company.last_activity, locale) }) : p.never}</span></p>
-      <div className="company-actions"><button type="button" className={company.status === "ACTIVE" ? "quiet-button danger-text" : ""} disabled={busy === company.id} onClick={() => void toggle(company)}>{company.status === "ACTIVE" ? p.suspend : p.resume}</button></div>
+      <BillingLine company={company} />
+      <div className="company-actions"><button type="button" className="quiet-button" aria-expanded={open === company.id} onClick={() => setOpen(open === company.id ? "" : company.id)}>{m.billing.subscription}</button>
+        <button type="button" className={company.status === "ACTIVE" ? "quiet-button danger-text" : ""} disabled={busy === company.id} onClick={() => void toggle(company)}>{company.status === "ACTIVE" ? p.suspend : p.resume}</button></div>
+      {open === company.id && <SubscriptionPanel token={token} company={company} done={reload} />}
     </li>)}</ul>
   </>;
 }
@@ -142,5 +154,108 @@ function PlatformEmailCard({ token }: { token: string }) {
     <label>{e.appPassword}<input name="app_password" type="password" dir="ltr" autoComplete="new-password" maxLength={200} disabled={busy} placeholder={data?.password_set ? e.passwordKept : "xxxx xxxx xxxx xxxx"} /></label>
     {notice && <p className={"status" + (notice.error ? " error" : "")} role="status">{notice.text}</p>}
     <div className="form-actions"><button type="submit" disabled={busy}>{e.save}</button><button type="button" className="quiet-button" disabled={busy || !data?.password_set} onClick={() => void test()}>{e.test}</button></div>
+  </form>;
+}
+
+/** The company's subscription in one line: its plan and until when. */
+function BillingLine({ company }: { company: PlatformCompany }) {
+  const { locale, messages: m } = useI18n(); const b = m.billing;
+  const until = company.paid_until ? shortDay(company.paid_until, locale) : "";
+  const text = company.billing === "none" ? b.noPlan
+    : company.billing === "due" ? formatMessage(b.dueSoon, { date: until })
+    : company.billing === "grace" ? formatMessage(b.expired, { date: until, stop: company.stops_on ? shortDay(company.stops_on, locale) : "" })
+    : company.billing === "stopped" ? b.stopped : formatMessage(b.paidUntil, { date: until });
+  const tone = company.billing === "active" ? "success" : company.billing === "none" ? "" : company.billing === "due" ? "warning" : "danger";
+  return <p className={"billing-line " + tone}><Icon name="calendar" size={16} /><span>{company.plan && <strong><bdi>{company.plan.name}</bdi> · </strong>}{text}</span></p>;
+}
+
+function SubscriptionPanel({ token, company, done }: { token: string; company: PlatformCompany; done: () => void }) {
+  const { locale, messages: m } = useI18n(); const b = m.billing;
+  const [round, setRound] = useState(0);
+  const plans = useApi<{ items: Plan[] }>("/platform/plans", token).data?.items ?? [];
+  const sub = useApi<Subscription>(`/platform/companies/${company.id}/subscription?r=${round}`, token).data;
+  const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+  async function choose(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const plan = String(new FormData(event.currentTarget).get("plan") ?? ""); setBusy(true); setNotice(null);
+    try { await api(`/platform/companies/${company.id}/plan`, token, { method: "PUT", body: JSON.stringify({ plan_id: plan || null }) }); setNotice({ text: m.emailSettings.saved, error: false }); setRound((value) => value + 1); done(); }
+    catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
+  async function pay(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const element = event.currentTarget; const form = new FormData(element); setBusy(true); setNotice(null);
+    const body = { amount: Number(form.get("amount")), months: Number(form.get("months")), paid_on: String(form.get("paid_on") || today), note: String(form.get("note") ?? "").trim() || null };
+    try {
+      const result = await api<{ paid_until: string }>(`/platform/companies/${company.id}/payments`, token, { method: "POST", body: JSON.stringify(body) });
+      setNotice({ text: formatMessage(b.recorded, { date: shortDay(result.paid_until, locale) }), error: false }); element.reset(); setRound((value) => value + 1); done();
+    } catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
+  return <div className="subscription-panel">
+    <form className="plan-choice" onSubmit={(event) => void choose(event)}>
+      <label>{b.plan}<select name="plan" key={sub?.plan_id ?? "none"} defaultValue={sub?.plan_id ?? ""} disabled={busy}>
+        <option value="">{b.noPlanOption}</option>
+        {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatMessage(b.perMonth, { price: number(plan.price, locale) })}</option>)}
+      </select></label>
+      <button type="submit" className="quiet-button" disabled={busy}>{b.savePlanChoice}</button>
+    </form>
+    <form className="payment-form" onSubmit={(event) => void pay(event)}>
+      <h3>{b.payment}</h3>
+      <div className="form-row"><label>{b.amount}<input name="amount" type="number" min={1} max={10000000} step="0.01" required inputMode="decimal" dir="ltr" disabled={busy} /></label>
+        <label>{b.months}<select name="months" defaultValue="1" disabled={busy}>{[1, 3, 6, 12].map((count) => <option key={count} value={count}>{formatMessage(b.monthsValue, { count: number(count, locale) })}</option>)}</select></label></div>
+      <div className="form-row"><label>{b.paidOn}<input name="paid_on" type="date" defaultValue={today} max={today} required disabled={busy} /></label>
+        <label>{b.note}<input name="note" maxLength={200} disabled={busy} /></label></div>
+      <button type="submit" disabled={busy}>{b.record}</button>
+    </form>
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role="status">{notice.text}</p>}
+    <div className="payment-history"><h3>{b.history}</h3>
+      {sub && sub.payments.length === 0 ? <p className="hint">{b.historyNone}</p> : <ul>{(sub?.payments ?? []).slice(0, 5).map((item) => <li key={item.id}>
+        <span>{shortDay(item.paid_on, locale)}</span><strong>{number(item.amount, locale)} {locale === "ar" ? "جنيه" : "EGP"}</strong><span>{formatMessage(b.monthsValue, { count: number(item.months, locale) })}</span>{item.note && <small>{item.note}</small>}</li>)}</ul>}
+    </div>
+  </div>;
+}
+
+function Plans({ token }: { token: string }) {
+  const { locale, messages: m } = useI18n(); const b = m.billing;
+  const [round, setRound] = useState(0); const [editing, setEditing] = useState<Plan | "new" | null>(null);
+  const { data, loading, error } = useApi<{ items: Plan[] }>("/platform/plans?r=" + round, token);
+  const limit = (value: number | null) => value == null ? b.unlimited : number(value, locale);
+  return <>
+    <div className="platform-bar"><button type="button" onClick={() => setEditing(editing === "new" ? null : "new")} aria-expanded={editing === "new"}><Icon name="plus" size={18} />{b.newPlan}</button></div>
+    {editing && <PlanForm key={editing === "new" ? "new" : editing.id} token={token} plan={editing === "new" ? null : editing} done={() => { setEditing(null); setRound((value) => value + 1); }} cancel={() => setEditing(null)} />}
+    <Status loading={loading && !data} error={error} />
+    {data && data.items.length === 0 && !editing && <div className="panel all-clear"><Icon name="calendar" size={26} /><p>{b.plansNone}</p></div>}
+    <ul className="company-grid">{(data?.items ?? []).map((plan) => <li key={plan.id} className="panel company-card plan-card">
+      <div className="company-head"><span className="company-icon" aria-hidden="true"><Icon name="calendar" size={20} /></span>
+        <div><strong><bdi>{plan.name}</bdi></strong><small>{formatMessage(b.perMonth, { price: number(plan.price, locale) })}</small></div>
+        <span className="badge">{formatMessage(b.usedBy, { count: number(plan.companies, locale) })}</span></div>
+      <dl className="company-stats three">
+        <div><dt>{b.devices}</dt><dd>{limit(plan.max_devices)}</dd></div>
+        <div><dt>{b.branches}</dt><dd>{limit(plan.max_branches)}</dd></div>
+        <div><dt>{b.users}</dt><dd>{limit(plan.max_users)}</dd></div>
+      </dl>
+      <div className="company-actions"><button type="button" className="quiet-button" onClick={() => setEditing(plan)}>{b.editPlan}</button></div>
+    </li>)}</ul>
+  </>;
+}
+
+function PlanForm({ token, plan, done, cancel }: { token: string; plan: Plan | null; done: () => void; cancel: () => void }) {
+  const { messages: m } = useI18n(); const b = m.billing;
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setError("");
+    const most = (key: string) => { const value = String(form.get(key) ?? "").trim(); return value ? Number(value) : null; };
+    const body = { name: String(form.get("name") ?? "").trim(), price: Number(form.get("price")), max_devices: most("max_devices"), max_branches: most("max_branches"), max_users: most("max_users") };
+    try { await api(plan ? "/platform/plans/" + plan.id : "/platform/plans", token, { method: plan ? "PATCH" : "POST", body: JSON.stringify(body) }); done(); }
+    catch { setError(m.platform.failed); } finally { setBusy(false); }
+  }
+  return <form className="panel form-panel add-company" onSubmit={(event) => void submit(event)}>
+    <h2>{plan ? plan.name : b.newPlan}</h2>
+    <div className="form-row"><label>{b.planName}<input name="name" required maxLength={60} defaultValue={plan?.name} disabled={busy} /></label>
+      <label>{b.price}<input name="price" type="number" min={0} max={10000000} step="0.01" required dir="ltr" defaultValue={plan?.price} disabled={busy} /></label></div>
+    <div className="form-row three"><label>{b.maxDevices}<input name="max_devices" type="number" min={1} max={10000} dir="ltr" defaultValue={plan?.max_devices ?? ""} placeholder={b.unlimited} disabled={busy} /></label>
+      <label>{b.maxBranches}<input name="max_branches" type="number" min={1} max={10000} dir="ltr" defaultValue={plan?.max_branches ?? ""} placeholder={b.unlimited} disabled={busy} /></label>
+      <label>{b.maxUsers}<input name="max_users" type="number" min={1} max={10000} dir="ltr" defaultValue={plan?.max_users ?? ""} placeholder={b.unlimited} disabled={busy} /></label></div>
+    <p className="hint">{b.unlimitedHint}</p>
+    {error && <p className="status error" role="alert">{error}</p>}
+    <div className="form-actions"><button type="submit" disabled={busy}>{b.savePlan}</button><button type="button" className="quiet-button" disabled={busy} onClick={cancel}>{m.platform.cancel}</button></div>
   </form>;
 }

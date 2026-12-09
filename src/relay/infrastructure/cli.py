@@ -2802,6 +2802,23 @@ async def run_steps(steps: list[tuple[str, Callable[[], Awaitable[Any]]]]) -> li
     return failed
 
 
+# Steps that go over the companies themselves.
+ACROSS_COMPANIES = {"auto_close_shift", "stop_unpaid"}
+
+
+async def stop_unpaid_companies(database: Database, settings: Settings) -> None:
+    """Suspend companies whose subscription ended over a week ago."""
+    from zoneinfo import ZoneInfo
+
+    from relay.infrastructure.billing import stop_unpaid
+
+    today = datetime.now(ZoneInfo(settings.receipt_timezone)).date()
+    async with database.session() as session:
+        stopped = await stop_unpaid(session, today)
+    for company in stopped:
+        print(f"billing.company_stopped tenant_id={company}", flush=True)
+
+
 def per_company(
     database: Database, steps: list[tuple[str, Callable[[], Awaitable[Any]]]]
 ) -> list[tuple[str, Callable[[], Awaitable[Any]]]]:
@@ -2812,7 +2829,7 @@ def per_company(
         return lambda: for_each_company(database, action)
 
     return [
-        (name, action if name == "auto_close_shift" else each(action))
+        (name, action if name in ACROSS_COMPANIES else each(action))
         for name, action in steps
     ]
 
@@ -2878,6 +2895,7 @@ async def reader_loop(settings: Settings, interval_seconds: int = 60) -> None:
                 ("rescue_hidden", lambda: rescue_hidden(database, settings)),
                 ("reopen_rescued", lambda: reopen_rescued(database)),
                 ("auto_close_shift", lambda: auto_close_shift(database, settings)),
+                ("stop_unpaid", lambda: stop_unpaid_companies(database, settings)),
                 ("rehide_failed", lambda: rehide_failed(database)),
                 ("unhide_copies", lambda: unhide_copies(database)),
                 ("helper_suggest", lambda: helper_suggest(database)),

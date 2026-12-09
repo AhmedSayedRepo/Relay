@@ -106,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(bank_accounts.router, prefix="/api/v1")
     app.include_router(platform.router, prefix="/api/v1")
     app.include_router(platform.public_router, prefix="/api/v1")
+    app.include_router(platform.company_router, prefix="/api/v1")
     frontend = config.operator_frontend_dir.expanduser().resolve()
     if frontend.is_dir():
 

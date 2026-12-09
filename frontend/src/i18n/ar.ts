@@ -258,7 +258,7 @@ export const ar = {
   },
   platform: {
     nav: "المنصة", title: "المنصة", intro: "الشركات اللي بتستخدم Relay وطلبات الاشتراك الجديدة. هنا بتشوف الأرقام بس، مش إيصالات الشركات.",
-    tabs: { companies: "الشركات", requests: "الطلبات", email: "إيميل المنصة" },
+    tabs: { companies: "الشركات", plans: "الباقات", requests: "الطلبات", email: "إيميل المنصة" },
     add: "إضافة شركة", addTitle: "شركة جديدة", name: "اسم الشركة", nameAr: "الاسم بالعربي (اختياري)", owner: "إيميل صاحب الشركة", ownerHint: "هيوصله إيميل يعمل منه حسابه، وبيبقى أدمن الشركة.",
     create: "إضافة وإرسال الدعوة", cancel: "إلغاء", created: "اتضافت {name} واتبعتت الدعوة لـ {email}.", failed: "ما اتحفظش. اتأكد من البيانات وجرّب تاني.", noEmail: "ظبط إيميل المنصة الأول علشان الدعوة تتبعت.",
     active: "شغّالة", suspended: "موقوفة", suspend: "إيقاف", resume: "تشغيل", suspendConfirm: "إيقاف {name}؟ موظفينها مش هيقدروا يدخلوا وموبايلاتها هتقف لحد ما تشغّلها تاني.",
@@ -267,6 +267,18 @@ export const ar = {
     requestsNone: "مفيش طلبات جديدة.", contact: "المسؤول", phone: "الموبايل", branchCount: "عدد الفروع", notes: "ملاحظات", received: "وصل {time}",
     approve: "موافقة وإرسال الدعوة", reject: "رفض", approved: "اتوافق على {name} واتبعتت الدعوة.", rejectedDone: "اترفض الطلب.",
     emailHint: "الإيميل اللي بتتبعت منه دعوات أصحاب الشركات. لحد ما يتظبط، الدعوات مش بتتبعت.",
+  },
+  billing: {
+    plans: "الباقات", newPlan: "باقة جديدة", planName: "اسم الباقة", price: "السعر في الشهر (جنيه)", maxDevices: "أقصى عدد موبايلات", maxBranches: "أقصى عدد فروع", maxUsers: "أقصى عدد مستخدمين",
+    unlimited: "مفتوح", unlimitedHint: "سيبها فاضية لو مفيش حد.", savePlan: "حفظ الباقة", editPlan: "تعديل", plansNone: "مفيش باقات لسه. اعمل أول باقة علشان تختارها للشركات.",
+    perMonth: "{price} جنيه في الشهر", usedBy: "{count} شركة",
+    subscription: "الاشتراك", noPlan: "من غير اشتراك (مفتوح)", paidUntil: "مدفوع لحد {date}", dueSoon: "بينتهي {date}", expired: "انتهى {date} · هتتوقف {stop}", stopped: "اتوقفت لعدم التجديد",
+    plan: "الباقة", choosePlan: "اختار باقة", noPlanOption: "من غير اشتراك", savePlanChoice: "حفظ الباقة",
+    payment: "تسجيل دفعة", amount: "المبلغ (جنيه)", months: "مدة", monthsValue: "{count} شهر", paidOn: "تاريخ الدفع", note: "ملاحظة (اختياري)", record: "تسجيل الدفعة وتجديد الاشتراك",
+    recorded: "اتسجلت الدفعة. مدفوع لحد {date}.", history: "آخر الدفعات", historyNone: "مفيش دفعات لسه.", close: "قفل",
+    bannerDue: "اشتراك الشركة بينتهي يوم {date}. كلّم إدارة Relay علشان تجدّد.", bannerGrace: "اشتراك الشركة انتهى يوم {date}، والشركة هتتوقف يوم {stop} لو ما اتجدّدش. كلّم إدارة Relay.",
+    card: "الاشتراك", cardNone: "شركتك من غير باقة: مفيش حدود.", devices: "موبايلات", branches: "فروع", users: "مستخدمين", of: "{used} من {max}",
+    limitDevices: "باقتك بتسمح بـ {max} موبايلات بس. كلّم إدارة Relay علشان تكبّرها.", limitBranches: "باقتك بتسمح بـ {max} فروع بس. كلّم إدارة Relay علشان تكبّرها.", limitUsers: "باقتك بتسمح بـ {max} مستخدمين بس. كلّم إدارة Relay علشان تكبّرها.",
   },
   signup: {
     link: "شركتك عايزة تستخدم Relay؟ اطلب اشتراك", title: "طلب اشتراك", intro: "اكتب بيانات شركتك. هنراجع الطلب، ولما يتوافق عليه هيوصلك إيميل تعمل منه حسابك.",
