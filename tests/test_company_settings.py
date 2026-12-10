@@ -18,7 +18,11 @@ URL = f"/api/v1/platform/companies/{DEFAULT_TENANT_ID}/settings"
 
 async def test_the_owner_switches_a_company_to_days(app, client, auth_headers):
     mine = await client.get("/api/v1/company/settings", headers=auth_headers)
-    assert mine.json() == {"period_mode": "shift", "day_ends_at": None}
+    assert mine.json() == {
+        "period_mode": "shift",
+        "day_ends_at": None,
+        "language": "ar",
+    }
     refused = await client.put(URL, headers=auth_headers, json={"period_mode": "day"})
     assert refused.status_code == 403  # the platform owner only
 
@@ -30,7 +34,11 @@ async def test_the_owner_switches_a_company_to_days(app, client, auth_headers):
     saved = await client.put(
         URL, headers=auth_headers, json={"period_mode": "day", "day_ends_at": "04:00"}
     )
-    assert saved.json() == {"period_mode": "day", "day_ends_at": "04:00"}
+    assert saved.json() == {
+        "period_mode": "day",
+        "day_ends_at": "04:00",
+        "language": "ar",
+    }
     mine = await client.get("/api/v1/company/settings", headers=auth_headers)
     assert mine.json() == saved.json()
     # Midnight when no time is given.
@@ -44,7 +52,11 @@ async def test_the_owner_switches_a_company_to_days(app, client, auth_headers):
     assert closing.status_code == 409, closing.text
 
     back = await client.put(URL, headers=auth_headers, json={"period_mode": "shift"})
-    assert back.json() == {"period_mode": "shift", "day_ends_at": None}
+    assert back.json() == {
+        "period_mode": "shift",
+        "day_ends_at": None,
+        "language": "ar",
+    }
 
 
 async def test_each_day_closes_by_itself_at_the_day_end(app, client, auth_headers):

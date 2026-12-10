@@ -266,7 +266,7 @@ export const en = {
   },
   platform: {
     nav: "Platform", title: "Platform", intro: "The companies using Relay and new sign-up requests. Here you see numbers only, never a company's receipts.",
-    tabs: { companies: "Companies", plans: "Plans", requests: "Requests", email: "Platform email" },
+    tabs: { companies: "Companies", messages: "Messages", plans: "Plans", requests: "Requests", email: "Platform email" },
     add: "Add company", addTitle: "New company", name: "Company name", nameAr: "Arabic name (optional)", owner: "Owner's email", ownerHint: "They get an email to create their account, as the company's admin.",
     create: "Add and send the invite", cancel: "Cancel", created: "{name} added; the invite went to {email}.", failed: "Not saved. Check the details and try again.", noEmail: "Set up the platform email first so the invite can be sent.",
     active: "Active", suspended: "Suspended", suspend: "Suspend", resume: "Resume", suspendConfirm: "Suspend {name}? Its people can't sign in and its phones stop until you resume it.",
@@ -293,10 +293,18 @@ export const en = {
     color: "Main colour", colorHint: "Made darker if needed so white text stays readable.", reset: "Back to Relay's own colour", custom: "Any other colour", watermark: "Show the logo as a watermark", watermarkHint: "The logo, faint and large, in the middle of every page of the portal and the Operator app.", preview: "Preview", button: "Button",
     save: "Save look", saved: "Look saved.", tooBig: "The picture is larger than 10 MB.", tooSmall: "The picture is too small: its longer side must be at least 512 pixels.", unreadable: "This picture could not be read. Try another one.", wrongType: "The logo must be PNG, JPG or WebP.", poweredBy: "on Relay",
   },
+  notices: {
+    title: "Message to companies", hint: "Shown at the top of every page of the portal and the Operator app for the company you choose, until you switch it off.",
+    to: "To", all: "All companies", text: "Message", placeholder: "For example: the server stops for maintenance on Thursday from 2 to 3 AM.", level: "Type",
+    levels: { info: "Info", warning: "Warning", urgent: "Important" }, send: "Send message", sent: "Message sent and showing now.",
+    none: "No messages yet.", on: "Showing", off: "Switched off", turnedOn: "The message shows again.", turnedOff: "The message is switched off.",
+    delete: "Delete", deleteAsk: "Delete this message for good?", deleted: "Message deleted.", from: "Message from Relay", hide: "Hide this message",
+  },
   companySettings: {
     button: "Settings", mode: "How it works", shifts: "Shifts", shiftsHint: "The cashier closes each shift, or it closes by itself at each branch's set time.",
     days: "By date", daysHint: "One day per branch. The day closes by itself at this time and its report is sent; there is no Close button.",
     endsAt: "The day closes at", endsHint: "If the shop stays open after midnight, pick its closing time (say 4:00 AM) so the night counts on the day before.",
+    language: "Default language", languageHint: "The language the portal and the Operator app open in for the company's staff. Anyone who switches the language keeps their own.",
     save: "Save settings", saved: "Settings saved.",
   },
   signup: {

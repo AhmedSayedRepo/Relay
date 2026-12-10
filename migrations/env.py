@@ -14,6 +14,7 @@ from relay.infrastructure import (
     email_settings,  # noqa: F401
     event_models,  # noqa: F401
     models,  # noqa: F401
+    notices,  # noqa: F401
     operation_models,  # noqa: F401
     platform,  # noqa: F401
     processing_models,  # noqa: F401

@@ -17,12 +17,13 @@ import { Users } from "./users";
 import { PlatformPage } from "./platform";
 import { chooseCompany, currentCompany, type Company } from "./company";
 import { applyBranding, type Branding } from "./branding";
+import { useI18n } from "./i18n";
 
 export default function App() {
   const [token, setToken] = useState("");
   const [resuming, setResuming] = useState(wasSignedIn);
   const [role, setRole] = useState<Access>({ role: "ADMIN", granted: [] }); const [logo, setLogo] = useState<string | null>(null); const [watermark, setWatermark] = useState(true); const [byDay, setByDay] = useState<{ endsAt: string } | null>(null);
-  useSessionKeepAlive(token, setToken);
+  useSessionKeepAlive(token, setToken); const { applyCompanyLanguage } = useI18n();
   useEffect(() => {
     // A reload keeps the operator signed in through the httpOnly session cookie.
     let live = true;
@@ -45,8 +46,14 @@ export default function App() {
     });
     api<Branding>("/branding", token).then((look) => { if (!live) return; applyBranding(look.color); setLogo(look.logo_url); setWatermark(look.watermark !== false); }).catch(() => undefined);
     // How the company works: shifts, or by date (one day per branch, closed by itself).
-    api<{ period_mode?: string; day_ends_at?: string | null }>("/company/settings", token).then((settings) => { if (live) setByDay(settings.period_mode === "day" ? { endsAt: settings.day_ends_at || "00:00" } : null); }).catch(() => undefined);
+    api<{ period_mode?: string; day_ends_at?: string | null; language?: string }>("/company/settings", token).then((settings) => {
+      if (!live) return;
+      setByDay(settings.period_mode === "day" ? { endsAt: settings.day_ends_at || "00:00" } : null);
+      if (settings.language === "ar" || settings.language === "en") applyCompanyLanguage(settings.language);
+    }).catch(() => undefined);
     return () => { live = false; applyBranding(null); };
+    // Fetched once per sign-in; a language change must not fetch again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
   if (!token && resuming) return <main className="resume-splash" aria-busy="true" aria-label="Relay"><RelayMark size={56} /></main>;
   if (!token) return <Login onLogin={(value) => { clearFilters(); rememberSignedIn(true); setToken(value); }} />;

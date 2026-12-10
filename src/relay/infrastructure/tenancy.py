@@ -116,6 +116,10 @@ class TenantRow(Base):
         String(8), nullable=False, default="shift", server_default="shift"
     )
     day_ends_at: Mapped[str | None] = mapped_column(String(5))
+    # The language the portal opens in for its staff ("ar" or "en").
+    default_language: Mapped[str] = mapped_column(
+        String(2), nullable=False, default="ar", server_default="ar"
+    )
 
 
 class MembershipRow(Base):

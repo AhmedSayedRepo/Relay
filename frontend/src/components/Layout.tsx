@@ -5,6 +5,7 @@ import { can, useRole } from "../role";
 import { useTheme, type Theme } from "../preferences";
 import { branchName, useBranches } from "../branches";
 import { chooseCompany, companyName } from "../company";
+import { NoticeBanner } from "../notices";
 import { SubscriptionBanner } from "../billing";
 import { usePeriod } from "../period";
 import { Icon, RelayMark } from "./Brand";
@@ -151,7 +152,7 @@ export function Layout({ signOut, token }: { signOut: () => void; token: string 
       <div className="top-context"><AccountMenu email={access.email} role={m.users.roles[role]} signOut={signOut} /><BranchMenu manage={visible("emailSettings")} /></div>
       <div className="top-actions"><PreferenceControls /><span className="top-sep" aria-hidden="true" /><HelpDialog key={topic} topicId={topic} iconOnly /></div></header>
     {open && <button className="rail-scrim" aria-label={m.common.close} onClick={() => setOpen(false)} />}
-    <main id="main-content"><SwipeFades /><HelpTopic.Provider value={setTopic}><SubscriptionBanner token={token} /><div className="page-enter" key={pathname + "|" + (chosen ?? "")}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main>{access.logo && access.watermark !== false && <img className="company-watermark" src={access.logo} alt="" aria-hidden="true" />}<WhatsNew />
+    <main id="main-content"><SwipeFades /><HelpTopic.Provider value={setTopic}><SubscriptionBanner token={token} /><NoticeBanner token={token} /><div className="page-enter" key={pathname + "|" + (chosen ?? "")}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main>{access.logo && access.watermark !== false && <img className="company-watermark" src={access.logo} alt="" aria-hidden="true" />}<WhatsNew />
     {/* Phones: the main places sit under the thumb; "More" opens the full menu. */}
     {narrow && <nav className="tab-bar" aria-label={m.common.mainPages}>{tabs.filter(visible).map((key) => <NavLink end={key === "dashboard"} key={key} to={paths[routes.indexOf(key)]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}<button type="button" className={open ? "active" : ""} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /><span>{m.common.more}</span></button></nav>}
   </div>;
