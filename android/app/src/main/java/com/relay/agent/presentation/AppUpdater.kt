@@ -51,6 +51,7 @@ import com.relay.agent.BuildConfig
 import com.relay.agent.R
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -116,7 +117,20 @@ fun newestRelease(body: String, assetName: String): AppRelease? =
             if (best == null || isNewer(best.version, next.version)) next else best
         }
 
-private val http = OkHttpClient()
+// Every call has a limit, never left hanging: the check gives up after 30
+// seconds in all; the download may take minutes on a slow line but fails if
+// no data comes for 30 seconds, and stops after 10 minutes in all. Both run
+// only while the app is open, and neither holds anything the app's bank SMS
+// or receipt sending waits for.
+private val http = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(20, TimeUnit.SECONDS)
+    .callTimeout(30, TimeUnit.SECONDS)
+    .build()
+private val downloads = http.newBuilder()
+    .readTimeout(30, TimeUnit.SECONDS)
+    .callTimeout(10, TimeUnit.MINUTES)
+    .build()
 
 /** The newest release for this app, null when none has it; a failure when
  *  the update server could not be reached. */
@@ -143,7 +157,7 @@ private suspend fun download(
         val folder = File(context.cacheDir, "updates").apply { mkdirs() }
         val target = File(folder, "relay-update.apk")
         val request = Request.Builder().url(release.downloadUrl).build()
-        http.newCall(request).execute().use { response ->
+        downloads.newCall(request).execute().use { response ->
             val body = response.body
             if (!response.isSuccessful || body == null) return@use null
             val total = body.contentLength().takeIf { it > 0 } ?: -1L

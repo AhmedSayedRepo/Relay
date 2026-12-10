@@ -18,6 +18,10 @@ import com.relay.agent.domain.AgentStore
 import com.relay.agent.domain.SyncOutcome
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** The longest a sync or upload cycle may run before it gives way to the next. */
+const val CYCLE_LIMIT_MILLIS = 4L * 60 * 1000
 
 class SyncScheduler(context: Context, private val store: AgentStore) {
     private val workManager = WorkManager.getInstance(context)
@@ -109,7 +113,9 @@ class ConfigurationSyncWorker(context: Context, parameters: WorkerParameters) :
     CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val app = RelayApplication.from(applicationContext)
-        return app.cycleLock.withLock { cycle(app) }
+        // A cycle that hangs gives way, so it never holds the lock for good.
+        return withTimeoutOrNull(CYCLE_LIMIT_MILLIS) { app.cycleLock.withLock { cycle(app) } }
+            ?: Result.retry()
     }
 
     private suspend fun cycle(app: RelayApplication): Result {
@@ -151,8 +157,13 @@ class ConfigurationSyncWorker(context: Context, parameters: WorkerParameters) :
 
 class EventUploadWorker(context: Context, parameters: WorkerParameters) :
     CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result {
-        val app = RelayApplication.from(applicationContext)
+    override suspend fun doWork(): Result =
+        withTimeoutOrNull(CYCLE_LIMIT_MILLIS) { send(RelayApplication.from(applicationContext)) }
+            ?: Result.retry()
+
+    private suspend fun send(app: RelayApplication): Result {
+        // A bank SMS the receiver could not save in time is in the inbox.
+        runCatching { app.catchUpSmsSinceLastCheck() }
         val eventOutcome = app.controller.upload()
         app.imageCollector.collect()
         val imageOutcome = app.imageUploader.upload()

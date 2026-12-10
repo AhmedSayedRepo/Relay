@@ -184,3 +184,54 @@ async def test_the_same_bank_sms_caught_up_again_is_stored_once(
             )
         ).all()
     assert len(rows) == 2
+
+
+def test_a_silence_counts_from_the_last_report_not_the_last_contact() -> None:
+    # The phone's configuration check, just before its report, already moved
+    # last_seen: the silence since the previous report still shows (10 Dec).
+    first = stored({}, None, BEFORE, None)
+    crash = {"at": (BEFORE + timedelta(hours=1)).isoformat(), "reason": "anr"}
+    back = stored({"exits": [crash]}, NOW - timedelta(seconds=5), NOW, first)
+    assert back["gap"]["reason"] == "app_killed"
+    assert back["gap"]["detail"] == "anr"
+    assert back["heartbeat_at"] == NOW.isoformat()
+    # Reports every 15 minutes: no silence.
+    steady = stored(
+        {}, NOW, NOW + timedelta(minutes=15), {"heartbeat_at": NOW.isoformat()}
+    )
+    assert "gap" not in steady
+
+
+@pytest.mark.asyncio
+async def test_the_report_keeps_how_android_closed_the_app_and_waiting_sms(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    device, bundle = await provision(client, auth_headers, external_id="anr-phone")
+    headers = agent_headers(bundle)
+    await client.get("/api/v1/device/configuration", headers=headers)
+    now = datetime.now(UTC)
+    exit_report = {
+        "at": now.isoformat(),
+        "reason": "anr",
+        "description": "Broadcast of Intent { act=SMS_RECEIVED }",
+        "trace": "com.relay.agent.data.SmsReceiver.onReceive(SmsReceiver.kt:30)",
+    }
+    health = {
+        "exits": [exit_report],
+        "queued_events": 3,
+        "oldest_queued_at": (now - timedelta(minutes=12)).isoformat(),
+    }
+    response = await client.post(
+        "/api/v1/device/heartbeat",
+        headers=headers,
+        json={"app_version": "1.0.2", "current_config_version": 1, "health": health},
+    )
+    assert response.status_code == 200, response.text
+    async with app.state.database.session() as session:
+        row = await session.scalar(
+            select(DeviceRow).where(DeviceRow.id == UUID(device["id"]))
+        )
+        assert row is not None and row.health is not None
+        assert row.health["exits"][0]["trace"].startswith("com.relay.agent")
+        assert row.health["queued_events"] == 3
+        assert row.health["heartbeat_at"]

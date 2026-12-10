@@ -29,6 +29,9 @@ interface EventOutbox {
     suspend fun incrementRetries(eventIds: Set<String>)
     suspend fun discardAll()
     suspend fun stats(): OutboxStats
+
+    /** When the oldest event still waiting was queued (epoch millis), or null. */
+    suspend fun oldestQueuedAt(): Long? = null
 }
 
 enum class CollectionOutcome { CAPTURED, FILTERED, BLOCKED, CAPACITY, INVALID }
