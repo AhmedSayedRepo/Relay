@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -72,6 +73,7 @@ class MainActivity : FragmentActivity() {
             settings.userAgentString += " RelayOperator/" + BuildConfig.VERSION_NAME
             addJavascriptInterface(FileBridge(this@MainActivity), "RelayAndroid")
             addJavascriptInterface(FingerprintLogin(this@MainActivity, this), "RelayAuth")
+            addJavascriptInterface(PullToRefresh(), "RelayRefresh")
             webViewClient = PortalClient()
             webChromeClient = PortalChrome()
         }
@@ -194,6 +196,17 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    /**
+     * The page switches pull to refresh off while its side menu is open, so
+     * scrolling the menu up or down never reloads the page under it.
+     */
+    private inner class PullToRefresh {
+        @JavascriptInterface
+        fun allow(allowed: Boolean) {
+            runOnUiThread { refresh.isEnabled = allowed }
+        }
+    }
+
     private inner class PortalClient : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
@@ -209,6 +222,8 @@ class MainActivity : FragmentActivity() {
 
         override fun onPageFinished(view: WebView, url: String?) {
             refresh.isRefreshing = false
+            // A new page starts with its menu closed.
+            refresh.isEnabled = true
             // Back online after a check that found no internet: check now.
             if (offline.visibility != View.VISIBLE) UpdateCheck.runAgain(this@MainActivity)
         }

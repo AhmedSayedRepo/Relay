@@ -776,7 +776,8 @@ button.confirm-button:disabled { opacity: .4; filter: grayscale(1); cursor: not-
    (apps link, versions) are never hidden behind it. */
 @media (max-width: 850px) {
   .side-rail { overflow-y: auto; overscroll-behavior: contain; }
-  .side-rail .rail-art { display: none; }
+  /* The menu's picture stays, smaller, above the version. */
+  .side-rail .rail-art { flex: none; width: 7.5rem; min-height: 0; margin: 1.2rem auto .4rem; }
   .side-rail .signal-mark { margin-block-start: 1rem; }
 }
 /* Shift cards keep their own colours on hover (not the dark button hover). */

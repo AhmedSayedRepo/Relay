@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Relay Agent</string>
-    <string name="on_relay">on Relay</string>
 
     <!-- Header counts -->
     <string name="count_sms_waiting">SMS waiting</string>

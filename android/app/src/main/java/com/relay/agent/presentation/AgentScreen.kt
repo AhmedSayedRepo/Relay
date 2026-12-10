@@ -417,20 +417,14 @@ private fun Header(
                     )
                     Spacer(Modifier.width(10.dp))
                 }
-                Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-                    Text(
-                        look.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = relay.onHeader,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        stringResource(R.string.on_relay),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = relay.onHeaderSoft
-                    )
-                }
+                Text(
+                    look.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = relay.onHeader,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
             }
             if (appVersion.isNotEmpty()) {
                 // The installed version as a tag, so it can be compared with
