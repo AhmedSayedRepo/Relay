@@ -46,3 +46,37 @@ export function applyBranding(color: string | null) {
 }
 
 export const PRESETS = ["#103e46", "#1f4e8c", "#5b2a86", "#8c1d40", "#a2381c", "#6b4e16", "#2f6b2f", "#334155"];
+
+/** Saved logos: a white square of this side, whatever was chosen. */
+export const LOGO_SIDE = 512;
+/** The chosen picture's longer side must reach this (smaller looks blurred). */
+export const LOGO_SMALLEST = 256;
+const LOGO_MOST = 256 * 1024;
+
+/**
+ * Any picture fitted whole, centred in a white LOGO_SIDE square (as the
+ * portal, the email and the app show it): wide or tall logos are never cut.
+ * PNG, or JPEG when the PNG is over 256 KB.
+ */
+export async function fitLogo(file: Blob): Promise<{ blob: Blob; type: string } | "small" | "unreadable"> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((done, fail) => { const value = new Image(); value.onload = () => done(value); value.onerror = () => fail(new Error("unreadable")); value.src = url; });
+    const width = image.naturalWidth; const height = image.naturalHeight;
+    if (!width || !height) return "unreadable";
+    if (Math.max(width, height) < LOGO_SMALLEST) return "small";
+    const canvas = document.createElement("canvas"); canvas.width = LOGO_SIDE; canvas.height = LOGO_SIDE;
+    const context = canvas.getContext("2d"); if (!context) return "unreadable";
+    context.fillStyle = "#ffffff"; context.fillRect(0, 0, LOGO_SIDE, LOGO_SIDE);
+    // A thin margin, so nothing touches the rounded corners.
+    const scale = Math.min((LOGO_SIDE * 0.94) / width, (LOGO_SIDE * 0.94) / height);
+    const drawnWidth = width * scale; const drawnHeight = height * scale;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, (LOGO_SIDE - drawnWidth) / 2, (LOGO_SIDE - drawnHeight) / 2, drawnWidth, drawnHeight);
+    for (const [type, quality] of [["image/png", undefined], ["image/jpeg", 0.92], ["image/jpeg", 0.8]] as const) {
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, quality));
+      if (blob && blob.size <= LOGO_MOST) return { blob, type };
+    }
+    return "unreadable";
+  } catch { return "unreadable"; } finally { URL.revokeObjectURL(url); }
+}

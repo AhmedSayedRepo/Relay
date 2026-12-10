@@ -281,9 +281,9 @@ export const en = {
     limitDevices: "Your plan allows {max} phones. Contact Relay to upgrade.", limitBranches: "Your plan allows {max} branches. Contact Relay to upgrade.", limitUsers: "Your plan allows {max} users. Contact Relay to upgrade.",
   },
   branding: {
-    look: "Look", logo: "Logo", logoHint: "PNG, JPG or WebP, up to 256 KB. Square works best.", upload: "Choose a logo", remove: "Remove logo",
+    look: "Look", logo: "Logo", logoHint: "Any PNG, JPG or WebP picture. It is fitted whole, centred in a white 512×512 square, and you see the preview before saving. Its longer side must be at least 256 pixels.", upload: "Choose a logo", remove: "Remove logo",
     color: "Main colour", colorHint: "Made darker if needed so white text stays readable.", reset: "Relay colours", preview: "Preview", button: "Button",
-    save: "Save look", saved: "Look saved.", tooBig: "The logo is larger than 256 KB.", wrongType: "The logo must be PNG, JPG or WebP.", poweredBy: "on Relay",
+    save: "Save look", saved: "Look saved.", tooBig: "The picture is larger than 10 MB.", tooSmall: "The picture is too small: its longer side must be at least 256 pixels.", unreadable: "This picture could not be read. Try another one.", wrongType: "The logo must be PNG, JPG or WebP.", poweredBy: "on Relay",
   },
   companySettings: {
     button: "Settings", mode: "How it works", shifts: "Shifts", shiftsHint: "The cashier closes each shift, or it closes by itself at each branch's set time.",
