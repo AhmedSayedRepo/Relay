@@ -1395,3 +1395,14 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 .job-image-panel { display: grid; gap: .6rem; margin-bottom: 1rem; }
 .job-image-panel .section-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .job-image-panel .receipt-image { max-height: 32rem; width: auto; max-width: 100%; display: block; margin-inline: auto; }
+
+/* The company's own colour, as chosen, on small marks over its darkened
+ * backgrounds: a light colour (cyan, yellow) still shows as itself. */
+:root[data-branded] .side-rail { border-inline-end: 3px solid var(--company-glow); }
+:root[data-branded] .primary-nav a.active { box-shadow: inset 3px 0 0 var(--company-glow); }
+:root[data-branded][dir="rtl"] .primary-nav a.active { box-shadow: inset -3px 0 0 var(--company-glow); }
+:root[data-branded] .primary-nav a.active .icon, :root[data-branded] .primary-nav a:hover .icon { color: var(--company-glow); }
+:root[data-branded] .shift-card.active { box-shadow: inset 0 -4px 0 var(--company-glow); }
+:root[data-branded] .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--company-glow); }
+.brand-preview { border-inline-start: 4px solid var(--preview-glow, transparent); }
+

@@ -33,13 +33,24 @@ export function shades(color: string): Record<string, string> | null {
   return {
     "--company-brand": toHex(brand), "--company-brand-2": toHex(darkEnough(mix(brand, [255, 255, 255], 0.14), 4.5)),
     "--company-brand-dark": toHex(dark), "--company-brand-2-dark": toHex(mix(dark, [255, 255, 255], 0.12)),
+    "--company-glow": toHex(glow(rgb)),
   };
+}
+
+/** The chosen colour as it was, for small marks on the dark company colour
+ * (the rail's edge, the open page's bar): a light colour stays itself, so
+ * cyan still shows as cyan though its backgrounds are darkened for white
+ * text; a dark one is lightened until it stands out from them. */
+function glow(rgb: Rgb): Rgb {
+  let value = rgb;
+  for (let step = 0; step < 40 && contrastWithWhite(value) > 2.6; step += 1) value = mix(value, [255, 255, 255], 0.08);
+  return value;
 }
 
 /** Apply (or, with no colour, remove) the company colour on the page. */
 export function applyBranding(color: string | null) {
   const root = document.documentElement; const values = color ? shades(color) : null;
-  for (const key of ["--company-brand", "--company-brand-2", "--company-brand-dark", "--company-brand-2-dark"]) root.style.removeProperty(key);
+  for (const key of ["--company-brand", "--company-brand-2", "--company-brand-dark", "--company-brand-2-dark", "--company-glow"]) root.style.removeProperty(key);
   if (!values) { delete root.dataset.branded; return; }
   for (const [key, value] of Object.entries(values)) root.style.setProperty(key, value);
   root.dataset.branded = "true";

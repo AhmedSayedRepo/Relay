@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { api, ApiError } from "./api";
 import { Icon, RelayMark } from "./components/Brand";
 import { fitLogo, PRESETS, shades, type Branding } from "./branding";
@@ -410,7 +410,7 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
     {shownColor && <button type="button" className="text-button reset-color" onClick={() => setColor(null)}>{g.reset}</button>}
     <p className="hint">{g.colorHint}</p>
     <h3>{g.preview}</h3>
-    <div className="brand-preview" style={{ background: rail?.["--company-brand"] ?? "#103e46" }}>
+    <div className="brand-preview" style={{ background: rail?.["--company-brand"] ?? "#103e46", ...(rail?.["--company-glow"] ? { "--preview-glow": rail["--company-glow"] } : {}) } as CSSProperties}>
       {shownLogo ? <img className="company-logo" src={shownLogo} alt="" /> : <RelayMark size={38} />}
       <strong><bdi>{locale === "ar" ? company.name_ar || company.name : company.name}</bdi></strong><span>{g.button}</span></div>
     {notice && <p className={"status" + (notice.error ? " error" : "")} role="status">{notice.text}</p>}
