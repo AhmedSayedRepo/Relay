@@ -12,13 +12,13 @@ import { formatMessage, useI18n } from "./i18n";
 export type PlatformCompany = {
   id: string; name: string; name_ar: string | null; status: "ACTIVE" | "SUSPENDED"; created_at: string;
   owner_email: string | null; owner_pending: boolean; branches: number; devices: number; users: number; receipts_month: number; last_activity: string | null;
-  plan: { id: string; name: string } | null; paid_until: string | null; billing: Billing; stops_on: string | null;
+  plan: { id: string; name: string } | null; paid_until: string | null; billing: Billing; stops_on: string | null; billing_active?: boolean;
 };
 /** none: no plan (unlimited, never ends); due: ends within 7 days; grace: ended, stops on stops_on. */
 export type Billing = "none" | "active" | "due" | "grace" | "stopped";
 export type Plan = { id: string; name: string; price: number; max_devices: number | null; max_branches: number | null; max_users: number | null; companies: number };
 type Payment = { id: string; paid_on: string; amount: number; months: number; note: string | null };
-type Subscription = { plan_id: string | null; paid_until: string | null; payments: Payment[] };
+type Subscription = { plan_id: string | null; paid_until: string | null; billing_active?: boolean; payments: Payment[] };
 export type SignupRequest = { id: string; company_name: string; contact_name: string; email: string; phone: string; branches: number; notes: string | null; created_at: string };
 type PlatformEmail = { sender_name: string; sender_email: string; password_set: boolean };
 
@@ -69,14 +69,16 @@ function Companies({ token, items, loading, error, reload }: { token: string; it
     <ul className="company-grid">{(items ?? []).map((company) => <li key={company.id} className={"panel company-card" + (company.status === "SUSPENDED" ? " paused" : "")}>
       <div className="company-head"><span className="company-icon" aria-hidden="true"><Icon name="company" size={20} /></span>
         <div><strong><bdi>{locale === "ar" ? company.name_ar || company.name : company.name}</bdi></strong><small>{formatMessage(p.since, { date: day(company.created_at, locale) })}</small></div>
-        <span className={"badge " + (company.status === "ACTIVE" ? "success" : "warning")}>{company.status === "ACTIVE" ? p.active : p.suspended}</span></div>
+        <span className={"badge " + (company.status === "ACTIVE" ? "success" : "warning")}>{company.status === "ACTIVE" ? p.active : p.suspended}</span>
+        <button type="button" className="icon-button edit-company" aria-label={p.editDetails} title={p.editDetails} aria-expanded={open === "edit:" + company.id} onClick={() => setOpen(open === "edit:" + company.id ? "" : "edit:" + company.id)}><Icon name="edit" size={16} /></button></div>
+      {open === "edit:" + company.id && <CompanyDetailsPanel token={token} company={company} done={() => { setOpen(""); reload(); }} />}
       <dl className="company-stats">
         <div><dt>{p.branches}</dt><dd>{number(company.branches, locale)}</dd></div>
         <div><dt>{p.devices}</dt><dd>{number(company.devices, locale)}</dd></div>
         <div><dt>{p.users}</dt><dd>{number(company.users, locale)}</dd></div>
         <div><dt>{p.receipts}</dt><dd>{number(company.receipts_month, locale)}</dd></div>
       </dl>
-      <p className="company-meta"><span>{p.owner_}: <bdi dir="ltr">{company.owner_email ?? "—"}</bdi>{company.owner_pending && <em> · {p.invited}</em>}</span>
+      <p className="company-meta"><span>{p.owner_}: <bdi dir="ltr">{company.owner_email ?? "—"}</bdi>{company.owner_pending && <em> · {p.invited}</em>}{(company.owner_pending || !company.owner_email) && <> · <button type="button" className="text-button invite-again" aria-expanded={open === "inv:" + company.id} onClick={() => setOpen(open === "inv:" + company.id ? "" : "inv:" + company.id)}>{p.inviteAgain}</button></>}</span>
         <span>{company.last_activity ? formatMessage(p.lastActive, { time: when(company.last_activity, locale) }) : p.never}</span></p>
       <BillingLine company={company} />
       <div className="company-actions"><button type="button" className="quiet-button" aria-expanded={open === company.id} onClick={() => setOpen(open === company.id ? "" : company.id)}>{m.billing.subscription}</button>
@@ -86,6 +88,7 @@ function Companies({ token, items, loading, error, reload }: { token: string; it
       {open === company.id && <SubscriptionPanel token={token} company={company} done={reload} />}
       {open === "look:" + company.id && <BrandingPanel token={token} company={company} />}
       {open === "set:" + company.id && <CompanySettingsPanel token={token} company={company} />}
+      {open === "inv:" + company.id && <InviteAgainPanel token={token} company={company} done={() => { setOpen(""); reload(); }} />}
     </li>)}</ul>
   </>;
 }
@@ -168,11 +171,11 @@ function PlatformEmailCard({ token }: { token: string }) {
 function BillingLine({ company }: { company: PlatformCompany }) {
   const { locale, messages: m } = useI18n(); const b = m.billing;
   const until = company.paid_until ? shortDay(company.paid_until, locale) : "";
-  const text = company.billing === "none" ? b.noPlan
+  const text = company.billing_active === false ? b.noEnd : company.billing === "none" ? b.noPlan
     : company.billing === "due" ? formatMessage(b.dueSoon, { date: until })
     : company.billing === "grace" ? formatMessage(b.expired, { date: until, stop: company.stops_on ? shortDay(company.stops_on, locale) : "" })
     : company.billing === "stopped" ? b.stopped : formatMessage(b.paidUntil, { date: until });
-  const tone = company.billing === "active" ? "success" : company.billing === "none" ? "" : company.billing === "due" ? "warning" : "danger";
+  const tone = company.billing_active === false ? "success" : company.billing === "active" ? "success" : company.billing === "none" ? "" : company.billing === "due" ? "warning" : "danger";
   return <p className={"billing-line " + tone}><Icon name="calendar" size={16} /><span>{company.plan && <strong><bdi>{company.plan.name}</bdi> · </strong>}{text}</span></p>;
 }
 
@@ -183,9 +186,10 @@ function SubscriptionPanel({ token, company, done }: { token: string; company: P
   const sub = useApi<Subscription>(`/platform/companies/${company.id}/subscription?r=${round}`, token).data;
   const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
-  async function choose(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const plan = String(new FormData(event.currentTarget).get("plan") ?? ""); setBusy(true); setNotice(null);
-    try { await api(`/platform/companies/${company.id}/plan`, token, { method: "PUT", body: JSON.stringify({ plan_id: plan || null }) }); setNotice({ text: m.emailSettings.saved, error: false }); setRound((value) => value + 1); done(); }
+  // The plan is saved as soon as it is chosen (no button of its own).
+  async function choose(plan: string) {
+    setBusy(true); setNotice(null);
+    try { await api(`/platform/companies/${company.id}/plan`, token, { method: "PUT", body: JSON.stringify({ plan_id: plan || null }) }); setNotice({ text: b.planSaved, error: false }); setRound((value) => value + 1); done(); }
     catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
   }
   async function pay(event: FormEvent<HTMLFormElement>) {
@@ -196,22 +200,32 @@ function SubscriptionPanel({ token, company, done }: { token: string; company: P
       setNotice({ text: formatMessage(b.recorded, { date: shortDay(result.paid_until, locale) }), error: false }); element.reset(); setRound((value) => value + 1); done();
     } catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
   }
+  const billed = sub?.billing_active !== false;
+  async function change(body: { billing_active?: boolean; paid_until?: string }, text: string) {
+    setBusy(true); setNotice(null);
+    try { await api(`/platform/companies/${company.id}/subscription`, token, { method: "PUT", body: JSON.stringify(body) }); setNotice({ text, error: false }); setRound((value) => value + 1); done(); }
+    catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
   return <div className="subscription-panel">
-    <form className="plan-choice" onSubmit={(event) => void choose(event)}>
-      <label>{b.plan}<select name="plan" key={sub?.plan_id ?? "none"} defaultValue={sub?.plan_id ?? ""} disabled={busy}>
+    <label className="checkbox billing-switch"><input type="checkbox" checked={billed} disabled={busy || !sub} onChange={(event) => void change({ billing_active: event.target.checked }, event.target.checked ? b.billingOn : b.billingOff)} /><span><strong>{b.billingActive}</strong><small>{billed ? b.billingActiveHint : b.billingOffHint}</small></span></label>
+    <div className="plan-choice">
+      <label>{b.plan}<select name="plan" key={sub?.plan_id ?? "none"} defaultValue={sub?.plan_id ?? ""} disabled={busy} onChange={(event) => void choose(event.target.value)}>
         <option value="">{b.noPlanOption}</option>
         {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatMessage(b.perMonth, { price: number(plan.price, locale) })}</option>)}
       </select></label>
-      <button type="submit" className="quiet-button" disabled={busy}>{b.savePlanChoice}</button>
-    </form>
-    <form className="payment-form" onSubmit={(event) => void pay(event)}>
+    </div>
+    {billed && sub?.plan_id && <form className="end-date" key={sub.paid_until ?? "none"} onSubmit={(event) => { event.preventDefault(); const value = String(new FormData(event.currentTarget).get("paid_until") ?? ""); if (value) void change({ paid_until: value }, formatMessage(b.endSaved, { date: shortDay(value, locale) })); }}>
+      <label>{b.endsOn}<input name="paid_until" type="date" defaultValue={sub.paid_until ?? ""} required disabled={busy} /></label>
+      <button type="submit" className="quiet-button" disabled={busy}>{b.saveEnd}</button>
+    </form>}
+    {billed && <form className="payment-form" onSubmit={(event) => void pay(event)}>
       <h3>{b.payment}</h3>
       <div className="form-row"><label>{b.amount}<input name="amount" type="number" min={1} max={10000000} step="0.01" required inputMode="decimal" dir="ltr" disabled={busy} /></label>
         <label>{b.months}<select name="months" defaultValue="1" disabled={busy}>{[1, 3, 6, 12].map((count) => <option key={count} value={count}>{formatMessage(b.monthsValue, { count: number(count, locale) })}</option>)}</select></label></div>
       <div className="form-row"><label>{b.paidOn}<input name="paid_on" type="date" defaultValue={today} max={today} required disabled={busy} /></label>
         <label>{b.note}<input name="note" maxLength={200} disabled={busy} /></label></div>
       <button type="submit" disabled={busy}>{b.record}</button>
-    </form>
+    </form>}
     {notice && <p className={"status" + (notice.error ? " error" : "")} role="status">{notice.text}</p>}
     <div className="payment-history"><h3>{b.history}</h3>
       {sub && sub.payments.length === 0 ? <p className="hint">{b.historyNone}</p> : <ul>{(sub?.payments ?? []).slice(0, 5).map((item) => <li key={item.id}>
@@ -264,6 +278,41 @@ function PlanForm({ token, plan, done, cancel }: { token: string; plan: Plan | n
     <p className="hint">{b.unlimitedHint}</p>
     {error && <p className="status error" role="alert">{error}</p>}
     <div className="form-actions"><button type="submit" disabled={busy}>{b.savePlan}</button><button type="button" className="quiet-button" disabled={busy} onClick={cancel}>{m.platform.cancel}</button></div>
+  </form>;
+}
+
+/** The company's names, English and Arabic. The owner's email changes by sending the invite again. */
+function CompanyDetailsPanel({ token, company, done }: { token: string; company: PlatformCompany; done: () => void }) {
+  const { messages: m } = useI18n(); const p = m.platform;
+  const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setNotice(null);
+    try { await api(`/platform/companies/${company.id}/details`, token, { method: "PUT", body: JSON.stringify({ name: String(form.get("name") ?? "").trim(), name_ar: String(form.get("name_ar") ?? "").trim() || null }) }); setNotice({ text: p.detailsSaved, error: false }); window.setTimeout(done, 900); }
+    catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
+  return <form className="branding-panel details-panel" onSubmit={(event) => void save(event)}>
+    <label>{p.name}<input name="name" dir="ltr" required minLength={2} maxLength={120} defaultValue={company.name} disabled={busy} /></label>
+    <label>{p.nameAr}<input name="name_ar" dir="rtl" maxLength={120} defaultValue={company.name_ar ?? ""} disabled={busy} /></label>
+    <p className="hint">{company.owner_pending || !company.owner_email ? p.emailByInvite : p.emailByUsers}</p>
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    <div className="form-actions"><button type="submit" disabled={busy}>{p.saveDetails}</button></div>
+  </form>;
+}
+
+/** Send the company's invite again: to the same address or a corrected one. Only the newest link works. */
+function InviteAgainPanel({ token, company, done }: { token: string; company: PlatformCompany; done: () => void }) {
+  const { messages: m } = useI18n(); const p = m.platform;
+  const [email, setEmail] = useState(company.owner_email ?? ""); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setNotice(null);
+    try { const sent = await api<{ email: string }>(`/platform/companies/${company.id}/invite`, token, { method: "POST", body: JSON.stringify({ email: email.trim() }) }); setNotice({ text: formatMessage(p.inviteSent, { email: sent.email }), error: false }); window.setTimeout(done, 1500); }
+    catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
+  return <form className="branding-panel invite-again-panel" onSubmit={(event) => void send(event)}>
+    <label>{p.inviteEmail}<input type="email" dir="ltr" required value={email} disabled={busy} onChange={(event) => setEmail(event.target.value)} /></label>
+    <p className="hint">{p.inviteAgainHint}</p>
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    <div className="form-actions"><button type="submit" disabled={busy || !email.trim()}>{p.sendInvite}</button></div>
   </form>;
 }
 
@@ -338,7 +387,11 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
     const body: Record<string, unknown> = { color: shownColor };
     if (watermark !== undefined) body.watermark = watermark;
     if (logo !== undefined) body.logo = logo ? { data: logo.data, type: logo.type } : null;
-    try { await api(`/platform/companies/${company.id}/branding`, token, { method: "PUT", body: JSON.stringify(body) }); setNotice({ text: g.saved, error: false }); }
+    try {
+      await api(`/platform/companies/${company.id}/branding`, token, { method: "PUT", body: JSON.stringify(body) }); setNotice({ text: g.saved, error: false });
+      // The portal checks its own company's look again at once (no reload needed).
+      window.dispatchEvent(new Event("relay:look"));
+    }
     catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
   }
   return <div className="branding-panel">

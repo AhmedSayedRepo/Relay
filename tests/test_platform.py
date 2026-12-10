@@ -261,3 +261,43 @@ async def test_the_owners_account_made_later_is_the_platform_owner(
         platform.OWNER_EMAIL_SHA256 = (
             "65af9b9913a360ffb2c8b9232468e2ea739e22dd788e958078fd867a3b7df44a"
         )
+
+
+async def test_an_invite_can_be_sent_again_to_the_same_or_another_email(
+    app, client, auth_headers
+):
+    outbox = await _owner(app)
+    added = await client.post(
+        "/api/v1/platform/companies",
+        headers=auth_headers,
+        json={"name": "Late Shop", "owner_email": "first@late.eg"},
+    )
+    company = added.json()["id"]
+    first = outbox.token("first@late.eg")
+    again = await client.post(
+        f"/api/v1/platform/companies/{company}/invite", headers=auth_headers, json={}
+    )
+    assert again.json() == {"email": "first@late.eg"}
+    second = outbox.token("first@late.eg")
+    assert second != first
+    # Only the newest link works.
+    assert (await client.get(f"/api/v1/invites/{first}")).status_code != 200
+    other = await client.post(
+        f"/api/v1/platform/companies/{company}/invite",
+        headers=auth_headers,
+        json={"email": "Boss@Late.eg"},
+    )
+    assert other.json() == {"email": "boss@late.eg"}
+    assert (await client.get(f"/api/v1/invites/{second}")).status_code != 200
+    newest = outbox.token("boss@late.eg")
+    designed = next(item for item in reversed(outbox.sent) if item.to == "boss@late.eg")
+    assert designed.html and newest in designed.html and "افتح الدعوة" in designed.html
+    joined = await client.post(
+        f"/api/v1/invites/{newest}/accept", json={"password": PASSWORD}
+    )
+    assert joined.status_code in (200, 204), joined.text
+    # Nothing left waiting: an address is needed now.
+    empty = await client.post(
+        f"/api/v1/platform/companies/{company}/invite", headers=auth_headers, json={}
+    )
+    assert empty.status_code == 422

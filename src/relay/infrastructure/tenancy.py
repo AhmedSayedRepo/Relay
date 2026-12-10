@@ -50,6 +50,7 @@ from sqlalchemy import (
     literal,
     select,
     text,
+    true,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
@@ -116,6 +117,11 @@ class TenantRow(Base):
         String(8), nullable=False, default="shift", server_default="shift"
     )
     day_ends_at: Mapped[str | None] = mapped_column(String(5))
+    # Off: the subscription runs with no end date and no payments (the
+    # platform owner's choice, e.g. a trial or a partner).
+    billing_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     # The language the portal opens in for its staff ("ar" or "en").
     default_language: Mapped[str] = mapped_column(
         String(2), nullable=False, default="ar", server_default="ar"

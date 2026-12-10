@@ -140,8 +140,17 @@ async def email_brand(
     return Brand(
         name=tenant.name_ar or tenant.name,
         color=readable(row.color) if row.color else None,
-        logo_url=(public_url or "").rstrip("/") + path if path and public_url else None,
+        logo_url=site_root(public_url) + path if path and public_url else None,
     )
+
+
+def site_root(public_url: str | None) -> str:
+    """The server's own address from the portal's public URL, which ends in
+    /operator (the logo is served under /api/v1, not under the portal)."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(public_url or "")
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
 
 
 async def device_branding(

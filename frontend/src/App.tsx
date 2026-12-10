@@ -16,13 +16,13 @@ import { RoleContext, can, type Access, type Role } from "./role";
 import { Users } from "./users";
 import { PlatformPage } from "./platform";
 import { chooseCompany, currentCompany, type Company } from "./company";
-import { applyBranding, type Branding } from "./branding";
+import { applyBranding, rememberLook, savedLook, type Branding } from "./branding";
 import { useI18n } from "./i18n";
 
 export default function App() {
   const [token, setToken] = useState("");
   const [resuming, setResuming] = useState(wasSignedIn);
-  const [role, setRole] = useState<Access>({ role: "ADMIN", granted: [] }); const [logo, setLogo] = useState<string | null>(null); const [watermark, setWatermark] = useState(true); const [byDay, setByDay] = useState<{ endsAt: string } | null>(null);
+  const [role, setRole] = useState<Access>({ role: "ADMIN", granted: [] }); const [logo, setLogo] = useState<string | null>(() => savedLook()?.logo ?? null); const [watermark, setWatermark] = useState(() => savedLook()?.watermark ?? true); const [byDay, setByDay] = useState<{ endsAt: string } | null>(null);
   useSessionKeepAlive(token, setToken); const { applyCompanyLanguage } = useI18n();
   useEffect(() => {
     // A reload keeps the operator signed in through the httpOnly session cookie.
@@ -38,20 +38,29 @@ export default function App() {
     return () => { live = false; };
   }, []);
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      // Signed out: Relay's own look, and none kept for the next person.
+      if (!resuming) { applyBranding(null); rememberLook(null); }
+      return;
+    }
     let live = true;
     api<{ role?: Role; granted?: string[]; email?: string; platform_admin?: boolean; companies?: Company[]; company_id?: string | null }>("/auth/me", token).then((user) => { if (live && user.role) setRole({ role: user.role, granted: Array.isArray(user.granted) ? user.granted : [], email: typeof user.email === "string" ? user.email : undefined, platform: user.platform_admin === true, companies: Array.isArray(user.companies) ? user.companies : [], company: user.company_id ?? null }); }).catch((failure) => {
       // A company remembered from another account, or left since: start over with the first.
       if (live && failure instanceof ApiError && failure.status === 403 && currentCompany()) { chooseCompany(null); window.location.reload(); }
     });
-    api<Branding>("/branding", token).then((look) => { if (!live) return; applyBranding(look.color); setLogo(look.logo_url); setWatermark(look.watermark !== false); }).catch(() => undefined);
+    const loadLook = () => api<Branding>("/branding", token).then((look) => { if (!live) return; applyBranding(look.color); setLogo(look.logo_url); setWatermark(look.watermark !== false); rememberLook(look.color || look.logo_url ? { color: look.color, logo: look.logo_url, watermark: look.watermark !== false } : null); }).catch(() => undefined);
+    void loadLook();
+    // A look changed meanwhile (on the Platform page, elsewhere) shows on coming back to the page.
+    const onShow = () => { if (document.visibilityState === "visible") void loadLook(); };
+    document.addEventListener("visibilitychange", onShow); window.addEventListener("relay:look", loadLook);
     // How the company works: shifts, or by date (one day per branch, closed by itself).
     api<{ period_mode?: string; day_ends_at?: string | null; language?: string }>("/company/settings", token).then((settings) => {
       if (!live) return;
       setByDay(settings.period_mode === "day" ? { endsAt: settings.day_ends_at || "00:00" } : null);
       if (settings.language === "ar" || settings.language === "en") applyCompanyLanguage(settings.language);
     }).catch(() => undefined);
-    return () => { live = false; applyBranding(null); };
+    // No reset here: a renewed sign-in keeps the look (no flash); signing out resets it above.
+    return () => { live = false; document.removeEventListener("visibilitychange", onShow); window.removeEventListener("relay:look", loadLook); };
     // Fetched once per sign-in; a language change must not fetch again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);

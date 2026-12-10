@@ -20,6 +20,8 @@ class OutgoingEmail:
     to: str
     subject: str
     body: str = field(repr=False)
+    # A designed HTML version; none: the plain text in a simple layout.
+    html: str | None = field(default=None, repr=False)
 
 
 class RecoveryRepository(Protocol):
