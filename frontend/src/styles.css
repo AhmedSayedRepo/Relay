@@ -1325,3 +1325,15 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 .report-schedule .checkbox small { color: var(--muted); font-weight: 500; font-size: .85rem; line-height: 1.45; }
 .report-schedule .daily-options { display: grid; gap: .8rem; padding-inline-start: 1.8rem; }
 .report-schedule .daily-options input[type="time"] { max-width: 9rem; }
+.watermark-pick { align-items: flex-start; min-height: 0; margin: 0; gap: .65rem; }
+.watermark-pick input { margin-block-start: .2rem; }
+.watermark-pick span { display: grid; gap: .15rem; }
+.watermark-pick small { color: var(--muted); font-weight: 500; font-size: .85rem; line-height: 1.45; }
+.watermark-pick strong { font-size: .98rem; }
+/* Logo buttons side by side, the same height and on one line. */
+.logo-pick > label.button-link, .logo-pick > button { margin: 0; min-height: 2.75rem; padding-block: 0; padding-inline: 1.1rem; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; font-size: .95rem; }
+/* A company card's actions: two even columns. */
+.company-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.company-actions > button { width: 100%; margin: 0; }
+/* The version: white and bold on a dark pill, readable on every company colour. */
+.signal-mark .app-version { color: #fff; font-weight: 800; font-size: .78rem; letter-spacing: .02em; padding: .2rem .65rem; border-radius: 999px; background: rgba(0,0,0,.24); }

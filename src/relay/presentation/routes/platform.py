@@ -460,12 +460,15 @@ class BrandingBody(InputModel):
     color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     # Left out: the logo stays; null: no logo.
     logo: LogoUpload | None = None
+    # The logo as a faint watermark on the portal's pages; left out: as is.
+    watermark: bool | None = None
 
 
 def _branding_view(company_id: UUID, row: BrandingRow | None) -> dict[str, Any]:
     return {
         "color": row.color if row else None,
         "logo_url": logo_path(company_id, row),
+        "watermark": row.watermark if row and row.watermark is not None else True,
     }
 
 
@@ -498,6 +501,7 @@ async def put_company_branding(
         logo_type=body.logo.type if body.logo else None,
         keep_logo=keep,
         by=owner.id,
+        watermark=body.watermark,
     )
     await uow.commit()
     return _branding_view(company_id, row)
@@ -554,7 +558,7 @@ async def my_branding(uow: Uow) -> dict[str, Any]:
 
     company_id = current_tenant(uow.session)
     if company_id is None:
-        return {"color": None, "logo_url": None}
+        return {"color": None, "logo_url": None, "watermark": True}
     return _branding_view(company_id, await uow.session.get(BrandingRow, company_id))
 
 

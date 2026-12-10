@@ -290,7 +290,7 @@ export const en = {
   },
   branding: {
     look: "Look", logo: "Logo", logoHint: "Any PNG, JPG or WebP picture. It is fitted whole, centred in a white 1024×1024 square, and you see the preview before saving. Its longer side must be at least 512 pixels.", upload: "Choose a logo", remove: "Remove logo",
-    color: "Main colour", colorHint: "Made darker if needed so white text stays readable.", reset: "Back to Relay's own colour", custom: "Any other colour", preview: "Preview", button: "Button",
+    color: "Main colour", colorHint: "Made darker if needed so white text stays readable.", reset: "Back to Relay's own colour", custom: "Any other colour", watermark: "Show the logo as a watermark", watermarkHint: "The logo, faint and large, in the middle of every page of the portal and the Operator app.", preview: "Preview", button: "Button",
     save: "Save look", saved: "Look saved.", tooBig: "The picture is larger than 10 MB.", tooSmall: "The picture is too small: its longer side must be at least 512 pixels.", unreadable: "This picture could not be read. Try another one.", wrongType: "The logo must be PNG, JPG or WebP.", poweredBy: "on Relay",
   },
   companySettings: {

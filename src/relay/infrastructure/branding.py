@@ -13,7 +13,7 @@ import re
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, LargeBinary, String, Uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, LargeBinary, String, Uuid, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,6 +41,10 @@ class BrandingRow(Base):
     logo_type: Mapped[str | None] = mapped_column(String(20))
     # Changes with each new logo, so browsers and emails fetch the new one.
     logo_version: Mapped[str | None] = mapped_column(String(16))
+    # The logo, faint, in the middle of every portal page (when there is one).
+    watermark: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -76,6 +80,7 @@ async def save_branding(
     logo_type: str | None,
     keep_logo: bool,
     by: UUID | None,
+    watermark: bool | None = None,
 ) -> BrandingRow:
     row = await session.get(BrandingRow, company)
     if row is None:
@@ -85,6 +90,10 @@ async def save_branding(
     if not keep_logo:
         row.logo, row.logo_type = logo, logo_type if logo else None
         row.logo_version = hashlib.sha256(logo).hexdigest()[:16] if logo else None
+    if watermark is not None:
+        row.watermark = watermark
+    elif row.watermark is None:
+        row.watermark = True
     row.updated_at, row.updated_by = datetime.now(UTC), by
     await session.flush()
     return row

@@ -1,7 +1,7 @@
 /** A company's look in the portal: its logo and one main colour. The colour
  * is made dark enough for white text (and darker still in dark mode), so any
  * colour the platform owner picks stays readable. */
-export type Branding = { color: string | null; logo_url: string | null };
+export type Branding = { color: string | null; logo_url: string | null; watermark?: boolean };
 
 type Rgb = [number, number, number];
 const hex = (value: string): Rgb | null => {
