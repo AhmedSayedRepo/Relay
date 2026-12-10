@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -22,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -37,6 +40,19 @@ class MainActivity : FragmentActivity() {
     private lateinit var offlineTitle: TextView
     private lateinit var offlineBody: TextView
     private val portal: Uri = (BuildConfig.RELAY_BASE_URL + "operator/").toUri()
+
+    // A page's file input (the company logo): WebViews open no picker by
+    // themselves, so the system's file picker is opened here and its
+    // answer handed back to the page.
+    private var pendingFiles: ValueCallback<Array<Uri>>? = null
+    private val pickFiles = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        pendingFiles?.onReceiveValue(
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        )
+        pendingFiles = null
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +73,7 @@ class MainActivity : FragmentActivity() {
             addJavascriptInterface(FileBridge(this@MainActivity), "RelayAndroid")
             addJavascriptInterface(FingerprintLogin(this@MainActivity, this), "RelayAuth")
             webViewClient = PortalClient()
+            webChromeClient = PortalChrome()
         }
         CookieManager.getInstance().setAcceptCookie(true)
         refresh = SideSwipeRefresh(this).apply {
@@ -94,6 +111,25 @@ class MainActivity : FragmentActivity() {
             web.loadUrl(portal.toString())
         }
         if (savedInstanceState == null) UpdateCheck.run(this)
+    }
+
+    private inner class PortalChrome : WebChromeClient() {
+        override fun onShowFileChooser(
+            view: WebView,
+            callback: ValueCallback<Array<Uri>>,
+            params: FileChooserParams
+        ): Boolean {
+            // One picker at a time: an earlier one left open gets no file.
+            pendingFiles?.onReceiveValue(null)
+            pendingFiles = callback
+            return try {
+                pickFiles.launch(params.createIntent())
+                true
+            } catch (error: ActivityNotFoundException) {
+                pendingFiles = null
+                false
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
