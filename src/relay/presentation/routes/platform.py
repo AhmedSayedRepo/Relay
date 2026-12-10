@@ -162,6 +162,51 @@ async def add_company(
     return {"id": str(company.id)}
 
 
+class InviteAgain(InputModel):
+    # Left out: the address of the invite still waiting.
+    email: EmailStr | None = None
+
+
+@router.post("/companies/{company_id}/invite")
+async def invite_again(
+    company_id: UUID,
+    body: InviteAgain,
+    request: Request,
+    uow: Uow,
+    owner: Owner,
+    background: BackgroundTasks,
+) -> dict[str, str]:
+    """Send the company's invite again, to the same or another address. Only
+    the newest link works: earlier ones still waiting stop at once."""
+    from relay.infrastructure.platform import InviteRow
+
+    company = await _company(uow, company_id)
+    mailer = await _mailer(request, uow)
+    if mailer is None:
+        raise Conflict("Set up the platform email first.")
+    now = datetime.now(UTC)
+    waiting = list(
+        await uow.session.scalars(
+            select(InviteRow)
+            .where(
+                InviteRow.tenant_id == company_id,
+                InviteRow.accepted_at.is_(None),
+                InviteRow.expires_at > now,
+            )
+            .order_by(InviteRow.created_at.desc())
+        )
+    )
+    email = str(body.email).strip().lower() if body.email else None
+    if email is None:
+        if not waiting:
+            raise HTTPException(422, "Write the email to invite.")
+        email = waiting[0].email
+    for row in waiting:
+        row.expires_at = now
+    await _invite(request, uow, background, company, email, owner.id, mailer)
+    return {"email": email}
+
+
 @router.patch("/companies/{company_id}")
 async def change_company(
     company_id: UUID, body: CompanyStatus, uow: Uow, owner: Owner

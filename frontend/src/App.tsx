@@ -48,7 +48,7 @@ export default function App() {
       // A company remembered from another account, or left since: start over with the first.
       if (live && failure instanceof ApiError && failure.status === 403 && currentCompany()) { chooseCompany(null); window.location.reload(); }
     });
-    api<Branding>("/branding", token).then((look) => { if (!live) return; applyBranding(look.color); setLogo(look.logo_url); setWatermark(look.watermark !== false); rememberLook({ color: look.color, logo: look.logo_url, watermark: look.watermark !== false }); }).catch(() => undefined);
+    api<Branding>("/branding", token).then((look) => { if (!live) return; applyBranding(look.color); setLogo(look.logo_url); setWatermark(look.watermark !== false); rememberLook(look.color || look.logo_url ? { color: look.color, logo: look.logo_url, watermark: look.watermark !== false } : null); }).catch(() => undefined);
     // How the company works: shifts, or by date (one day per branch, closed by itself).
     api<{ period_mode?: string; day_ends_at?: string | null; language?: string }>("/company/settings", token).then((settings) => {
       if (!live) return;

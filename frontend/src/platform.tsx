@@ -76,7 +76,7 @@ function Companies({ token, items, loading, error, reload }: { token: string; it
         <div><dt>{p.users}</dt><dd>{number(company.users, locale)}</dd></div>
         <div><dt>{p.receipts}</dt><dd>{number(company.receipts_month, locale)}</dd></div>
       </dl>
-      <p className="company-meta"><span>{p.owner_}: <bdi dir="ltr">{company.owner_email ?? "—"}</bdi>{company.owner_pending && <em> · {p.invited}</em>}</span>
+      <p className="company-meta"><span>{p.owner_}: <bdi dir="ltr">{company.owner_email ?? "—"}</bdi>{company.owner_pending && <em> · {p.invited}</em>}{(company.owner_pending || !company.owner_email) && <> · <button type="button" className="text-button invite-again" aria-expanded={open === "inv:" + company.id} onClick={() => setOpen(open === "inv:" + company.id ? "" : "inv:" + company.id)}>{p.inviteAgain}</button></>}</span>
         <span>{company.last_activity ? formatMessage(p.lastActive, { time: when(company.last_activity, locale) }) : p.never}</span></p>
       <BillingLine company={company} />
       <div className="company-actions"><button type="button" className="quiet-button" aria-expanded={open === company.id} onClick={() => setOpen(open === company.id ? "" : company.id)}>{m.billing.subscription}</button>
@@ -86,6 +86,7 @@ function Companies({ token, items, loading, error, reload }: { token: string; it
       {open === company.id && <SubscriptionPanel token={token} company={company} done={reload} />}
       {open === "look:" + company.id && <BrandingPanel token={token} company={company} />}
       {open === "set:" + company.id && <CompanySettingsPanel token={token} company={company} />}
+      {open === "inv:" + company.id && <InviteAgainPanel token={token} company={company} done={() => { setOpen(""); reload(); }} />}
     </li>)}</ul>
   </>;
 }
@@ -183,9 +184,10 @@ function SubscriptionPanel({ token, company, done }: { token: string; company: P
   const sub = useApi<Subscription>(`/platform/companies/${company.id}/subscription?r=${round}`, token).data;
   const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
-  async function choose(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const plan = String(new FormData(event.currentTarget).get("plan") ?? ""); setBusy(true); setNotice(null);
-    try { await api(`/platform/companies/${company.id}/plan`, token, { method: "PUT", body: JSON.stringify({ plan_id: plan || null }) }); setNotice({ text: m.emailSettings.saved, error: false }); setRound((value) => value + 1); done(); }
+  // The plan is saved as soon as it is chosen (no button of its own).
+  async function choose(plan: string) {
+    setBusy(true); setNotice(null);
+    try { await api(`/platform/companies/${company.id}/plan`, token, { method: "PUT", body: JSON.stringify({ plan_id: plan || null }) }); setNotice({ text: b.planSaved, error: false }); setRound((value) => value + 1); done(); }
     catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
   }
   async function pay(event: FormEvent<HTMLFormElement>) {
@@ -197,13 +199,12 @@ function SubscriptionPanel({ token, company, done }: { token: string; company: P
     } catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
   }
   return <div className="subscription-panel">
-    <form className="plan-choice" onSubmit={(event) => void choose(event)}>
-      <label>{b.plan}<select name="plan" key={sub?.plan_id ?? "none"} defaultValue={sub?.plan_id ?? ""} disabled={busy}>
+    <div className="plan-choice">
+      <label>{b.plan}<select name="plan" key={sub?.plan_id ?? "none"} defaultValue={sub?.plan_id ?? ""} disabled={busy} onChange={(event) => void choose(event.target.value)}>
         <option value="">{b.noPlanOption}</option>
         {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatMessage(b.perMonth, { price: number(plan.price, locale) })}</option>)}
       </select></label>
-      <button type="submit" className="quiet-button" disabled={busy}>{b.savePlanChoice}</button>
-    </form>
+    </div>
     <form className="payment-form" onSubmit={(event) => void pay(event)}>
       <h3>{b.payment}</h3>
       <div className="form-row"><label>{b.amount}<input name="amount" type="number" min={1} max={10000000} step="0.01" required inputMode="decimal" dir="ltr" disabled={busy} /></label>
@@ -264,6 +265,23 @@ function PlanForm({ token, plan, done, cancel }: { token: string; plan: Plan | n
     <p className="hint">{b.unlimitedHint}</p>
     {error && <p className="status error" role="alert">{error}</p>}
     <div className="form-actions"><button type="submit" disabled={busy}>{b.savePlan}</button><button type="button" className="quiet-button" disabled={busy} onClick={cancel}>{m.platform.cancel}</button></div>
+  </form>;
+}
+
+/** Send the company's invite again: to the same address or a corrected one. Only the newest link works. */
+function InviteAgainPanel({ token, company, done }: { token: string; company: PlatformCompany; done: () => void }) {
+  const { messages: m } = useI18n(); const p = m.platform;
+  const [email, setEmail] = useState(company.owner_email ?? ""); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setNotice(null);
+    try { const sent = await api<{ email: string }>(`/platform/companies/${company.id}/invite`, token, { method: "POST", body: JSON.stringify({ email: email.trim() }) }); setNotice({ text: formatMessage(p.inviteSent, { email: sent.email }), error: false }); window.setTimeout(done, 1500); }
+    catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
+  }
+  return <form className="branding-panel invite-again-panel" onSubmit={(event) => void send(event)}>
+    <label>{p.inviteEmail}<input type="email" dir="ltr" required value={email} disabled={busy} onChange={(event) => setEmail(event.target.value)} /></label>
+    <p className="hint">{p.inviteAgainHint}</p>
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    <div className="form-actions"><button type="submit" disabled={busy || !email.trim()}>{p.sendInvite}</button></div>
   </form>;
 }
 
