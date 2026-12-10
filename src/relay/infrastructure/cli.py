@@ -1810,6 +1810,7 @@ async def auto_confirm(
         }
 
     status_of = {row[0]: row[4] for row in rows}
+    device_of = {row[0]: row[1] for row in rows}
     arrived = {row[0]: row[6] for row in rows}
 
     # Every receipt of the day, confirmed or waiting, for the repeat check.
@@ -2011,6 +2012,40 @@ async def auto_confirm(
             )
         )
 
+    async def same_photo(candidate_id: UUID, other_id: UUID, resolution: Any) -> bool:
+        """This receipt's image is the other's photo saved again in another
+        quality (see same_picture). Worked out once per pair, then noted."""
+        from relay.infrastructure.same_picture import same_picture
+
+        noted = resolution.get("same_photo") if isinstance(resolution, dict) else None
+        if isinstance(noted, dict) and noted.get("with") == str(other_id):
+            return bool(noted.get("same"))
+        async with database.session() as session:
+            found = await session.execute(
+                select(ReceiptCandidateRow.id, BinaryObjectRow.storage_key)
+                .join(
+                    BinaryObjectRow, BinaryObjectRow.id == ReceiptCandidateRow.object_id
+                )
+                .where(ReceiptCandidateRow.id.in_((candidate_id, other_id)))
+            )
+            keys: dict[UUID, str] = {row[0]: row[1] for row in found}
+        try:
+            pictures = [
+                storage.read(keys[candidate_id], MAX_IMAGE_BYTES),
+                storage.read(keys[other_id], MAX_IMAGE_BYTES),
+            ]
+        except Exception:  # noqa: BLE001 - an image gone: a person compares
+            return False
+        same = await asyncio.to_thread(same_picture, *pictures)
+        await _tag(
+            database,
+            candidate_id,
+            "same_photo",
+            {"with": str(other_id), "same": same},
+            touch=False,
+        )
+        return same
+
     used: set[UUID] = set()
 
     async def waiting(candidate_id: UUID, resolution: Any, reason: str) -> None:
@@ -2187,13 +2222,25 @@ async def auto_confirm(
             if isinstance(resolution.get("repeat_cleared"), dict)
             else repeated(candidate_id, day, mine)
         )
+        if (
+            repeat is not None
+            and repeat[0] != "reference"
+            and status_of.get(repeat[1]) == ReviewStatus.AUTO_ACCEPTED.value
+            and device_of.get(repeat[1]) == device_id
+            and await same_photo(candidate_id, repeat[1], resolution)
+        ):
+            # Same amount, and on the same phone the very photo of a confirmed
+            # receipt saved again (compressed and full size, as WhatsApp does):
+            # one payment, rejected below as its copy, whatever bank SMS is
+            # still free.
+            repeat = ("image", repeat[1])
         same = (
             None
             # A pending transfer's SMS can come up to two days later; a
-            # same-reference copy keeps its own rule below.
+            # same-reference (or same-photo) copy keeps its own rule below.
             if isinstance(resolution.get("repeat_cleared"), dict)
             or is_pending
-            or (repeat is not None and repeat[0] == "reference")
+            or (repeat is not None and repeat[0] in ("reference", "image"))
             else same_payment(candidate_id, day, mine, core)
         )
         if same is not None and not await bank_phones_connected(
@@ -2237,15 +2284,14 @@ async def auto_confirm(
         # the copies wait in Review, shown side by side with it.
         if repeat is not None:
             kind, other_id = repeat
+            confirmed = status_of.get(other_id) == ReviewStatus.AUTO_ACCEPTED.value
             tag = {"day": day, "kind": kind, "with": str(other_id)}
             if _without_at(previous) != tag:
                 await _tag(database, candidate_id, "possible_repeat", tag)
-            if (
-                kind == "reference"
-                and status_of.get(other_id) == ReviewStatus.AUTO_ACCEPTED.value
-            ):
-                # Same reference and amount as a confirmed receipt: the same
-                # transfer sent again. Rejected as its copy, no Review.
+            if kind in ("reference", "image") and confirmed:
+                # Same reference (or the same photo) and amount as a confirmed
+                # receipt: the same transfer sent again. Rejected as its copy,
+                # no Review.
                 from relay.infrastructure.copies import reject_copies
 
                 async with database.session() as session:

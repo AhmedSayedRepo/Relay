@@ -112,6 +112,8 @@ describe("Sprint 7 operator experience", () => {
     expect(screen.getByText("IPN-123/A").closest("bdi")).toHaveAttribute("dir", "ltr");
     expect(screen.getByText(/2,501/).closest("bdi")).toHaveAttribute("dir", "ltr");
     expect(screen.getByText("أحمد علي")).toBeInTheDocument();
+    // When it reached the phone shows the seconds: copies come seconds apart.
+    expect(screen.getByText(new Date("2026-09-06T12:02:00Z").toLocaleString("en", { dateStyle: "medium", timeStyle: "medium" }))).toBeInTheDocument();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "IPN-123" } }); fireEvent.change(screen.getByLabelText("Search in"), { target: { value: "reference" } });
     // The filters live in the Filters menu now; each one shows as a chip.
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
