@@ -147,6 +147,7 @@ export const en = {
   },
   review: { openDuplicates: "Compare duplicate groups side by side", categories: { label: "Review categories", all: "All", ready: "Ready to confirm", missing: "Missing details", duplicate: "Possible duplicate", done: "Done (details missing)", in_progress: "In progress", hints: { done: "Every field left was marked unavailable. These still count as training examples; they stay out of final reports because a critical detail is missing.", ready: "Every field has one suggested value: check it against the image and Confirm.", missing: "Some fields have no suggestion, usually because the receipt hides its details. Mark those Unavailable or type the value.", duplicate: "Another waiting receipt suggests the same reference. Check whether it is the same transfer before confirming.", in_progress: "Some fields are already decided; finish the rest." } },  needsReview: "Needs review", oldestHint: "Start with the oldest item and compare the receipt with the extracted values." },
   processing: {
+    image: "Image", showImage: "Show image", hideImage: "Hide image",
     failure: "Safe reason", attempts: "Attempts", nextAttempt: "Next attempt", action: "Action", retry: "Retry processing",
     noAction: "No retry", retryAvailable: "Retry available", retryQueued: "The job is queued for one bounded retry.",
     retryFailed: "Retry could not be requested.", help: "Understand processing states", object: "Object",
@@ -360,6 +361,8 @@ export const en = {
   failures: {
     OCR_TIMEOUT: "OCR took longer than the safe limit.", OCR_FAILED: "OCR could not read the image.", INTERNAL_ERROR: "Processing stopped because of an internal error.",
     RESOURCE_LIMIT: "The image exceeded a safe processing limit.", default: "Processing stopped with a safe failure category.",
+    UNSUPPORTED_IMAGE: "The image is missing or of a type that is not supported.", IMAGE_DECODE_FAILED: "The image is damaged and does not open.", OCR_EMPTY: "No text was read in the image (it may not be a receipt, or not clear).",
+    OCR_LANGUAGE_UNAVAILABLE: "The reading language is not available on the server.", UNKNOWN_RECEIPT: "An unknown receipt layout.", PARSER_FAILED: "The receipt was read but its details were not understood (or the reader version changed).", VALIDATION_FAILED: "The details read do not make sense (a wrong amount or date).",
   },
   feedback: {
     delete: "Delete", reject: "Reject", rejectAnyway: "Reject anyway", keepIt: "Keep it", setPassword: "Set password", newPassword: "New password", saved: "Saved.", copyRejected: "Rejected as a copy.", notCopy: "Kept: not a copy.", smsUsed: "Bank SMS linked to this receipt.", smsFound: "Confirmed by the bank SMS.", smsNotFound: "No bank SMS confirms this receipt yet.", smsRechecked: "Checked again for a bank SMS.", smsCleared: "SMS link removed.", deviceDeleted: "Device deleted.", deviceDisabled: "Device disabled.", deviceEnabled: "Device turned back on.", confirmed: "Receipt confirmed.", rejected: "Receipt rejected.",

@@ -1386,3 +1386,7 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
 /* The arrow points onward: left in Arabic, right in English. */
 [dir="ltr"] .pulse-link dd svg { transform: scaleX(-1); }
 [dir="rtl"] .pulse-link dd svg { transform: none; }
+/* Processing: the picture of a job, above the table. */
+.job-image-panel { display: grid; gap: .6rem; margin-bottom: 1rem; }
+.job-image-panel .section-heading { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.job-image-panel .receipt-image { max-height: 32rem; width: auto; max-width: 100%; display: block; margin-inline: auto; }
