@@ -5,6 +5,11 @@ import { I18nProvider } from "./i18n";
 import { ThemeProvider } from "./preferences";
 import { ToastProvider } from "./components/Feedback";
 import "./styles.css";
+import { applyBranding, savedLook } from "./branding";
+
+// The company's colour from the last visit, before anything draws (no flash
+// of Relay's own colours on a reload); the portal checks it again at once.
+applyBranding(savedLook()?.color ?? null);
 
 // Inside the Relay Operator phone app: app-like chrome (no browser assumptions).
 if (navigator.userAgent.includes("RelayOperator")) document.documentElement.classList.add("in-app");

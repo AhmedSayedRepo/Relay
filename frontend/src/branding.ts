@@ -82,3 +82,21 @@ export async function fitLogo(file: Blob): Promise<{ blob: Blob; type: string } 
     return "unreadable";
   } catch { return "unreadable"; } finally { URL.revokeObjectURL(url); }
 }
+
+/** The last company look seen on this device, applied before the page draws so
+ * a reload never flashes Relay's own colours first. */
+export type SavedLook = { color: string | null; logo: string | null; watermark: boolean };
+const LOOK_KEY = "relay.look";
+
+export function savedLook(): SavedLook | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "null");
+    if (!value || typeof value !== "object") return null;
+    const look = value as Partial<SavedLook>;
+    return { color: typeof look.color === "string" ? look.color : null, logo: typeof look.logo === "string" ? look.logo : null, watermark: look.watermark !== false };
+  } catch { return null; }
+}
+
+export function rememberLook(look: SavedLook | null) {
+  try { if (look) localStorage.setItem(LOOK_KEY, JSON.stringify(look)); else localStorage.removeItem(LOOK_KEY); } catch { /* private mode */ }
+}
