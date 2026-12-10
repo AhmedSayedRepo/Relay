@@ -164,16 +164,17 @@ describe("Sprint 7 operator experience", () => {
     expect(await screen.findByText(/deterministic link remains preserved/i)).toBeInTheDocument();
   });
 
-  it("offers retry only for eligible bounded transient failures", async () => {
+  it("offers reading again for any failed image, up to five attempts", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
       if (String(request).endsWith("/retry") && init?.method === "POST") return json({ id: "job-1", status: "PENDING" });
-      return json({ items: [{ id: "job-1", status: "FAILED", failure_code: "OCR_TIMEOUT", attempt_count: 3, max_attempts: 5, next_attempt_at: "2026-09-07T00:00:00Z", object_id: "one" }, { id: "job-2", status: "FAILED", failure_code: "RESOURCE_LIMIT", attempt_count: 1, max_attempts: 3, next_attempt_at: "2026-09-07T00:00:00Z", object_id: "two" }], has_more: false });
+      return json({ items: [{ id: "job-1", status: "FAILED", failure_code: "OCR_TIMEOUT", attempt_count: 3, max_attempts: 5, next_attempt_at: "2026-09-07T00:00:00Z", object_id: "one" }, { id: "job-2", status: "FAILED", failure_code: "OCR_EMPTY", attempt_count: 5, max_attempts: 5, next_attempt_at: "2026-09-07T00:00:00Z", object_id: "two" }], has_more: false });
     });
     renderRelay(<ProcessingQueue token="token" />);
-    const retry = await screen.findByRole("button", { name: "Retry processing" });
+    const retry = await screen.findByRole("button", { name: "Read again" });
+    expect(screen.getAllByRole("button", { name: "Read again" })).toHaveLength(1);
     expect(screen.getAllByText("No retry")).toHaveLength(1);
     fireEvent.click(retry);
-    expect(await screen.findByText(/queued for one bounded retry/i)).toBeInTheDocument();
+    expect(await screen.findByText(/read again within a minute/i)).toBeInTheDocument();
   });
 
   it("downloads a filtered export and translates device configuration without secrets", async () => {

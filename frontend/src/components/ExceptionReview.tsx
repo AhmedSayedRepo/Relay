@@ -174,7 +174,7 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     catch { setMessage(m.exceptions.failed); inFlight.current = false; setBusy(false); }
   }
   const resolved = Object.entries(evidence.fields).filter(([, field]) => field.state === "RESOLVED");
-  return <article className="panel wide exception-review"><h2>{m.exceptions.title}</h2><StatusBadge value={evidence.state} /><p className="hint">{m.exceptions.safety}</p>{message && <p role="alert" className="status error">{message}</p>}
+  return <article className="panel wide exception-review"><h2>{m.exceptions.title}</h2><StatusBadge value={evidence.state} /><p className="hint">{m.exceptions.safety}</p>{unreadable(receipt) && <p className="status">{m.exceptions.unreadable}</p>}{message && <p role="alert" className="status error">{message}</p>}
     {typeof receipt.updated_at !== "string" && <p role="alert">{m.exceptions.failed}</p>}
     {open.length > 0 && <div className="exception-actions decide-all"><button type="button" className="confirm-button" disabled={busy || typeof receipt.updated_at !== "string" || missing.length > 0} onClick={() => void confirmAll()}>{m.exceptions.confirmAll}</button><button type="button" className="danger-button" disabled={busy || typeof receipt.updated_at !== "string"} onClick={() => void submit(undefined, "REJECT", null)}>{m.exceptions.rejectReceipt}</button>{missing.length > 0 && <p className="hint">{m.exceptions.confirmAllNeeds.replace("{fields}", missing.join(locale === "ar" ? "، " : ", "))}</p>}</div>}
     {evidence.state === "NEEDS_REVIEW" && !evidence.blocking_fields.includes("amount") && <AmountFix amount={String(evidence.fields.amount?.value || "")} busy={busy || typeof receipt.updated_at !== "string"} submit={(value) => void submit("amount", "CORRECT", value)} />}
@@ -182,4 +182,10 @@ export function ExceptionReview({ receipt, evidence, token, reload, focus }: { r
     <details><summary>{m.exceptions.resolved}</summary><dl className="fact-list">{resolved.map(([name, field]) => <div key={name}><dt>{(m.exceptions.fields as Record<string, string>)[name] || name}</dt><dd><Bidi>{field.value || "—"}</Bidi></dd></div>)}</dl></details>
     <div className="exception-actions"><button type="button" disabled={busy || typeof receipt.updated_at !== "string"} onClick={() => void submit(undefined, "REJECT", null)}>{m.detail.reject}</button><button type="button" disabled={busy} onClick={() => void next()}>{m.common.next}</button></div>
   {dialog}</article>;
+}
+
+/** Nothing at all could be read from the image: a person types its details. */
+function unreadable(receipt: Transaction): boolean {
+  const machine = receipt.machine_result; const evidence = machine && typeof machine === "object" ? (machine as Record<string, unknown>).classification_evidence : null;
+  return Array.isArray(evidence) && evidence.includes("unreadable_image");
 }

@@ -87,6 +87,14 @@ describe("Exception-only evidence review", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json(receipt));
     mount(); expect(await screen.findByRole("button", { name: "تأكيد" })).toBeEnabled(); expect(screen.getByRole("button", { name: "غير متاح" })).toBeVisible(); expect(document.documentElement).toHaveAttribute("dir", "rtl"); expect(document.documentElement.dataset.theme).toBe("dark"); expect(screen.getAllByText("790")[0].closest("bdi")).toHaveAttribute("dir", "ltr");
   });
+  it("tells the reviewer to type the details of an image nothing could be read from", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json({ ...receipt, machine_result: { ...receipt.machine_result, classification_evidence: ["unreadable_image"] } }));
+    mount(); expect(await screen.findByText(/could not be read automatically/)).toBeInTheDocument();
+  });
+  it("shows no unreadable note for an image that was read", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json(receipt));
+    mount(); await screen.findByRole("button", { name: "Confirm receipt" }); expect(screen.queryByText(/could not be read automatically/)).not.toBeInTheDocument();
+  });
   it("never falls back to blanket accept when evidence schema is malformed", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request) === "/image" ? Promise.resolve(new Response(new Blob(["image"]))) : json({ ...receipt, machine_result: { evidence_first: { ...evidence, fields: { amount: null } } } }));
     mount(); await screen.findByRole("alert"); expect(screen.queryByRole("button", { name: "Record audited review" })).not.toBeInTheDocument();

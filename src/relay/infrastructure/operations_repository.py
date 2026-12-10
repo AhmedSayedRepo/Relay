@@ -13,7 +13,7 @@ from relay.application.sms_verification import sms_source
 from relay.domain.agent import JsonValue
 from relay.domain.devices import DeviceStatus
 from relay.domain.operations import DateWindow, DuplicateGroupQuery, TransactionQuery
-from relay.domain.processing import JobStatus, ProcessingFailure, ProcessingJob
+from relay.domain.processing import JobStatus, ProcessingJob
 from relay.domain.review_trust import initial_resolution, reviewed_value
 from relay.domain.search import amount_needle
 from relay.infrastructure.agent_models import ConfigurationRow
@@ -33,12 +33,6 @@ from relay.infrastructure.processing_repository import to_job
 from relay.infrastructure.sms_verification_models import SmsVerificationRow
 from relay.infrastructure.tenancy import current_branch
 from relay.infrastructure.text_recheck import VERSION as TEXT_READING
-
-RETRYABLE_FAILURES = {
-    ProcessingFailure.OCR_TIMEOUT.value,
-    ProcessingFailure.OCR_FAILED.value,
-    ProcessingFailure.INTERNAL_ERROR.value,
-}
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -1283,10 +1277,11 @@ class SqlOperationsRepository:
             .where(ProcessingJobRow.id == job_id)
             .with_for_update()
         )
+        # Any failed image may be read again (a newer reader may manage what
+        # an older one could not), at most five attempts in all.
         if (
             row is None
             or row.status != JobStatus.FAILED.value
-            or row.failure_code not in RETRYABLE_FAILURES
             or row.attempt_count >= 5
         ):
             return None

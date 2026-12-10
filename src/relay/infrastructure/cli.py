@@ -169,9 +169,14 @@ def _clear_non_receipt(row: ReceiptCandidateRow) -> bool:
     """A Review item nobody has touched where the text reader saw no receipt
     and nothing but the model's guess offers an amount or reference (the
     model guesses an amount even for a food photo)."""
+    from relay.application.processing import UNREADABLE_EVIDENCE
     from relay.infrastructure import text_recheck
 
-    read = (row.machine_result or {}).get(text_recheck.VERSION)
+    machine = row.machine_result if isinstance(row.machine_result, dict) else {}
+    evidence = machine.get("classification_evidence")
+    if isinstance(evidence, list) and UNREADABLE_EVIDENCE in evidence:
+        return False  # nothing could be read at all: a person looks at it
+    read = machine.get(text_recheck.VERSION)
     if not isinstance(read, dict) or read.get("payment_request"):
         return False
     if _receipt_like(read) or not _machine_only(row):
