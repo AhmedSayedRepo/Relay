@@ -149,6 +149,12 @@ class EncryptedSqliteOutbox(
         OutboxStats(count(db), bytes(db), dropped)
     }
 
+    override suspend fun oldestQueuedAt(): Long? = io {
+        readableDatabase.rawQuery("SELECT MIN(created_at) FROM outbox", null).use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+        }
+    }
+
     private fun purgeExpired(db: SQLiteDatabase) {
         val removed = db.delete(
             "outbox",

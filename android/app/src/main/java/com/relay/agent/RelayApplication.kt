@@ -76,6 +76,12 @@ class RelayApplication : Application() {
                     { InstaPayNotificationListener.lastSeen(this) }
                 } else {
                     null
+                },
+                // Bank SMS still on the phone: Relay warns when they wait too long.
+                queued = if (BuildConfig.SMS_CAPTURE) {
+                    { outbox.stats().queued to outbox.oldestQueuedAt() }
+                } else {
+                    null
                 }
             ) { store.read().imageSources.map { it.treeUri } }::read
         )

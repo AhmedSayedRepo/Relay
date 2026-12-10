@@ -8,6 +8,8 @@ evening and not the next day:
   photo never reached Relay, or it is waiting in Review);
 - an old receipt shown again: its reference was already on a receipt from an
   earlier day, or its printed date is days before it reached the phone;
+- the bank SMS phone talks to Relay but holds bank SMS it has not sent for
+  over 10 minutes (as its own report says);
 - the bank SMS phone sends bank SMS but no InstaPay notification at all
   today (its notification access is off), so payments without a bank SMS
   cannot be confirmed.
@@ -37,6 +39,8 @@ from relay.infrastructure.sms_verification_models import SmsVerificationRow
 WORK_STARTS, WORK_ENDS = 9, 23  # receipt hours, local time
 QUIET = timedelta(hours=1)  # how long before something counts as missing
 SMS_PHONE_QUIET = timedelta(minutes=30)  # bank SMS phone: two missed check-ins
+# A bank SMS still on the phone this long (its report says so): not sending.
+SMS_STUCK = timedelta(minutes=10)
 INSTAPAY_QUIET = timedelta(hours=3)  # bank SMS this old, still no notification
 INSTAPAY_STOPPED = 3  # bank SMS in a row, none with InstaPay, after some did
 # A bank SMS that says it is an InstaPay transfer, still without InstaPay's own
@@ -129,6 +133,19 @@ async def current_alerts(
         )
         for device_id, name, seen, health in bank_phones.all():
             if seen is not None and moment - _aware(seen) < SMS_PHONE_QUIET:
+                waiting = _sms_waiting(health, moment)
+                if waiting is not None:
+                    alerts.append(
+                        {
+                            "key": f"sms_waiting:{device_id}:{local.date()}",
+                            "kind": "silent_phone",
+                            "device": str(name),
+                            "bank": True,
+                            "waiting": waiting[0],
+                            "since": waiting[1].isoformat(),
+                            "health": summary(health),
+                        }
+                    )
                 continue
             alerts.append(
                 {
@@ -426,6 +443,26 @@ def _version(value: str | None) -> tuple[int, ...]:
     return tuple(parts)
 
 
+def _sms_waiting(health: Any, moment: datetime) -> tuple[int, datetime] | None:
+    """Bank SMS the phone holds but has not sent for over SMS_STUCK, as its
+    last report (within the last half hour) says: the phone talks to Relay
+    but its SMS do not arrive."""
+    if not isinstance(health, dict):
+        return None
+    count, oldest = health.get("queued_events"), health.get("oldest_queued_at")
+    reported = health.get("heartbeat_at") or health.get("reported_at")
+    if not isinstance(count, int) or count <= 0 or not oldest or not reported:
+        return None
+    try:
+        since = _aware(datetime.fromisoformat(str(oldest).replace("Z", "+00:00")))
+        at = _aware(datetime.fromisoformat(str(reported).replace("Z", "+00:00")))
+    except ValueError:
+        return None
+    if moment - at > SMS_PHONE_QUIET or at - since < SMS_STUCK:
+        return None
+    return count, since
+
+
 def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
@@ -438,6 +475,12 @@ def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
         if since
         else "-"
     )
+    if alert["kind"] == "silent_phone" and alert.get("waiting"):
+        return (
+            f"{alert['device']} (bank SMS phone): {alert['waiting']} bank SMS "
+            f"waiting on the phone since {at}, not sent to Relay. Open Relay Bank "
+            "SMS on the phone so it sends them."
+        )
     if alert["kind"] == "silent_phone" and alert.get("bank"):
         return (
             f"{alert['device']} (bank SMS phone): no contact since {at}, so bank "

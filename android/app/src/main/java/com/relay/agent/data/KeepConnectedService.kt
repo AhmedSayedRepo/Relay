@@ -26,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Keeps the app connected with a small permanent notification. Phones such as
@@ -66,11 +67,14 @@ class KeepConnectedService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun cycle(app: RelayApplication) = app.cycleLock.withLock {
-        if (app.controller.sync() == SyncOutcome.SUCCESS) {
-            app.controller.upload()
-            app.imageCollector.collect()
-            app.imageUploader.upload()
+    private suspend fun cycle(app: RelayApplication) = withTimeoutOrNull(CYCLE_LIMIT_MILLIS) {
+        app.cycleLock.withLock {
+            if (app.controller.sync() == SyncOutcome.SUCCESS) {
+                runCatching { app.catchUpSmsSinceLastCheck() }
+                app.controller.upload()
+                app.imageCollector.collect()
+                app.imageUploader.upload()
+            }
         }
     }
 

@@ -67,7 +67,7 @@ function MetricCard({ to, tone = "", label, value, hint, tip, filters }: { to: s
   return to ? <Link className={"metric metric-link " + tone} to={to} title={tip} onClick={() => { if (filters) presetFilters(filters); }}>{body}</Link> : <article className={"metric " + tone} title={tip}>{body}</article>;
 }
 
-type Alert = { key: string; kind: "silent_phone" | "sms_without_receipt" | "old_receipt" | "old_app" | "rejected_with_sms" | "no_instapay" | "receipt_without_sms"; count?: number; version?: string; latest?: string; id?: string; device?: string; amount?: string | null; currency?: string; reference?: string | null; since?: string | null; health?: PhoneHealth | null; reason?: "reference" | "date" | null; paid_on?: string | null; first_seen?: string | null; access_off?: boolean; disconnected?: boolean; missing?: boolean; stopped?: boolean; bank?: boolean };
+type Alert = { key: string; kind: "silent_phone" | "sms_without_receipt" | "old_receipt" | "old_app" | "rejected_with_sms" | "no_instapay" | "receipt_without_sms"; count?: number; version?: string; latest?: string; id?: string; device?: string; waiting?: number; amount?: string | null; currency?: string; reference?: string | null; since?: string | null; health?: PhoneHealth | null; reason?: "reference" | "date" | null; paid_on?: string | null; first_seen?: string | null; access_off?: boolean; disconnected?: boolean; missing?: boolean; stopped?: boolean; bank?: boolean };
 
 const cairoDay = (iso: string, locale: Locale) => new Date(iso).toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "Africa/Cairo" });
 const cairoClock = (iso: string | null | undefined, locale: Locale) => iso ? new Date(iso).toLocaleTimeString(locale === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" }) : "";
@@ -87,7 +87,8 @@ function phoneNotes(health: PhoneHealth | null | undefined, d: Messages["dashboa
   if (!health) return [];
   const notes = (health.risks ?? []).map((code) => d.phoneRisks[code]).filter(Boolean);
   const gap = health.gap;
-  if (gap && d.phoneGaps[gap.reason]) notes.push(formatMessage(d.phoneGapLine, { reason: d.phoneGaps[gap.reason], time: cairoClock(gap.at ?? gap.to, locale) }));
+  const kill = gap?.detail ? (d.phoneKills as Record<string, string>)[gap.detail] : undefined;
+  if (gap && d.phoneGaps[gap.reason]) notes.push(formatMessage(d.phoneGapLine, { reason: d.phoneGaps[gap.reason] + (kill ? ` (${kill})` : ""), time: cairoClock(gap.at ?? gap.to, locale) }));
   if (health.last_crash?.error) notes.push(formatMessage(d.phoneCrash, { time: cairoClock(health.last_crash.at, locale), error: health.last_crash.error }));
   return notes;
 }
@@ -112,7 +113,8 @@ function Alerts({ token }: { token: string }) {
   const clock = (item: Alert) => item.since ? cairoClock(item.since, locale) : "";
   const body = (item: Alert): [ReactNode, ReactNode, ReactNode] => {
     switch (item.kind) {
-      case "silent_phone": return [<bdi>{item.device}</bdi>, <>{item.since ? formatMessage(item.bank ? d.alertSilentBankMeta : d.alertSilentMeta, { time: clock(item) }) : d.alertSilentNeverMeta}{phoneNotes(item.health, d, locale).map((note) => <small key={note} className="health-note">{note}</small>)}</>, item.bank ? d.alertSilentBankTip : d.alertSilentTip];
+      case "silent_phone": if (item.waiting) return [<bdi>{item.device}</bdi>, formatMessage(d.alertSmsWaitingMeta, { count: String(item.waiting), time: clock(item) }), d.alertSmsWaitingTip];
+        return [<bdi>{item.device}</bdi>, <>{item.since ? formatMessage(item.bank ? d.alertSilentBankMeta : d.alertSilentMeta, { time: clock(item) }) : d.alertSilentNeverMeta}{phoneNotes(item.health, d, locale).map((note) => <small key={note} className="health-note">{note}</small>)}</>, item.bank ? d.alertSilentBankTip : d.alertSilentTip];
       case "no_instapay": return item.access_off
         ? [<bdi>{item.device}</bdi>, d.alertInstapayOffMeta, d.alertInstapayOffTip]
         : item.disconnected ? [<bdi>{item.device}</bdi>, d.alertInstapayDisconnectedMeta, d.alertInstapayReconnectTip]

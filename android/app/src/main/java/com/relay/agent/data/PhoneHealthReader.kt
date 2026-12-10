@@ -1,6 +1,7 @@
 package com.relay.agent.data
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.BatteryManager
@@ -8,6 +9,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
@@ -31,6 +33,8 @@ class PhoneHealthReader(
     private val instaPayConnected: (() -> Boolean?)? = null,
     /** Relay Bank SMS only: when any InstaPay notification last came. */
     private val instaPayLastSeen: (() -> Long?)? = null,
+    /** Events (bank SMS) waiting to be sent, and since when the oldest waits. */
+    private val queued: (suspend () -> Pair<Int, Long?>)? = null,
     private val folders: suspend () -> List<String>
 ) {
     suspend fun read(): JsonObject {
@@ -58,6 +62,12 @@ class PhoneHealthReader(
             instaPayConnected?.invoke()?.let { put("instapay_connected", it) }
             instaPayLastSeen?.invoke()?.let { put("instapay_last_seen", iso(it)) }
             CrashLog.last(context)?.let { put("last_crash", it) }
+            queued?.let { read ->
+                runCatching { read() }.getOrNull()?.let { (count, oldest) ->
+                    put("queued_events", count)
+                    oldest?.let { put("oldest_queued_at", iso(it)) }
+                }
+            }
             put("android", Build.VERSION.SDK_INT)
             put("maker", Build.MANUFACTURER.take(40))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -75,6 +85,12 @@ class PhoneHealthReader(
                                     buildJsonObject {
                                         put("at", iso(exit.timestamp))
                                         put("reason", exitReason(exit.reason))
+                                        exit.description?.takeIf { it.isNotBlank() }?.let {
+                                            put("description", it.take(MAX_DESCRIPTION))
+                                        }
+                                        if (exit.reason == REASON_ANR) {
+                                            anrTrace(exit)?.let { put("trace", it) }
+                                        }
                                     }
                                 )
                             }
@@ -86,8 +102,39 @@ class PhoneHealthReader(
 
     private fun iso(millis: Long): String = Instant.ofEpochMilli(millis).toString()
 
+    /**
+     * Where the app hung when Android closed it as not responding: the first
+     * lines of the main thread in Android's ANR report, the app's own code
+     * first. Code locations only, no data.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun anrTrace(exit: ApplicationExitInfo): String? = runCatching {
+        exit.traceInputStream?.bufferedReader()?.use { reader ->
+            mainThread(reader.lineSequence().take(MAX_TRACE_LINES).toList())
+        }
+    }.getOrNull()
+
     companion object {
         const val MAX_EXITS = 5
+        private const val MAX_DESCRIPTION = 200
+        private const val MAX_TRACE_LINES = 4000
+        private const val MAX_TRACE = 800
+        private const val REASON_ANR = 6
+
+        /** The main thread's stack from an ANR report, the app's frames first. */
+        fun mainThread(lines: List<String>): String? {
+            val start = lines.indexOfFirst { it.startsWith("\"main\"") }
+            if (start < 0) return null
+            val frames = lines.drop(start + 1)
+                .takeWhile { it.isNotBlank() }
+                .map { it.trim() }
+                .filter { it.startsWith("at ") || it.startsWith("- ") }
+            if (frames.isEmpty()) return null
+            val own = frames.filter { "com.relay" in it }
+            return (own.take(8) + frames.take(6)).distinct()
+                .joinToString(" < ") { it.removePrefix("at ") }
+                .take(MAX_TRACE)
+        }
 
         // Android's numbers, written out: the named constants are newer than
         // this app's oldest Android and would trip the API check.
@@ -105,7 +152,9 @@ class PhoneHealthReader(
             1 -> "exit_self"
             2, 13 -> "system"
             3 -> "low_memory"
-            4, 5, 6 -> "crash"
+            4 -> "crash"
+            5 -> "crash_native"
+            6 -> "anr"
             9 -> "battery_saving"
             10 -> "force_stopped"
             11 -> "user_stopped"

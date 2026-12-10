@@ -18,7 +18,15 @@ from typing import Any
 GAP = timedelta(hours=1)  # same as alerts.QUIET
 CRASH_SHOWN = timedelta(hours=24)  # how long a crash report stays on view
 # Android's reasons for closing the app, as the phone names them.
-KILLED = {"low_memory", "battery_saving", "frozen", "system", "crash"}
+KILLED = {
+    "low_memory",
+    "battery_saving",
+    "frozen",
+    "system",
+    "crash",
+    "crash_native",
+    "anr",  # not responding (1.0.2+; older apps say "crash")
+}
 STOPPED = {"force_stopped", "user_stopped"}
 
 
@@ -98,6 +106,15 @@ def stored(
     """What to keep on the device: the latest report, and the last silence
     explained (kept until a newer silence replaces it)."""
     kept = {key: value for key, value in report.items() if key != "gap"}
+    # Silence is measured from the last report, not the last contact: the
+    # first request after a silence (a configuration check) moves last_seen
+    # before the report arrives, and the silence went unseen (10 Dec).
+    last_report = _time(old.get("heartbeat_at")) if isinstance(old, dict) else None
+    if last_report is not None and (
+        previous_seen is None or last_report < previous_seen
+    ):
+        previous_seen = last_report
+    kept["heartbeat_at"] = now.isoformat()
     gap = gap_reason(report, previous_seen, now)
     if gap is None and isinstance(old, dict) and isinstance(old.get("gap"), dict):
         gap = old["gap"]

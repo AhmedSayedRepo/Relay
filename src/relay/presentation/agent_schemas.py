@@ -74,6 +74,9 @@ class ExitReport(BaseModel):
     model_config = ConfigDict(extra="ignore")
     at: datetime
     reason: str = Field(max_length=32)
+    # Relay 1.0.2+: Android's own words, and for "anr" where the app hung.
+    description: str | None = Field(default=None, max_length=200)
+    trace: str | None = Field(default=None, max_length=800)
 
 
 class CrashReport(BaseModel):
@@ -107,6 +110,9 @@ class PhoneHealth(BaseModel):
     maker: str | None = Field(default=None, max_length=40)
     exits: list[ExitReport] = Field(default_factory=list, max_length=10)
     last_crash: CrashReport | None = None
+    # Relay Bank SMS 1.0.2+: bank SMS still on the phone, and since when.
+    queued_events: int | None = Field(default=None, ge=0, le=1_000_000)
+    oldest_queued_at: datetime | None = None
 
 
 class HeartbeatRequest(InputModel):
