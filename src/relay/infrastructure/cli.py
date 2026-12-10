@@ -2808,7 +2808,14 @@ async def run_steps(steps: list[tuple[str, Callable[[], Awaitable[Any]]]]) -> li
 
 
 # Steps that go over the companies themselves.
-ACROSS_COMPANIES = {"auto_close_shift", "stop_unpaid"}
+ACROSS_COMPANIES = {"auto_close_shift", "daily_summaries", "stop_unpaid"}
+
+
+async def daily_summaries(database: Database, settings: Settings) -> int:
+    """Each company's daily summary email, at the time its admin chose."""
+    from relay.infrastructure.report_schedule import send_daily_summaries
+
+    return await send_daily_summaries(database, settings)
 
 
 async def stop_unpaid_companies(database: Database, settings: Settings) -> None:
@@ -2900,6 +2907,7 @@ async def reader_loop(settings: Settings, interval_seconds: int = 60) -> None:
                 ("rescue_hidden", lambda: rescue_hidden(database, settings)),
                 ("reopen_rescued", lambda: reopen_rescued(database)),
                 ("auto_close_shift", lambda: auto_close_shift(database, settings)),
+                ("daily_summaries", lambda: daily_summaries(database, settings)),
                 ("stop_unpaid", lambda: stop_unpaid_companies(database, settings)),
                 ("rehide_failed", lambda: rehide_failed(database)),
                 ("unhide_copies", lambda: unhide_copies(database)),

@@ -185,6 +185,14 @@ export const en = {
     added: "Branch added.", saved: "Branch saved.", saveFailed: "Could not save the branch.", keepOne: "A company keeps at least one active branch.", movePhonesFirst: "Move this branch's phones to another branch first.",
     moved: "Phone moved. Its past receipts stay in their branch.", moveHint: "Move this phone to another branch; its past receipts stay where they were.", pickForClose: "Shifts close per branch: choose a branch at the top to set its automatic close.",
   },
+  reportSchedule: {
+    title: "When reports are sent", hint: "The report, with its Excel list, goes to the report emails in these settings. Choose when.",
+    shift: "With each shift close", shiftHint: "One report per shift as soon as it closes, by hand or by itself.",
+    daily: "Daily summary", dailyHint: "One report every day at the time you choose, covering the 24 hours before it.",
+    at: "Sent at", to: "Send the daily summary to", toHint: "Leave empty to use the report emails. Up to 8 emails.",
+    none: "Choose at least one.", save: "Save", saved: "Report times saved.", saveFailed: "Could not save. Check the emails and try again.",
+    byDay: "This company works by date: each day's report is sent as soon as the day closes, to the report emails.",
+  },
   shiftCloseSettings: {
     dayTitle: "Day close", dayHint: "This company works by date: every branch's day closes by itself at {time} and its report is sent. Relay's team changes this time.",
     title: "Close the shift automatically", hint: "Every day at this time the open shift closes by itself and the next one opens; its report is emailed in the language you use now. Any time works, e.g. 02:00 or 03:00 at night.",
@@ -196,7 +204,7 @@ export const en = {
   },
   whatsNew: { title: "What's new in v{version}", ok: "Got it" },
   emailSettings: {
-    senderName: "Sender name (what people see)", senderEmail: "Gmail address", appPassword: "Gmail app password", reportEmail: "Daily report goes to", reportHint: "Add up to 8 emails. Press Enter or type a comma after each one.", removeEmail: "Remove",
+    senderName: "Sender name (what people see)", senderEmail: "Gmail address", appPassword: "Gmail app password", reportEmail: "Report emails", reportHint: "Add up to 8 emails. Press Enter or type a comma after each one.", removeEmail: "Remove",
     passwordKept: "Saved. Leave empty to keep it", save: "Save", test: "Send a test email", saved: "Saved.", saveFailed: "Could not save. Try again.",
     invalid: "Check the email addresses.", passwordNeeded: "Enter the Gmail app password.", saveFirst: "Save the settings first.",
     testSent: "Test email sent to {email}.", rejected: "Gmail rejected the address or app password. Check them and try again.", unreachable: "Could not reach Gmail. Try again in a minute.",

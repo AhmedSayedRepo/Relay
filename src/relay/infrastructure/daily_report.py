@@ -340,14 +340,18 @@ async def send_window_report(
     window: DateWindow,
     shift: dict[str, Any] | None = None,
     language: str = "en",
+    to: str | None = None,
+    company: Any = None,
 ) -> bool:
     """Email one period's report, in English or Arabic (the operator's
-    portal language when they close a shift)."""
+    portal language when they close a shift). ``to``: other addresses than
+    the report addresses (the daily summary's own); ``company``: the
+    company it is for, when no shift says so."""
     zone = ZoneInfo(settings.receipt_timezone)
     database = Database(settings)
     branch_name: str | None = None
     try:
-        async with database.session() as session:
+        async with database.session(company) as session:
             if shift and shift.get("branch_id"):
                 # A shift's report counts its own branch's receipts only.
                 branch_name = await _bind_shift_branch(
@@ -367,7 +371,14 @@ async def send_window_report(
 
             if shift and await day_end(session, current_tenant(session)):
                 shift = shift | {"by_day": True}
-            recipient: str = config.report_email
+            if shift and not shift.get("by_day"):
+                from relay.infrastructure.report_schedule import load
+
+                # The company's admin may send its reports daily instead.
+                if not (await load(session)).shift:
+                    print("Shift reports are switched off; nothing sent.")
+                    return False
+            recipient: str = to or config.report_email
             mailer = SmtpMailer(config)
             uow = SqlUnitOfWork(session)
             service = OperationsService(
