@@ -26,6 +26,7 @@ async def test_owner_sets_the_look_and_everyone_sees_it(app, client, auth_header
     assert (await client.get("/api/v1/branding", headers=auth_headers)).json() == {
         "color": None,
         "logo_url": None,
+        "watermark": True,
     }
     assert (await client.put(url, headers=auth_headers, json={})).status_code == 403
 
@@ -62,7 +63,16 @@ async def test_owner_sets_the_look_and_everyone_sees_it(app, client, auth_header
     gone = (
         await client.put(url, headers=auth_headers, json={"color": None, "logo": None})
     ).json()
-    assert gone == {"color": None, "logo_url": None}
+    assert gone == {"color": None, "logo_url": None, "watermark": True}
+    # The watermark can be switched off, and stays off when other things change.
+    off = await client.put(url, headers=auth_headers, json={"watermark": False})
+    assert off.json()["watermark"] is False
+    kept = await client.put(url, headers=auth_headers, json={"color": "#5b2a86"})
+    assert kept.json()["watermark"] is False
+    assert (await client.get("/api/v1/branding", headers=auth_headers)).json()[
+        "watermark"
+    ] is False
+    await client.put(url, headers=auth_headers, json={"color": None})
     assert (await client.get(look["logo_url"])).status_code == 404
     phone = (
         await client.get("/api/v1/device/branding", headers=agent_headers(bundle))

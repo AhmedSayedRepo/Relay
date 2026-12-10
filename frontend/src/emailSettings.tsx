@@ -78,6 +78,7 @@ export function EmailSettingsPage({ token }: { token: string }) {
       {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
       <details className="how-to"><summary>{e.howTitle}</summary><ol className="steps">{e.how.map((step) => <li key={step}>{step}</li>)}</ol><p className="hint">{e.privacy}</p></details>
     </form>}
+    <ReportScheduleCard token={token} />
     {/* Branches under the mail settings, so the two columns stay even. */}
     <BranchesCard token={token} /></div>
     <div className="settings-side"><SubscriptionCard token={token} /><BankAccountsCard token={token} /><RecipientCard token={token} />
@@ -142,6 +143,40 @@ function ShiftCloseCard({ token }: { token: string }) {
     <label className="checkbox"><input type="checkbox" checked={enabled} disabled={busy || (!enabled && !time)} onChange={(event) => void save(time, event.target.checked)} />{enabled ? c.on : c.offLabel}</label>
     <label>{c.time}<input type="time" dir="ltr" value={time} disabled={busy} onChange={(event) => setTime(event.target.value)} /></label>
     <div className="form-actions"><button type="submit" disabled={busy || !time}>{c.save}</button></div>
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+  </form>;
+}
+
+type ReportSchedule = { shift: boolean; daily: boolean; daily_at: string; daily_to: string | null };
+
+/** When the report emails go out: with each shift close, a daily summary, or both. */
+function ReportScheduleCard({ token }: { token: string }) {
+  const { messages: m } = useI18n(); const t = m.reportSchedule; const byDay = useRole().byDay;
+  const { data } = useApi<ReportSchedule>("/settings/report-schedule", token);
+  const [form, setForm] = useState<ReportSchedule>({ shift: true, daily: false, daily_at: "08:00", daily_to: null });
+  const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (data) setForm(data);
+  }, [data]);
+  if (byDay) return <div className="panel form-panel"><h2>{t.title}</h2><p className="hint">{t.byDay}</p></div>;
+  async function submit(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setNotice(null);
+    try {
+      const saved = await api<ReportSchedule>("/settings/report-schedule", token, { method: "PUT", body: JSON.stringify({ ...form, daily_to: form.daily_to?.trim() || null }) });
+      setForm(saved); setNotice({ text: t.saved, error: false });
+    } catch { setNotice({ text: t.saveFailed, error: true }); } finally { setBusy(false); }
+  }
+  const none = !form.shift && !form.daily;
+  return <form className="panel form-panel report-schedule" onSubmit={(event) => void submit(event)}><h2>{t.title}</h2><p className="hint">{t.hint}</p>
+    <label className="checkbox"><input type="checkbox" checked={form.shift} disabled={busy} onChange={(event) => setForm({ ...form, shift: event.target.checked })} /><span><strong>{t.shift}</strong><small>{t.shiftHint}</small></span></label>
+    <label className="checkbox"><input type="checkbox" checked={form.daily} disabled={busy} onChange={(event) => setForm({ ...form, daily: event.target.checked })} /><span><strong>{t.daily}</strong><small>{t.dailyHint}</small></span></label>
+    {form.daily && <div className="daily-options">
+      <label>{t.at}<input type="time" dir="ltr" required value={form.daily_at} disabled={busy} onChange={(event) => setForm({ ...form, daily_at: event.target.value || "08:00" })} /></label>
+      <EmailChips label={t.to} value={form.daily_to ?? ""} disabled={busy} remove={m.emailSettings.removeEmail} hint={t.toHint} onChange={(daily_to) => setForm({ ...form, daily_to })} />
+    </div>}
+    {none && <p className="status error" role="alert">{t.none}</p>}
+    <div className="form-actions"><button type="submit" disabled={busy || none}>{t.save}</button></div>
     {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
   </form>;
 }

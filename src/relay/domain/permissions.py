@@ -86,6 +86,7 @@ WRITE_RULES: tuple[tuple[str, str, str], ...] = (
     ("PUT", "/api/v1/settings/email", "action.email_settings"),
     ("POST", "/api/v1/settings/email/test", "action.email_settings"),
     ("PUT", "/api/v1/settings/recipient", "action.email_settings"),
+    ("PUT", "/api/v1/settings/report-schedule", "action.email_settings"),
 )
 # Reads behind a page permission: raw SMS bodies, accounts, email settings.
 READ_RULES: tuple[tuple[str, str], ...] = (

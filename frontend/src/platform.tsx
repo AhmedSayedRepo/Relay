@@ -303,7 +303,7 @@ const LOGO_MOST = 10 * 1024 * 1024;
 function BrandingPanel({ token, company }: { token: string; company: PlatformCompany }) {
   const { locale, messages: m } = useI18n(); const g = m.branding;
   const saved = useApi<Branding>(`/platform/companies/${company.id}/branding`, token).data;
-  const [color, setColor] = useState<string | null | undefined>(undefined);
+  const [color, setColor] = useState<string | null | undefined>(undefined); const [watermark, setWatermark] = useState<boolean | undefined>(undefined);
   const [logo, setLogo] = useState<{ data: string; type: string; preview: string } | null | undefined>(undefined);
   const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const shownColor = color === undefined ? saved?.color ?? null : color;
@@ -326,6 +326,7 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
   async function save() {
     setBusy(true); setNotice(null);
     const body: Record<string, unknown> = { color: shownColor };
+    if (watermark !== undefined) body.watermark = watermark;
     if (logo !== undefined) body.logo = logo ? { data: logo.data, type: logo.type } : null;
     try { await api(`/platform/companies/${company.id}/branding`, token, { method: "PUT", body: JSON.stringify(body) }); setNotice({ text: g.saved, error: false }); }
     catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
@@ -336,6 +337,7 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
       <label className="button-link quiet-button">{g.upload}<input type="file" accept={LOGO_TYPES.join(",")} hidden disabled={busy} onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ""; }} /></label>
       {shownLogo && <button type="button" className="quiet-button danger-text" disabled={busy} onClick={() => setLogo(null)}>{g.remove}</button>}</div>
     <p className="hint">{g.logoHint}</p>
+    {shownLogo && <label className="checkbox watermark-pick"><input type="checkbox" checked={watermark ?? saved?.watermark !== false} disabled={busy} onChange={(event) => setWatermark(event.target.checked)} /><span><strong>{g.watermark}</strong><small>{g.watermarkHint}</small></span></label>}
     <h3>{g.color}</h3>
     <div className="color-pick" role="group" aria-label={g.color}>
       {PRESETS.map((preset) => <button key={preset} type="button" aria-label={preset} aria-pressed={shownColor === preset} style={{ background: preset }} onClick={() => setColor(preset)} />)}

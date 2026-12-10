@@ -228,3 +228,40 @@ async def put_shift_close(
         uow.session, branch, body.time, body.enabled, body.language, user.id
     )
     return await get_shift_close(uow)
+
+
+class ReportSchedule(InputModel):
+    # With each shift close, a daily summary at ``daily_at``, or both.
+    shift: bool = True
+    daily: bool = False
+    daily_at: str = Field(default="08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # The daily summary's own addresses; none: the report addresses.
+    daily_to: str | None = Field(default=None, max_length=254 * 2)
+
+    @field_validator("daily_to")
+    @classmethod
+    def _daily_addresses(cls, value: str | None) -> str | None:
+        return report_addresses(value)
+
+
+@router.get("/report-schedule", response_model=ReportSchedule)
+async def get_report_schedule(uow: Uow) -> ReportSchedule:
+    """When the company's report emails go out."""
+    from dataclasses import asdict
+
+    from relay.infrastructure.report_schedule import load
+
+    return ReportSchedule(**asdict(await load(uow.session)))
+
+
+@router.put("/report-schedule", response_model=ReportSchedule)
+async def put_report_schedule(
+    body: ReportSchedule, uow: Uow, user: AuthenticatedUser
+) -> ReportSchedule:
+    from relay.infrastructure.report_schedule import Schedule, save
+
+    if not body.shift and not body.daily:
+        raise HTTPException(422, "Choose when the report is sent.")
+    await save(uow.session, Schedule(**body.model_dump()), user.id)
+    await uow.commit()
+    return body
