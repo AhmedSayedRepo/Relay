@@ -39,6 +39,7 @@ from relay.domain.processing import (
     MAX_OCR_TEXT_BYTES,
     OcrDocument,
     OcrLineOrigin,
+    ParsedReceipt,
     ProcessingFailure,
     ProcessingJob,
     ReceiptCandidate,
@@ -224,12 +225,9 @@ class ProcessingService:
                     parser.parser_version,
                 ):
                     raise ProcessingError(ProcessingFailure.PARSER_FAILED)
-                image = preprocessor.preprocess(data)
-                document = await ocr.extract(
-                    image, job.requested_languages, self.ocr_timeout_seconds
+                document, parsed = await self._read(
+                    data, job, ocr, preprocessor, parser
                 )
-                _validate_document(document, job)
-                parsed = parser.parse(document.parser_view())
             await self.uow.processing.lock_device(job.device_id)
             # Machine-only references never create canonical relationships.
             duplicate_of = None
@@ -289,6 +287,55 @@ class ProcessingService:
                 "retryable": transient and job.attempt_count < job.max_attempts,
             },
         )
+
+    async def _read(
+        self,
+        data: bytes,
+        job: ProcessingJob,
+        ocr: OcrProvider,
+        preprocessor: ImagePreprocessor,
+        parser: ReceiptParser,
+    ) -> tuple[OcrDocument, ParsedReceipt]:
+        """Read the image; when nothing or no receipt comes out, read the
+        screen in it again, straightened (a photo of another phone). An image
+        that still reads nothing goes to Review for a person to type it."""
+        document: OcrDocument | None = None
+        parsed: ParsedReceipt | None = None
+        try:
+            document = await ocr.extract(
+                preprocessor.preprocess(data),
+                job.requested_languages,
+                self.ocr_timeout_seconds,
+            )
+            _validate_document(document, job)
+            parsed = parser.parse(document.parser_view())
+        except ProcessingError as error:
+            if error.failure != ProcessingFailure.OCR_EMPTY:
+                raise
+            document = None
+        if parsed is not None and parsed.receipt_type != ReceiptType.UNKNOWN_RECEIPT:
+            assert document is not None
+            return document, parsed
+        screen = getattr(preprocessor, "screen", None)
+        straightened = screen(data) if callable(screen) else None
+        if straightened is not None:
+            try:
+                second = await ocr.extract(
+                    straightened, job.requested_languages, self.ocr_timeout_seconds
+                )
+                _validate_document(second, job)
+                reparsed = parser.parse(second.parser_view())
+            except ProcessingError as error:
+                if parsed is None and error.failure != ProcessingFailure.OCR_EMPTY:
+                    raise
+            else:
+                if parsed is None or reparsed.receipt_type != (
+                    ReceiptType.UNKNOWN_RECEIPT
+                ):
+                    document, parsed = second, reparsed
+        if document is not None and parsed is not None:
+            return document, parsed
+        return _unreadable(job, ocr, parser)
 
     async def get_job(
         self, job_id: UUID
@@ -949,6 +996,45 @@ def _apply_corrections(
         ):
             raise Conflict(f"Invalid corrected {field}.")
         setattr(candidate, field, item)
+
+
+UNREADABLE_EVIDENCE = "unreadable_image"
+
+
+def _unreadable(
+    job: ProcessingJob, ocr: OcrProvider, parser: ReceiptParser
+) -> tuple[OcrDocument, ParsedReceipt]:
+    """No text at all, even from the straightened screen: kept as a receipt
+    in Review with every field empty, so a person reads the image and types
+    the amount, reference and date (the bank SMS then confirms it)."""
+    document = OcrDocument(
+        provider_id=job.ocr_provider,
+        provider_version=ocr.provider_version,
+        requested_languages=job.requested_languages,
+        available_languages=job.requested_languages,
+        normalized_text="",
+        lines=(),
+        mean_confidence=None,
+        duration_ms=0,
+    )
+    parsed = ParsedReceipt(
+        receipt_type=ReceiptType.INSTAPAY_TRANSFER_RECEIPT,
+        parser_version=parser.parser_version,
+        classification_evidence=(UNREADABLE_EVIDENCE,),
+        fields=(),
+        review_status=ReviewStatus.NEEDS_REVIEW,
+        amount=None,
+        currency=None,
+        transaction_occurred_at=None,
+        timezone_state="UNKNOWN",
+        reference_original=None,
+        reference_normalized=None,
+        sender_name=None,
+        recipient_name=None,
+        recipient_identifier=None,
+        transfer_status=None,
+    )
+    return document, parsed
 
 
 def _validate_document(

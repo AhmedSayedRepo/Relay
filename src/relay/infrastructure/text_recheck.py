@@ -653,7 +653,40 @@ def read_text(
             except ProcessingError:
                 lines = ()
             texts.append("\n".join(line.text for line in lines))
+        if not amounts("\n".join(texts)):
+            # No amount read: maybe a photo of another phone's screen. Its
+            # screen, straightened and enlarged, is read too.
+            screen = straightened(data, Path(directory), provider, languages, deadline)
+            if screen:
+                texts[0] = (texts[0] + "\n" + screen).strip()
     return (texts[0], texts[1]) if any(texts) else None
+
+
+def straightened(
+    data: bytes,
+    directory: Path,
+    provider: Any,
+    languages: tuple[str, ...],
+    deadline: float,
+) -> str:
+    """The text of the straightened screen in a photo of a phone, or ""."""
+    from relay.infrastructure.image_processing import straighten_screen
+
+    try:
+        image = straighten_screen(data)
+    except (ProcessingError, OSError, ValueError):
+        return ""
+    if image is None or time.monotonic() >= deadline:
+        return ""
+    source = directory / "screen.png"
+    source.write_bytes(image.data)
+    try:
+        lines = provider._run_tesseract(
+            source, directory / "ocr-screen", languages, 6, deadline
+        )
+    except ProcessingError:
+        return ""
+    return "\n".join(line.text for line in lines)
 
 
 def assess(data: bytes, provider: Any, languages: tuple[str, ...]) -> dict[str, Any]:
