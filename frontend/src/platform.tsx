@@ -339,9 +339,10 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
     <h3>{g.color}</h3>
     <div className="color-pick" role="group" aria-label={g.color}>
       {PRESETS.map((preset) => <button key={preset} type="button" aria-label={preset} aria-pressed={shownColor === preset} style={{ background: preset }} onClick={() => setColor(preset)} />)}
-      <input type="color" aria-label={g.color} value={shownColor ?? "#103e46"} onChange={(event) => setColor(event.target.value)} />
-      <button type="button" className="quiet-button reset-color" style={{ width: "auto", borderRadius: 10, padding: "0 .7rem", boxShadow: "none" }} onClick={() => setColor(null)}>{g.reset}</button>
+      {/* Any colour: the phone's or browser's own colour picker. */}
+      <label className={"custom-color" + (shownColor && !PRESETS.includes(shownColor) ? " chosen" : "")}><span className="custom-swatch" aria-hidden="true" style={shownColor && !PRESETS.includes(shownColor) ? { background: shownColor } : undefined} />{g.custom}{shownColor && !PRESETS.includes(shownColor) && <bdi className="custom-code" dir="ltr">{shownColor}</bdi>}<input type="color" aria-label={g.custom} value={shownColor ?? "#103e46"} onChange={(event) => setColor(event.target.value)} /></label>
     </div>
+    {shownColor && <button type="button" className="text-button reset-color" onClick={() => setColor(null)}>{g.reset}</button>}
     <p className="hint">{g.colorHint}</p>
     <h3>{g.preview}</h3>
     <div className="brand-preview" style={{ background: rail?.["--company-brand"] ?? "#103e46" }}>
