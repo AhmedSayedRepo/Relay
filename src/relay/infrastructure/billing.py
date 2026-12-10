@@ -79,6 +79,8 @@ class PaymentRow(Base):
 
 def stops_on(company: TenantRow) -> date | None:
     """The day an unpaid company stops (after the grace)."""
+    if not company.billing_active:
+        return None  # no end date, no payments
     if company.plan_id is None or company.paid_until is None:
         return None
     return company.paid_until + timedelta(days=GRACE_DAYS)
@@ -145,6 +147,7 @@ async def stop_unpaid(session: AsyncSession, today: date) -> list[UUID]:
     for company in await session.scalars(
         select(TenantRow).where(
             TenantRow.status == "ACTIVE",
+            TenantRow.billing_active.is_(True),
             TenantRow.plan_id.is_not(None),
             TenantRow.paid_until.is_not(None),
         )

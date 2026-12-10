@@ -53,7 +53,9 @@ class SmtpMailer:
         message["To"] = email.to
         message["Subject"] = email.subject
         message.set_content(email.body)
-        message.add_alternative(html_page(email.subject, email.body), subtype="html")
+        message.add_alternative(
+            email.html or html_page(email.subject, email.body), subtype="html"
+        )
         await asyncio.to_thread(self._deliver, message)
 
     async def send_report(

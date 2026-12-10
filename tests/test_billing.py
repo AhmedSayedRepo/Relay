@@ -18,6 +18,7 @@ def test_months_and_states():
         suspended_reason=None,
         plan_id="p",
         paid_until=date(2026, 12, 20),
+        billing_active=True,
     )
     assert state(company, date(2026, 12, 1)) == "active"
     assert state(company, date(2026, 12, 14)) == "due"
@@ -172,3 +173,63 @@ async def test_plan_limits_payments_and_stopping(app, client, auth_headers):
         row = await session.get(TenantRow, UUID(company))
         assert row.status == "ACTIVE" and row.suspended_reason is None
     assert (await client.get("/api/v1/auth/me", headers=owner)).status_code == 200
+
+
+async def test_the_subscription_can_be_switched_off_or_given_a_new_end(
+    app, client, auth_headers
+):
+    from datetime import date, timedelta
+
+    outbox = await _owner(app)
+    company, owner = await _company_with_owner(
+        client, auth_headers, outbox, "Trial Shop", "boss@trial.eg"
+    )
+    plan = await client.post(
+        "/api/v1/platform/plans",
+        headers=auth_headers,
+        json={"name": "Basic", "price": 500, "max_devices": 1},
+    )
+    url = f"/api/v1/platform/companies/{company}"
+    await client.put(
+        url + "/plan", headers=auth_headers, json={"plan_id": plan.json()["id"]}
+    )
+    late = (date.today() - timedelta(days=30)).isoformat()
+    moved = await client.put(
+        url + "/subscription", headers=auth_headers, json={"paid_until": late}
+    )
+    assert moved.json()["paid_until"] == late
+    assert (await client.get("/api/v1/subscription", headers=owner)).json()[
+        "state"
+    ] == "grace"
+    # Off: no end date, no payments, nothing to stop.
+    off = await client.put(
+        url + "/subscription", headers=auth_headers, json={"billing_active": False}
+    )
+    assert off.json()["billing_active"] is False
+    mine = (await client.get("/api/v1/subscription", headers=owner)).json()
+    assert mine["state"] == "none" and mine["paid_until"] is None
+    listed = (
+        await client.get("/api/v1/platform/companies", headers=auth_headers)
+    ).json()
+    row = next(item for item in listed["items"] if item["id"] == company)
+    assert row["billing_active"] is False and row["billing"] == "none"
+    detail = (await client.get(url + "/subscription", headers=auth_headers)).json()
+    assert detail["billing_active"] is False
+
+    renamed = await client.put(
+        url + "/details",
+        headers=auth_headers,
+        json={"name": "Trial Shop Ltd", "name_ar": "محل التجربة"},
+    )
+    assert renamed.json() == {"name": "Trial Shop Ltd", "name_ar": "محل التجربة"}
+    assert (
+        await client.put(url + "/details", headers=owner, json={"name": "Mine"})
+    ).status_code == 403
+
+
+def test_the_email_logo_comes_from_the_server_not_the_portal():
+    from relay.infrastructure.branding import site_root
+
+    assert site_root("https://relay.example/operator") == "https://relay.example"
+    assert site_root("https://relay.example/operator/") == "https://relay.example"
+    assert site_root(None) == ""

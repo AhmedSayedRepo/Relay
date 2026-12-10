@@ -136,10 +136,16 @@ async def _invite(
     by: UUID,
     mailer: Any,
 ) -> None:
+    from relay.infrastructure.branding import email_brand
+
     token = await new_invite(uow.session, company.id, email, by)
+    # The company's logo and colour, when it has a look.
+    brand = await email_brand(uow.session, company.id, _public_url(request))
     await uow.commit()
     background.add_task(
-        send_quietly, mailer, invite_email(_public_url(request), token, company, email)
+        send_quietly,
+        mailer,
+        invite_email(_public_url(request), token, company, email, brand),
     )
 
 
@@ -435,6 +441,7 @@ async def company_subscription(company_id: UUID, uow: Uow) -> dict[str, Any]:
     return {
         "plan_id": str(company.plan_id) if company.plan_id else None,
         "paid_until": company.paid_until.isoformat() if company.paid_until else None,
+        "billing_active": company.billing_active,
         "payments": [
             {
                 "id": str(item.id),
@@ -446,6 +453,54 @@ async def company_subscription(company_id: UUID, uow: Uow) -> dict[str, Any]:
             for item in payments
         ],
     }
+
+
+class SubscriptionChange(InputModel):
+    # Off: no end date and no payments; left out: as is.
+    billing_active: bool | None = None
+    # A new end date for the paid period; left out: as is.
+    paid_until: date | None = None
+
+
+@router.put("/companies/{company_id}/subscription")
+async def change_subscription(
+    company_id: UUID, body: SubscriptionChange, request: Request, uow: Uow
+) -> dict[str, Any]:
+    """Switch the subscription on or off, or move its end date."""
+    company = await _company(uow, company_id)
+    if body.billing_active is not None:
+        company.billing_active = body.billing_active
+    if body.paid_until is not None:
+        company.paid_until = body.paid_until
+    zone = ZoneInfo(cast(Settings, request.app.state.settings).receipt_timezone)
+    today = datetime.now(zone).date()
+    end = stops_on(company)
+    if company.suspended_reason == SUBSCRIPTION and (end is None or today < end):
+        # Switched off, or paid further: it works again.
+        company.status, company.suspended_reason = "ACTIVE", None
+    await uow.commit()
+    return {
+        "billing_active": company.billing_active,
+        "paid_until": company.paid_until.isoformat() if company.paid_until else None,
+        "status": company.status,
+    }
+
+
+class CompanyDetails(InputModel):
+    name: str = Field(min_length=2, max_length=120)
+    name_ar: str | None = Field(default=None, max_length=120)
+
+
+@router.put("/companies/{company_id}/details")
+async def change_details(
+    company_id: UUID, body: CompanyDetails, uow: Uow
+) -> dict[str, str | None]:
+    """The company's names (English and Arabic)."""
+    company = await _company(uow, company_id)
+    company.name = body.name.strip()
+    company.name_ar = (body.name_ar or "").strip() or None
+    await uow.commit()
+    return {"name": company.name, "name_ar": company.name_ar}
 
 
 class PlanChoice(InputModel):
@@ -741,7 +796,9 @@ async def my_subscription(request: Request, uow: Uow) -> dict[str, Any]:
     return {
         "plan": {"name": plan.name} if plan else None,
         "paid_until": (
-            company.paid_until.isoformat() if plan and company.paid_until else None
+            company.paid_until.isoformat()
+            if plan and company.paid_until and company.billing_active
+            else None
         ),
         "state": state(company, datetime.now(zone).date()) if plan else "none",
         "stops_on": end.isoformat() if end else None,

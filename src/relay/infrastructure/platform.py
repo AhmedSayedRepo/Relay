@@ -203,8 +203,14 @@ async def new_invite(
 
 
 def invite_email(
-    public_url: str | None, token: str, company: TenantRow, email: str
+    public_url: str | None,
+    token: str,
+    company: TenantRow,
+    email: str,
+    brand: Any = None,
 ) -> OutgoingEmail:
+    """The invite, in Arabic and English, with a button; ``brand``: the
+    company's look (email_layout.Brand), if it has one."""
     base = (public_url or "").rstrip("/")
     link = f"{base}/#/invite?token={token}"
     arabic = company.name_ar or company.name
@@ -216,7 +222,80 @@ def invite_email(
         f"link to choose a password, or to join with your account if you already "
         f"have one:\n\n{link}\n\nThe link works for {INVITE_DAYS} days."
     )
-    return OutgoingEmail(email, f"Relay: {company.name}", body)
+    return OutgoingEmail(
+        email,
+        f"Relay: {company.name}",
+        body,
+        html=_invite_html(link, company, brand),
+    )
+
+
+def _invite_html(link: str, company: TenantRow, brand: Any) -> str:
+    from datetime import date
+
+    from relay.infrastructure import email_layout as layout
+
+    color = brand.color if brand and brand.color else layout.BRAND
+    arabic = company.name_ar or company.name
+    safe = layout._e(link)
+
+    def button(text: str) -> str:
+        return (
+            "<table role='presentation' cellpadding='0' cellspacing='0' "
+            "style='margin:18px 0 10px'><tr>"
+            f"<td align='center' bgcolor='{color}' style='border-radius:12px'>"
+            f"<a href='{safe}' target='_blank' style='display:inline-block;"
+            "padding:14px 26px;font-size:15px;font-weight:800;color:#FFFFFF;"
+            f"text-decoration:none;font-family:{layout.UI}'>{layout._e(text)}</a>"
+            "</td></tr></table>"
+        )
+
+    def block(rtl: bool, hello: str, line: str, action: str, days: str) -> str:
+        side = "right" if rtl else "left"
+        return (
+            f"<div dir='{'rtl' if rtl else 'ltr'}' style='text-align:{side};"
+            f"font-size:15px;line-height:1.75;color:{layout.INK}'>"
+            f"<div style='font-weight:800;font-size:16px'>{layout._e(hello)}</div>"
+            f"<div style='margin-top:6px'>{line}</div>"
+            f"<div style='text-align:{side}'>{button(action)}</div>"
+            f"<div style='font-size:12.5px;color:{layout.INK2};font-weight:600'>"
+            f"{layout._e(days)}</div></div>"
+        )
+
+    arabic_part = block(
+        True,
+        "أهلاً،",
+        f"اتعملك حساب في <strong>{layout._e(arabic)}</strong> على Relay. دوس على "
+        "الزرار واختار كلمة سر، أو ادخل بحسابك لو عندك حساب بنفس الإيميل.",
+        "افتح الدعوة",
+        f"الرابط شغال {INVITE_DAYS} أيام، ومرة واحدة بس.",
+    )
+    english_part = block(
+        False,
+        "Hello,",
+        f"You have been invited to <strong>{layout._e(company.name)}</strong> on "
+        "Relay. Press the button to choose a password, or sign in with your "
+        "account if you already have one with this email.",
+        "Open the invite",
+        f"The link works for {INVITE_DAYS} days, once.",
+    )
+    copy = (
+        f"<div style='font-size:12px;color:{layout.INK2};line-height:1.6'>"
+        "<div dir='rtl' style='text-align:right'>"
+        "لو الزرار مافتحش، انسخ الرابط ده:</div>"
+        "<div dir='ltr'>If the button does not open, copy this link:</div>"
+        f"<div dir='ltr' style='margin-top:6px;font-family:{layout.MONO};"
+        f"font-size:11.5px;color:{layout.INK};word-break:break-all'>{safe}</div></div>"
+    )
+    return layout.page(
+        kind="Invitation · دعوة",
+        stamp=date.today().isoformat(),
+        badge=("INVITE", "brand"),
+        title=arabic if arabic == company.name else f"{arabic} · {company.name}",
+        subtitle="An invitation to join on Relay",
+        sections=[arabic_part, english_part, copy],
+        brand=brand,
+    )
 
 
 async def open_invite(session: AsyncSession, token: str) -> InviteRow | None:
@@ -349,6 +428,7 @@ async def companies_overview(
                     company.paid_until.isoformat() if company.paid_until else None
                 ),
                 "billing": state(company, today),
+                "billing_active": company.billing_active,
                 "stops_on": end.isoformat() if end else None,
             }
         )

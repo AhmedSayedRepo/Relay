@@ -48,7 +48,11 @@ export default function App() {
       // A company remembered from another account, or left since: start over with the first.
       if (live && failure instanceof ApiError && failure.status === 403 && currentCompany()) { chooseCompany(null); window.location.reload(); }
     });
-    api<Branding>("/branding", token).then((look) => { if (!live) return; applyBranding(look.color); setLogo(look.logo_url); setWatermark(look.watermark !== false); rememberLook(look.color || look.logo_url ? { color: look.color, logo: look.logo_url, watermark: look.watermark !== false } : null); }).catch(() => undefined);
+    const loadLook = () => api<Branding>("/branding", token).then((look) => { if (!live) return; applyBranding(look.color); setLogo(look.logo_url); setWatermark(look.watermark !== false); rememberLook(look.color || look.logo_url ? { color: look.color, logo: look.logo_url, watermark: look.watermark !== false } : null); }).catch(() => undefined);
+    void loadLook();
+    // A look changed meanwhile (on the Platform page, elsewhere) shows on coming back to the page.
+    const onShow = () => { if (document.visibilityState === "visible") void loadLook(); };
+    document.addEventListener("visibilitychange", onShow); window.addEventListener("relay:look", loadLook);
     // How the company works: shifts, or by date (one day per branch, closed by itself).
     api<{ period_mode?: string; day_ends_at?: string | null; language?: string }>("/company/settings", token).then((settings) => {
       if (!live) return;
@@ -56,7 +60,7 @@ export default function App() {
       if (settings.language === "ar" || settings.language === "en") applyCompanyLanguage(settings.language);
     }).catch(() => undefined);
     // No reset here: a renewed sign-in keeps the look (no flash); signing out resets it above.
-    return () => { live = false; };
+    return () => { live = false; document.removeEventListener("visibilitychange", onShow); window.removeEventListener("relay:look", loadLook); };
     // Fetched once per sign-in; a language change must not fetch again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);

@@ -290,6 +290,8 @@ async def test_an_invite_can_be_sent_again_to_the_same_or_another_email(
     assert other.json() == {"email": "boss@late.eg"}
     assert (await client.get(f"/api/v1/invites/{second}")).status_code != 200
     newest = outbox.token("boss@late.eg")
+    designed = next(item for item in reversed(outbox.sent) if item.to == "boss@late.eg")
+    assert designed.html and newest in designed.html and "افتح الدعوة" in designed.html
     joined = await client.post(
         f"/api/v1/invites/{newest}/accept", json={"password": PASSWORD}
     )
