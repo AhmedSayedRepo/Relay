@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">Relay Agent</string>
-    <string name="on_relay">على Relay</string>
 
     <string name="count_sms_waiting">رسائل بانتظار الإرسال</string>
     <string name="count_images_waiting">صور بانتظار الإرسال</string>

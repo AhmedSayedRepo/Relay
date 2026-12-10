@@ -5,6 +5,7 @@ import { can, useRole } from "../role";
 import { useTheme, type Theme } from "../preferences";
 import { branchName, useBranches } from "../branches";
 import { chooseCompany, companyName } from "../company";
+import { NoticeBanner } from "../notices";
 import { SubscriptionBanner } from "../billing";
 import { usePeriod } from "../period";
 import { Icon, RelayMark } from "./Brand";
@@ -145,13 +146,16 @@ export function Layout({ signOut, token }: { signOut: () => void; token: string 
   const visible = (key: string) => can(access, pageKey[key]);
   const current = routes.find((key, index) => index > 0 && (pathname === paths[index] || pathname.startsWith(paths[index] + "/")));
   const blocked = current !== undefined && !visible(current);
+  // In the Operator app: no pull to refresh while the menu is open, so
+  // scrolling the menu never reloads the page.
+  useEffect(() => { (window as { RelayRefresh?: { allow(allowed: boolean): void } }).RelayRefresh?.allow(!open); }, [open]);
   return <div className="app-shell"><a className="skip-link" href="#main-content">{m.common.skip}</a>
     <aside className={"side-rail" + (open ? " open" : "")}><NavLink className="brand" to="/" aria-label={m.common.appName + " " + m.navigation.dashboard} onClick={() => setOpen(false)}>{access.logo ? <><img className="company-logo" src={access.logo} alt="" /><b>{railCompany ? <bdi>{companyName(railCompany, locale)}</bdi> : m.common.appName}</b></> : <><RelayMark /><b>{m.common.appName}</b></>}</NavLink><p className="rail-caption">{m.common.secureEvidence}</p><nav className="primary-nav" aria-label={m.common.workspace}>{routes.map((key, index) => visible(key) && <NavLink end={index === 0} key={key} to={paths[index]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}{access.platform && <NavLink className="platform-link" to="/platform" onClick={() => setOpen(false)}><Icon name="company" /><span>{m.navigation.platform}</span></NavLink>}</nav><AppsLink /><RailArt /><div className="signal-mark"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />{/* One version: the Operator app's inside it, the portal's in a browser. */}<small className="app-version" dir="ltr" title={operatorApp ? "Relay Operator" : "Relay"}>v{operatorApp || __APP_VERSION__}</small></div></aside>
     <header className="topbar"><button className="menu-button" type="button" aria-label={m.common.menu} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /></button>
       <div className="top-context"><AccountMenu email={access.email} role={m.users.roles[role]} signOut={signOut} /><BranchMenu manage={visible("emailSettings")} /></div>
       <div className="top-actions"><PreferenceControls /><span className="top-sep" aria-hidden="true" /><HelpDialog key={topic} topicId={topic} iconOnly /></div></header>
     {open && <button className="rail-scrim" aria-label={m.common.close} onClick={() => setOpen(false)} />}
-    <main id="main-content"><SwipeFades /><HelpTopic.Provider value={setTopic}><SubscriptionBanner token={token} /><div className="page-enter" key={pathname + "|" + (chosen ?? "")}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main>{access.logo && access.watermark !== false && <img className="company-watermark" src={access.logo} alt="" aria-hidden="true" />}<WhatsNew />
+    <main id="main-content"><SwipeFades /><HelpTopic.Provider value={setTopic}><SubscriptionBanner token={token} /><NoticeBanner token={token} /><div className="page-enter" key={pathname + "|" + (chosen ?? "")}>{blocked ? <div className="status error" role="alert"><strong>{m.users.noAccess}</strong></div> : <Outlet />}</div></HelpTopic.Provider></main>{access.logo && access.watermark !== false && <img className="company-watermark" src={access.logo} alt="" aria-hidden="true" />}<WhatsNew />
     {/* Phones: the main places sit under the thumb; "More" opens the full menu. */}
     {narrow && <nav className="tab-bar" aria-label={m.common.mainPages}>{tabs.filter(visible).map((key) => <NavLink end={key === "dashboard"} key={key} to={paths[routes.indexOf(key)]} onClick={() => setOpen(false)}><Icon name={key} /><span>{m.navigation[key]}</span></NavLink>)}<button type="button" className={open ? "active" : ""} aria-expanded={open} onClick={() => setOpen((value) => !value)}><Icon name="menu" /><span>{m.common.more}</span></button></nav>}
   </div>;

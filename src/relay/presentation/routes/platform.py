@@ -44,6 +44,8 @@ from relay.infrastructure.config import Settings
 from relay.infrastructure.email_settings import encrypt
 from relay.infrastructure.mailer import SmtpMailer, send_quietly
 from relay.infrastructure.models import UserRow
+from relay.infrastructure.notices import NoticeRow, for_company
+from relay.infrastructure.notices import view as notice_view
 from relay.infrastructure.platform import (
     APPROVED,
     PENDING,
@@ -513,6 +515,8 @@ class CompanySettingsBody(InputModel):
     day_ends_at: str | None = Field(
         default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
     )
+    # The portal's language for the company's staff; left out: as is.
+    language: Literal["ar", "en"] | None = None
 
 
 @router.get("/companies/{company_id}/settings")
@@ -534,11 +538,103 @@ async def put_company_settings(
     company.day_ends_at = (
         (body.day_ends_at or MIDNIGHT) if body.period_mode == "day" else None
     )
+    if body.language:
+        company.default_language = body.language
     await uow.commit()
     return view(company)
 
 
+class NoticeBody(InputModel):
+    # None: every company.
+    company_id: UUID | None = None
+    text: str = Field(min_length=1, max_length=500)
+    level: Literal["info", "warning", "urgent"] = "info"
+
+
+class NoticeChange(InputModel):
+    active: bool | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=500)
+    level: Literal["info", "warning", "urgent"] | None = None
+
+
+@router.get("/notices")
+async def list_notices(uow: Uow) -> dict[str, Any]:
+    """Every message to the companies, newest first."""
+    rows = await uow.session.scalars(
+        select(NoticeRow).order_by(NoticeRow.created_at.desc()).limit(200)
+    )
+    names = {
+        row.id: row.name_ar or row.name
+        for row in await uow.session.scalars(select(TenantRow))
+    }
+    return {
+        "items": [
+            notice_view(row, names.get(row.tenant_id) if row.tenant_id else None)
+            for row in rows
+        ]
+    }
+
+
+@router.post("/notices", status_code=status.HTTP_201_CREATED)
+async def add_notice(body: NoticeBody, uow: Uow, owner: Owner) -> dict[str, Any]:
+    """A message to one company (or all), shown in its portal at once."""
+    company = await _company(uow, body.company_id) if body.company_id else None
+    now = datetime.now(UTC)
+    row = NoticeRow(
+        id=uuid4(),
+        tenant_id=body.company_id,
+        text=body.text.strip(),
+        level=body.level,
+        active=True,
+        created_at=now,
+        updated_at=now,
+        created_by=owner.id,
+    )
+    uow.session.add(row)
+    await uow.commit()
+    return notice_view(row, (company.name_ar or company.name) if company else None)
+
+
+async def _notice(uow: SqlUnitOfWork, notice_id: UUID) -> NoticeRow:
+    row = await uow.session.get(NoticeRow, notice_id)
+    if row is None:
+        raise NotFound("Message not found.")
+    return row
+
+
+@router.patch("/notices/{notice_id}")
+async def change_notice(
+    notice_id: UUID, body: NoticeChange, uow: Uow
+) -> dict[str, Any]:
+    """Switch a message on or off, or change its text or type."""
+    row = await _notice(uow, notice_id)
+    if body.active is not None:
+        row.active = body.active
+    if body.text is not None:
+        row.text = body.text.strip()
+    if body.level is not None:
+        row.level = body.level
+    row.updated_at = datetime.now(UTC)
+    await uow.commit()
+    return notice_view(row)
+
+
+@router.delete("/notices/{notice_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_notice(notice_id: UUID, uow: Uow) -> None:
+    await uow.session.delete(await _notice(uow, notice_id))
+    await uow.commit()
+
+
 company_router = APIRouter(tags=["Platform"], dependencies=[Depends(current_user)])
+
+
+@company_router.get("/notices")
+async def my_notices(uow: Uow) -> dict[str, Any]:
+    """The platform owner's switched-on messages to the signed-in company."""
+    from relay.infrastructure.tenancy import current_tenant
+
+    rows = await for_company(uow.session, current_tenant(uow.session))
+    return {"items": [notice_view(row) for row in rows]}
 
 
 @company_router.get("/company/settings")

@@ -5,6 +5,7 @@ import { fitLogo, PRESETS, shades, type Branding } from "./branding";
 import { PageHeading, Status } from "./components/Layout";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
+import { PlatformNotices } from "./notices";
 import { formatMessage, useI18n } from "./i18n";
 
 /** A company as the platform owner sees it: numbers only, never receipts. */
@@ -25,7 +26,7 @@ const number = (value: number, locale: string) => new Intl.NumberFormat(locale =
 const when = (value: string, locale: string) => new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Cairo" }).format(new Date(value));
 const day = (value: string, locale: string) => new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Cairo" }).format(new Date(value));
 
-type Tab = "companies" | "plans" | "requests" | "email";
+type Tab = "companies" | "messages" | "plans" | "requests" | "email";
 const shortDay = (value: string, locale: string) => day(value + "T12:00:00Z", locale);
 
 /** The platform owner's page: companies, sign-up requests, the platform's sender. */
@@ -38,10 +39,11 @@ export function PlatformPage({ token }: { token: string }) {
   const reload = () => setRound((value) => value + 1);
   return <section><PageHeading title={p.title} description={p.intro} help={contextHelp.help} />
     <div className="platform-tabs" role="tablist">
-      {(["companies", "plans", "requests", "email"] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
+      {(["companies", "messages", "plans", "requests", "email"] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
         {p.tabs[key]}{key === "requests" && waiting > 0 && <span className="count-pill danger">{waiting}</span>}</button>)}
     </div>
     {tab === "companies" && <Companies token={token} items={companies.data?.items} loading={companies.loading} error={companies.error} reload={reload} />}
+    {tab === "messages" && <PlatformNotices token={token} companies={companies.data?.items ?? []} />}
     {tab === "plans" && <Plans token={token} />}
     {tab === "requests" && <Requests token={token} items={requests.data?.items} loading={requests.loading} error={requests.error} reload={reload} />}
     {tab === "email" && <PlatformEmailCard token={token} />}
@@ -265,7 +267,7 @@ function PlanForm({ token, plan, done, cancel }: { token: string; plan: Plan | n
   </form>;
 }
 
-type CompanySettings = { period_mode: "shift" | "day"; day_ends_at: string | null };
+type CompanySettings = { period_mode: "shift" | "day"; day_ends_at: string | null; language: "ar" | "en" };
 
 /** How the company works: shifts, or by date (one day per branch that closes by itself). */
 function CompanySettingsPanel({ token, company }: { token: string; company: PlatformCompany }) {
@@ -273,12 +275,14 @@ function CompanySettingsPanel({ token, company }: { token: string; company: Plat
   const saved = useApi<CompanySettings>(`/platform/companies/${company.id}/settings`, token).data;
   const [mode, setMode] = useState<"shift" | "day" | undefined>(undefined);
   const [endsAt, setEndsAt] = useState<string | undefined>(undefined);
+  const [language, setLanguage] = useState<"ar" | "en" | undefined>(undefined);
+  const shownLanguage = language ?? saved?.language ?? "ar";
   const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const shownMode = mode ?? saved?.period_mode ?? "shift";
   const shownEnd = endsAt ?? saved?.day_ends_at ?? "00:00";
   async function save() {
     setBusy(true); setNotice(null);
-    try { await api(`/platform/companies/${company.id}/settings`, token, { method: "PUT", body: JSON.stringify({ period_mode: shownMode, day_ends_at: shownMode === "day" ? shownEnd : null }) }); setNotice({ text: g.saved, error: false }); }
+    try { await api(`/platform/companies/${company.id}/settings`, token, { method: "PUT", body: JSON.stringify({ period_mode: shownMode, day_ends_at: shownMode === "day" ? shownEnd : null, language: shownLanguage }) }); setNotice({ text: g.saved, error: false }); }
     catch { setNotice({ text: m.platform.failed, error: true }); } finally { setBusy(false); }
   }
   return <div className="branding-panel settings-panel">
@@ -290,6 +294,12 @@ function CompanySettingsPanel({ token, company }: { token: string; company: Plat
     <p className="hint">{shownMode === "day" ? g.daysHint : g.shiftsHint}</p>
     {shownMode === "day" && <><label className="day-end">{g.endsAt}<input type="time" dir="ltr" required value={shownEnd} disabled={busy} onChange={(event) => setEndsAt(event.target.value || "00:00")} /></label>
       <p className="hint">{g.endsHint}</p></>}
+    <h3>{g.language}</h3>
+    <div className="segmented" role="group" aria-label={g.language}>
+      <button type="button" className={shownLanguage === "ar" ? "active" : ""} aria-pressed={shownLanguage === "ar"} disabled={busy} onClick={() => setLanguage("ar")}>العربية</button>
+      <button type="button" className={shownLanguage === "en" ? "active" : ""} aria-pressed={shownLanguage === "en"} disabled={busy} onClick={() => setLanguage("en")}>English</button>
+    </div>
+    <p className="hint">{g.languageHint}</p>
     {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
     <div className="form-actions"><button type="button" disabled={busy || !saved} onClick={() => void save()}>{g.save}</button></div>
   </div>;

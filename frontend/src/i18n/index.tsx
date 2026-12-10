@@ -4,6 +4,8 @@ import { en, type Messages } from "./en";
 
 export type Locale = "en" | "ar";
 const LOCALE_KEY = "relay.locale";
+// Set once someone picks a language: the company's default no longer applies.
+const CHOSEN_KEY = "relay.localeChosen";
 export const localeCatalogs: Record<Locale, Messages> = { en, ar };
 
 function savedLocale(): Locale {
@@ -12,7 +14,7 @@ function savedLocale(): Locale {
   return value === "ar" || value === "en" ? value : import.meta.env.MODE === "test" ? "en" : "ar";
 }
 
-type I18nValue = { locale: Locale; setLocale: (locale: Locale) => void; messages: Messages; dir: "ltr" | "rtl" };
+type I18nValue = { locale: Locale; setLocale: (locale: Locale) => void; applyCompanyLanguage: (locale: Locale) => void; messages: Messages; dir: "ltr" | "rtl" };
 const I18nContext = createContext<I18nValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -22,7 +24,13 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale;
     document.documentElement.dir = localeCatalogs[locale].meta.direction;
   }, [locale]);
-  const value = useMemo<I18nValue>(() => ({ locale, setLocale, messages: localeCatalogs[locale], dir: locale === "ar" ? "rtl" : "ltr" }), [locale]);
+  const value = useMemo<I18nValue>(() => ({
+    locale,
+    setLocale: (next: Locale) => { try { localStorage.setItem(CHOSEN_KEY, "1"); } catch { /* private mode */ } setLocale(next); },
+    // The company's default language, for whoever has not picked one.
+    applyCompanyLanguage: (next: Locale) => { let chosen = false; try { chosen = localStorage.getItem(CHOSEN_KEY) === "1"; } catch { /* private mode */ } if (!chosen) setLocale(next); },
+    messages: localeCatalogs[locale], dir: locale === "ar" ? "rtl" : "ltr",
+  }), [locale]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
