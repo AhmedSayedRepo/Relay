@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
 import { Icon, RelayMark } from "./components/Brand";
-import { PRESETS, shades, type Branding } from "./branding";
+import { fitLogo, PRESETS, shades, type Branding } from "./branding";
 import { PageHeading, Status } from "./components/Layout";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
@@ -296,7 +296,8 @@ function CompanySettingsPanel({ token, company }: { token: string; company: Plat
 }
 
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
-const LOGO_MOST = 256 * 1024;
+// The chosen picture, before it is fitted (fitLogo) into a small square.
+const LOGO_MOST = 10 * 1024 * 1024;
 
 /** The company's logo and main colour, with a preview of the portal's rail. */
 function BrandingPanel({ token, company }: { token: string; company: PlatformCompany }) {
@@ -308,16 +309,19 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
   const shownColor = color === undefined ? saved?.color ?? null : color;
   const shownLogo = logo === undefined ? saved?.logo_url ?? null : logo ? logo.preview : null;
   const rail = shades(shownColor ?? "#103e46");
-  function pick(file: File | undefined) {
+  async function pick(file: File | undefined) {
     setNotice(null);
     if (!file) return;
     if (!LOGO_TYPES.includes(file.type)) { setNotice({ text: g.wrongType, error: true }); return; }
     if (file.size > LOGO_MOST) { setNotice({ text: g.tooBig, error: true }); return; }
+    // Fitted whole into a white 512×512 square, so it shows the same everywhere.
+    const fitted = await fitLogo(file);
+    if (fitted === "small" || fitted === "unreadable") { setNotice({ text: fitted === "small" ? g.tooSmall : g.unreadable, error: true }); return; }
     // A blob: preview (the portal's CSP allows blob: images, not data:).
-    const preview = URL.createObjectURL(file);
+    const preview = URL.createObjectURL(fitted.blob);
     const reader = new FileReader();
-    reader.onload = () => setLogo((old) => { if (old) URL.revokeObjectURL(old.preview); return { data: String(reader.result).split(",")[1] ?? "", type: file.type, preview }; });
-    reader.readAsDataURL(file);
+    reader.onload = () => setLogo((old) => { if (old) URL.revokeObjectURL(old.preview); return { data: String(reader.result).split(",")[1] ?? "", type: fitted.type, preview }; });
+    reader.readAsDataURL(fitted.blob);
   }
   async function save() {
     setBusy(true); setNotice(null);
@@ -329,15 +333,16 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
   return <div className="branding-panel">
     <h3>{g.logo}</h3>
     <div className="logo-pick">{shownLogo ? <img className="company-logo" src={shownLogo} alt="" /> : <span className="logo-empty"><Icon name="company" size={22} /></span>}
-      <label className="button-link quiet-button">{g.upload}<input type="file" accept={LOGO_TYPES.join(",")} hidden disabled={busy} onChange={(event) => pick(event.target.files?.[0])} /></label>
+      <label className="button-link quiet-button">{g.upload}<input type="file" accept={LOGO_TYPES.join(",")} hidden disabled={busy} onChange={(event) => { void pick(event.target.files?.[0]); event.target.value = ""; }} /></label>
       {shownLogo && <button type="button" className="quiet-button danger-text" disabled={busy} onClick={() => setLogo(null)}>{g.remove}</button>}</div>
     <p className="hint">{g.logoHint}</p>
     <h3>{g.color}</h3>
     <div className="color-pick" role="group" aria-label={g.color}>
       {PRESETS.map((preset) => <button key={preset} type="button" aria-label={preset} aria-pressed={shownColor === preset} style={{ background: preset }} onClick={() => setColor(preset)} />)}
-      <input type="color" aria-label={g.color} value={shownColor ?? "#103e46"} onChange={(event) => setColor(event.target.value)} />
-      <button type="button" className="quiet-button reset-color" style={{ width: "auto", borderRadius: 10, padding: "0 .7rem", boxShadow: "none" }} onClick={() => setColor(null)}>{g.reset}</button>
+      {/* Any colour: the phone's or browser's own colour picker. */}
+      <label className={"custom-color" + (shownColor && !PRESETS.includes(shownColor) ? " chosen" : "")}><span className="custom-swatch" aria-hidden="true" style={shownColor && !PRESETS.includes(shownColor) ? { background: shownColor } : undefined} />{g.custom}{shownColor && !PRESETS.includes(shownColor) && <bdi className="custom-code" dir="ltr">{shownColor}</bdi>}<input type="color" aria-label={g.custom} value={shownColor ?? "#103e46"} onChange={(event) => setColor(event.target.value)} /></label>
     </div>
+    {shownColor && <button type="button" className="text-button reset-color" onClick={() => setColor(null)}>{g.reset}</button>}
     <p className="hint">{g.colorHint}</p>
     <h3>{g.preview}</h3>
     <div className="brand-preview" style={{ background: rail?.["--company-brand"] ?? "#103e46" }}>
