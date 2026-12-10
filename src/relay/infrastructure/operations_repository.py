@@ -317,9 +317,17 @@ class SqlOperationsRepository:
     def _search_conditions(self, search: str, field: str) -> list[Any]:
         """Where "search in" looks: the reference, the sender's and
         recipient's names, the amount (digits only, so "1,500" and "١٥٠٠"
-        both find 1500.00), the phone's name, or all of them."""
+        both find 1500.00), the phone's name, or all of them. A reference or
+        amount only suggested (read, not yet confirmed) is found too."""
         pattern = f"%{self._escape_like(search.casefold())}%"
         conditions: list[Any] = []
+
+        def suggested(name: str) -> Any:
+            # A value read by a reader (or typed in Review) but not yet the
+            # receipt's own: what the lists show as "suggested".
+            fields = ReceiptCandidateRow.resolution_result["fields"]
+            return fields[name]["value"].as_string()
+
         if field in ("all", "reference"):
             conditions.append(
                 func.lower(ReceiptCandidateRow.reference_original).like(
@@ -333,6 +341,11 @@ class SqlOperationsRepository:
                         f"%{self._escape_like(normalized)}%", escape="\\"
                     )
                 )
+                conditions.append(
+                    func.upper(suggested("reference_number")).like(
+                        f"%{self._escape_like(normalized)}%", escape="\\"
+                    )
+                )
         if field in ("all", "name"):
             conditions += [
                 func.lower(ReceiptCandidateRow.sender_name).like(pattern, escape="\\"),
@@ -343,11 +356,16 @@ class SqlOperationsRepository:
         if field in ("all", "amount"):
             digits = amount_needle(search)
             if digits:
-                conditions.append(
+                needle = f"%{self._escape_like(digits)}%"
+                conditions += [
                     sql_cast(ReceiptCandidateRow.amount, Text).like(
-                        f"%{self._escape_like(digits)}%", escape="\\"
-                    )
-                )
+                        needle, escape="\\"
+                    ),
+                    and_(
+                        ReceiptCandidateRow.amount.is_(None),
+                        suggested("amount").like(needle, escape="\\"),
+                    ),
+                ]
         if field in ("all", "device"):
             conditions.append(func.lower(DeviceRow.name).like(pattern, escape="\\"))
         return conditions
