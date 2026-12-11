@@ -40,7 +40,7 @@ class InstaPayNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
-        if (notification.packageName.contains("instapay", ignoreCase = true)) {
+        if (InstaPayApp.isInstaPay(notification.packageName)) {
             // Any InstaPay notification, sent or not: shows the reader works.
             prefs(applicationContext).edit {
                 putLong(LAST_SEEN, System.currentTimeMillis())
@@ -92,14 +92,17 @@ class InstaPayNotificationListener : NotificationListenerService() {
             prefs(context).getLong(LAST_SEEN, 0).takeIf { it > 0 }
 
         /** InstaPay's package, as seen on its notifications, else as installed. */
-        fun instaPayPackage(context: Context): String? =
-            prefs(context).getString(PACKAGE, null) ?: runCatching {
+        fun instaPayPackage(context: Context): String? {
+            val seen = prefs(context).getString(PACKAGE, null)
+            if (InstaPayApp.isInstaPay(seen)) return seen
+            return runCatching {
                 context.packageManager.queryIntentActivities(
                     Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
                     0
                 ).map { it.activityInfo.packageName }
-                    .firstOrNull { it.contains("instapay", ignoreCase = true) }
+                    .firstOrNull(InstaPayApp::isInstaPay)
             }.getOrNull()
+        }
 
         // One-time codes and passwords are never sent.
         private val SECRET = Regex(
@@ -111,7 +114,7 @@ class InstaPayNotificationListener : NotificationListenerService() {
 
         /** The text of an InstaPay notification that may be a transfer, or null. */
         fun moneyReceived(notification: StatusBarNotification): String? {
-            if (!notification.packageName.contains("instapay", ignoreCase = true)) return null
+            if (!InstaPayApp.isInstaPay(notification.packageName)) return null
             val shown = notification.notification
             if (shown.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
             val extras = shown.extras

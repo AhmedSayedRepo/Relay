@@ -69,7 +69,7 @@ async def admin(app: FastAPI) -> User:
 @pytest.fixture
 def token(app: FastAPI, admin: User) -> str:
     # Login is exercised separately; other cases still use the real signing adapter.
-    return str(app.state.tokens.issue(admin.id).access_token)
+    return str(app.state.tokens.issue(admin.id, admin.password_hash).access_token)
 
 
 @pytest.fixture

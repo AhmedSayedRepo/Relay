@@ -170,3 +170,33 @@ async def test_refresh_issues_a_new_token_for_a_signed_in_admin(
     )
     assert me.status_code == 200
     assert (await client.post("/api/v1/auth/refresh")).status_code == 401
+
+
+async def test_a_new_password_ends_renewing_older_tokens(
+    app: FastAPI, client: AsyncClient, admin: User
+) -> None:
+    signed_in = await client.post(
+        "/api/v1/auth/login",
+        json={"email": admin.email, "password": ADMIN_PASSWORD},
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    old = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+    assert (await client.post("/api/v1/auth/refresh", headers=old)).status_code == 200
+    changed = await client.post(
+        "/api/v1/auth/password",
+        headers=old,
+        json={
+            "current_password": ADMIN_PASSWORD,
+            "new_password": "a-brand-new-long-password",
+        },
+    )
+    assert changed.status_code == 204, changed.text
+    # A copy of the old token (stolen, say) is not renewed any more.
+    assert (await client.post("/api/v1/auth/refresh", headers=old)).status_code == 401
+    # Nor is a token issued without the password mark.
+    bare = app.state.tokens.issue(admin.id).access_token
+    assert (
+        await client.post(
+            "/api/v1/auth/refresh", headers={"Authorization": f"Bearer {bare}"}
+        )
+    ).status_code == 401

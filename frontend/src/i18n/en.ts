@@ -135,7 +135,7 @@ export const en = {
     added: "User added.", saved: "Saved.", deleted: "User deleted.", failed: "The change could not be saved.",
     newPasswordFor: "New password for {email} (at least 12 characters):", confirmDelete: "Delete {email}? Their past review decisions stay in the history.",
     readOnly: "Your role can view receipts but not review them.",
-    you: "you", selfAdmin: "You can’t disable your own account or remove your own admin access. Ask another admin.", selfDelete: "You can’t delete your own account.", lastAdmin: "Relay needs at least one active admin: add or enable another admin first.", noAccess: "You do not have access to this page. Ask an admin.",
+    you: "you", selfAdmin: "You can’t disable your own account or remove your own admin access. Ask another admin.", selfDelete: "You can’t delete your own account.", lastAdmin: "Relay needs at least one active admin: add or enable another admin first.", sharedLogin: "This person also uses Relay in another company; only the platform owner can change their account.", ownerAccount: "The platform owner’s account can’t be changed here.", adminsOnly: "Only an admin can give admin access or change an admin.", ownAccess: "You can’t change your own access.", moreThanYours: "You can’t give access you don’t have yourself.", noAccess: "You do not have access to this page. Ask an admin.",
     permissions: "Permissions", savePermissions: "Save permissions", resetPermissions: "Back to role defaults", pagesTitle: "Pages", actionsTitle: "Actions",
     adminAll: "Admins always have every page and action.", changed: "changed from the role default",
     keys: {

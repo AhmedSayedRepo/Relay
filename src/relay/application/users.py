@@ -1,4 +1,11 @@
-"""Operator accounts: admins add, change and remove users."""
+"""Operator accounts: admins add, change and remove users.
+
+A login is one person, and one person can work for several companies, so a
+company admin changes only people who belong to their company alone; the
+platform owner's account is never theirs to change. Someone given the
+user-management permission who is not an admin cannot hand out more access
+than they have.
+"""
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -6,9 +13,19 @@ from uuid import UUID, uuid4
 
 from relay.application.errors import Conflict, NotFound
 from relay.application.ports import PasswordHasher, UnitOfWork
+from relay.domain.permissions import clean, granted
 from relay.domain.users import Role, User
 
 MIN_PASSWORD = 12
+
+SHARED_LOGIN = (
+    "This person also uses Relay in another company; only the platform owner "
+    "can change their account."
+)
+OWNER_ACCOUNT = "The platform owner's account cannot be changed here."
+ADMINS_ONLY = "Only an admin can give admin access or change an admin."
+OWN_ACCESS = "You cannot change your own access."
+MORE_THAN_YOURS = "You cannot give access you do not have yourself."
 
 
 class UserAdminService:
@@ -19,7 +36,11 @@ class UserAdminService:
     async def list(self) -> list[User]:
         return await self.uow.users.list_all()
 
-    async def create(self, email: str, role: Role, password: str) -> User:
+    async def create(
+        self, email: str, role: Role, password: str, actor: User | None = None
+    ) -> User:
+        if actor is not None and actor.role != Role.ADMIN and role == Role.ADMIN:
+            raise Conflict(ADMINS_ONLY)
         if not MIN_PASSWORD <= len(password) <= 1024:
             raise Conflict("Password must contain 12 to 1024 characters.")
         user = User(
@@ -45,6 +66,9 @@ class UserAdminService:
         permissions: Mapping[str, bool] | None = None,
     ) -> User:
         target = await self._get(user_id)
+        await self._may_change(actor, target)
+        if actor.role != Role.ADMIN:
+            self._within_own_access(actor, target, role, permissions)
         if target.id == actor.id and (
             (role is not None and role != Role.ADMIN) or is_active is False
         ):
@@ -70,11 +94,45 @@ class UserAdminService:
         target = await self._get(user_id)
         if target.id == actor.id:
             raise Conflict("You cannot delete your own account.")
+        if await self.uow.users.is_platform_owner(target.id):
+            raise Conflict(OWNER_ACCOUNT)
+        if actor.role != Role.ADMIN and target.role == Role.ADMIN:
+            raise Conflict(ADMINS_ONLY)
         if target.role == Role.ADMIN and target.is_active:
             await self._keep_an_admin()
+        if await self.uow.users.other_companies(target.id):
+            # Their login stays for the other companies: leave this one only.
+            await self.uow.users.leave_company(target.id)
+            await self.uow.commit()
+            return True
         removed = await self.uow.users.delete(target.id)
         await self.uow.commit()
         return removed
+
+    async def _may_change(self, actor: User, target: User) -> None:
+        """Password, role, status and permissions belong to the login, which
+        every company the person works for shares."""
+        if target.id == actor.id or await self.uow.users.is_platform_owner(actor.id):
+            return
+        if await self.uow.users.is_platform_owner(target.id):
+            raise Conflict(OWNER_ACCOUNT)
+        if await self.uow.users.other_companies(target.id):
+            raise Conflict(SHARED_LOGIN)
+
+    @staticmethod
+    def _within_own_access(
+        actor: User,
+        target: User,
+        role: Role | None,
+        permissions: Mapping[str, bool] | None,
+    ) -> None:
+        if target.role == Role.ADMIN or role == Role.ADMIN:
+            raise Conflict(ADMINS_ONLY)
+        if target.id == actor.id and (role is not None or permissions is not None):
+            raise Conflict(OWN_ACCESS)
+        have = granted(actor.role, actor.permissions)
+        if any(value and key not in have for key, value in clean(permissions).items()):
+            raise Conflict(MORE_THAN_YOURS)
 
     async def _get(self, user_id: UUID) -> User:
         user = await self.uow.users.get(user_id)
