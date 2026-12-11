@@ -40,7 +40,7 @@ class InstaPayNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(notification: StatusBarNotification) {
-        if (isInstaPay(notification.packageName)) {
+        if (InstaPayApp.isInstaPay(notification.packageName)) {
             // Any InstaPay notification, sent or not: shows the reader works.
             prefs(applicationContext).edit {
                 putLong(LAST_SEEN, System.currentTimeMillis())
@@ -91,25 +91,18 @@ class InstaPayNotificationListener : NotificationListenerService() {
         fun lastSeen(context: Context): Long? =
             prefs(context).getLong(LAST_SEEN, 0).takeIf { it > 0 }
 
-        /**
-         * InstaPay Egypt's package on Google Play (Egyptian Banks Company).
-         * Only it: Android gives one package name to one app, so another app
-         * cannot post as InstaPay, while a look-alike name (com.x.instapay)
-         * would pass a "contains instapay" check.
-         */
-        private val INSTAPAY_PACKAGES = setOf("com.egyptianbanks.instapay")
-
-        fun isInstaPay(packageName: String?): Boolean = packageName in INSTAPAY_PACKAGES
-
         /** InstaPay's package, as seen on its notifications, else as installed. */
-        fun instaPayPackage(context: Context): String? =
-            prefs(context).getString(PACKAGE, null)?.takeIf(::isInstaPay) ?: runCatching {
+        fun instaPayPackage(context: Context): String? {
+            val seen = prefs(context).getString(PACKAGE, null)
+            if (InstaPayApp.isInstaPay(seen)) return seen
+            return runCatching {
                 context.packageManager.queryIntentActivities(
                     Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
                     0
                 ).map { it.activityInfo.packageName }
-                    .firstOrNull(::isInstaPay)
+                    .firstOrNull(InstaPayApp::isInstaPay)
             }.getOrNull()
+        }
 
         // One-time codes and passwords are never sent.
         private val SECRET = Regex(
@@ -121,7 +114,7 @@ class InstaPayNotificationListener : NotificationListenerService() {
 
         /** The text of an InstaPay notification that may be a transfer, or null. */
         fun moneyReceived(notification: StatusBarNotification): String? {
-            if (!isInstaPay(notification.packageName)) return null
+            if (!InstaPayApp.isInstaPay(notification.packageName)) return null
             val shown = notification.notification
             if (shown.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
             val extras = shown.extras
