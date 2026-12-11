@@ -26,13 +26,19 @@ class AuthService:
         )
         if not valid or user is None or not user.is_active:
             raise AuthenticationFailed("Invalid credentials.")
-        return self.tokens.issue(user.id)
+        return self.tokens.issue(user.id, user.password_hash)
 
-    async def refresh(self, user: User) -> AccessToken:
-        """Issue a fresh short-lived token to a still-active, signed-in user."""
+    async def refresh(self, user: User, token: str | None = None) -> AccessToken:
+        """Issue a fresh short-lived token to a still-active, signed-in user.
+        With ``token`` (renewing a token by itself), only one issued under the
+        current password: a new password ends every older token's renewals."""
         if not user.is_active:
             raise AuthenticationFailed("Invalid or expired access token.")
-        return self.tokens.issue(user.id)
+        if token is not None and not self.tokens.same_password(
+            token, user.password_hash
+        ):
+            raise AuthenticationFailed("Invalid or expired access token.")
+        return self.tokens.issue(user.id, user.password_hash)
 
     async def current_user(self, token: str) -> User:
         user = await self.uow.users.get(self.tokens.subject(token))

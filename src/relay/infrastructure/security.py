@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -13,6 +14,11 @@ from relay.infrastructure.config import Settings
 
 # "Remember me": a sliding 30-day session (renewed on every visit).
 REMEMBER_LIFETIME = timedelta(days=30)
+
+
+def password_fingerprint(password_hash: str) -> str:
+    """Changes with the password: a token carrying it ends with the password."""
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
 
 
 class Argon2Passwords:
@@ -46,23 +52,40 @@ class JwtTokens:
         self.lifetime = timedelta(minutes=settings.access_token_expire_minutes)
         self.session_lifetime = timedelta(hours=settings.session_idle_hours)
 
-    def issue(self, user_id: UUID) -> AccessToken:
+    def issue(self, user_id: UUID, password_hash: str | None = None) -> AccessToken:
         now = datetime.now(UTC)
-        token = jwt.encode(
-            {
-                "sub": str(user_id),
-                "iat": now,
-                "nbf": now,
-                "exp": now + self.lifetime,
-                "iss": self.issuer,
-                "aud": self.audience,
-                "jti": str(uuid4()),
-                "token_type": "access",
-            },
-            self.secret,
-            algorithm=self.algorithm,
-        )
+        claims: dict[str, object] = {
+            "sub": str(user_id),
+            "iat": now,
+            "nbf": now,
+            "exp": now + self.lifetime,
+            "iss": self.issuer,
+            "aud": self.audience,
+            "jti": str(uuid4()),
+            "token_type": "access",
+        }
+        if password_hash is not None:
+            # Only a token issued under the current password can be renewed.
+            claims["pwd"] = password_fingerprint(password_hash)
+        token = jwt.encode(claims, self.secret, algorithm=self.algorithm)
         return AccessToken(token, int(self.lifetime.total_seconds()))
+
+    def same_password(self, token: str, password_hash: str) -> bool:
+        """Whether an access token was issued under this password."""
+        try:
+            claims = jwt.decode(
+                token,
+                self.secret,
+                algorithms=[self.algorithm],
+                issuer=self.issuer,
+                audience=self.audience,
+                options={"require": ["sub", "exp", "token_type", "pwd"]},
+            )
+        except jwt.InvalidTokenError:
+            return False
+        return claims.get("token_type") == "access" and secrets.compare_digest(
+            str(claims["pwd"]), password_fingerprint(password_hash)
+        )
 
     def issue_session(
         self, user_id: UUID, fingerprint: str, remember: bool = False

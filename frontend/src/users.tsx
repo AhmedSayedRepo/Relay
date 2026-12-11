@@ -19,7 +19,7 @@ export function Users({ token }: { token: string }) {
   const list = useApi<PermissionList>("/users/permissions", token).data; const [editing, setEditing] = useState("");
   // Who is signed in: their own row can't be disabled or deleted (no lock-out).
   const me = useApi<{ id?: string }>("/auth/me", token).data?.id ?? "";
-  const serverText: Record<string, string> = { "You cannot remove your own admin access.": m.users.selfAdmin, "You cannot delete your own account.": m.users.selfDelete, "Relay needs at least one active admin.": m.users.lastAdmin };
+  const serverText: Record<string, string> = { "You cannot remove your own admin access.": m.users.selfAdmin, "You cannot delete your own account.": m.users.selfDelete, "Relay needs at least one active admin.": m.users.lastAdmin, "This person also uses Relay in another company; only the platform owner can change their account.": m.users.sharedLogin, "The platform owner's account cannot be changed here.": m.users.ownerAccount, "Only an admin can give admin access or change an admin.": m.users.adminsOnly, "You cannot change your own access.": m.users.ownAccess, "You cannot give access you do not have yourself.": m.users.moreThanYours };
   async function run(action: () => Promise<unknown>, done: string) {
     setMessage(""); setFailed(false);
     try { await action(); setMessage(done); reload(); } catch (reason) { setMessage(reason instanceof Error ? (serverText[reason.message] ?? planLimitText(reason.message, m) ?? reason.message) : m.users.failed); setFailed(true); }

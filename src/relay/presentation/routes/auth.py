@@ -1,4 +1,3 @@
-import hashlib
 from typing import Annotated, Any, cast
 from uuid import UUID
 
@@ -11,6 +10,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr, Field, SecretStr
 
 from relay.application.account_recovery import AccountRecoveryService
@@ -22,10 +22,16 @@ from relay.infrastructure.config import Settings
 from relay.infrastructure.email_settings import mail_config
 from relay.infrastructure.mailer import SmtpMailer, send_quietly
 from relay.infrastructure.repositories import SqlUnitOfWork
-from relay.infrastructure.security import REMEMBER_LIFETIME, Argon2Passwords, JwtTokens
+from relay.infrastructure.security import (
+    REMEMBER_LIFETIME,
+    Argon2Passwords,
+    JwtTokens,
+    password_fingerprint,
+)
 from relay.presentation.dependencies import (
     AuthenticatedUser,
     auth_service,
+    bearer,
     unit_of_work,
 )
 from relay.presentation.schemas import (
@@ -102,7 +108,7 @@ def _client(request: Request) -> str:
 
 
 def _fingerprint(password_hash: str) -> str:
-    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+    return password_fingerprint(password_hash)
 
 
 def _set_session(
@@ -202,10 +208,13 @@ async def logout() -> Response:
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(
-    user: AuthenticatedUser, service: Annotated[AuthService, Depends(auth_service)]
+    user: AuthenticatedUser,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    service: Annotated[AuthService, Depends(auth_service)],
 ) -> TokenResponse:
-    """Sliding session: a valid token can be exchanged for a new one."""
-    token = await service.refresh(user)
+    """Sliding session: a valid token issued under the current password can be
+    exchanged for a new one (a stolen token stops when the password changes)."""
+    token = await service.refresh(user, credentials.credentials if credentials else "")
     return TokenResponse(
         access_token=token.access_token,
         token_type=token.token_type,

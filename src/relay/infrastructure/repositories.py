@@ -157,17 +157,51 @@ class SqlUserRepository:
             )
 
     async def active_admin_count(self) -> int:
-        return int(
-            await self.session.scalar(
-                select(func.count())
-                .select_from(UserRow)
-                .where(
-                    UserRow.is_active.is_(True),
-                    UserRow.deleted_at.is_(None),
-                    UserRow.role == Role.ADMIN.value,
-                )
+        """Active admins: of this company within a company's request."""
+        query = (
+            select(func.count())
+            .select_from(UserRow)
+            .where(
+                UserRow.is_active.is_(True),
+                UserRow.deleted_at.is_(None),
+                UserRow.role == Role.ADMIN.value,
             )
-            or 0
+        )
+        company = current_tenant(self.session)
+        if company is not None:
+            query = query.join(
+                MembershipRow,
+                (MembershipRow.user_id == UserRow.id)
+                & (MembershipRow.tenant_id == company),
+            )
+        return int(await self.session.scalar(query) or 0)
+
+    async def other_companies(self, user_id: UUID) -> int:
+        """How many companies, besides this request's, the login belongs to."""
+        query = (
+            select(func.count())
+            .select_from(MembershipRow)
+            .where(MembershipRow.user_id == user_id)
+        )
+        company = current_tenant(self.session)
+        if company is not None:
+            query = query.where(MembershipRow.tenant_id != company)
+        return int(await self.session.scalar(query) or 0)
+
+    async def is_platform_owner(self, user_id: UUID) -> bool:
+        from relay.infrastructure.platform import is_platform_owner
+
+        return is_platform_owner(await self.session.get(UserRow, user_id))
+
+    async def leave_company(self, user_id: UUID) -> None:
+        """Take the login out of this request's company only."""
+        company = current_tenant(self.session)
+        if company is None:
+            return
+        await self.session.execute(
+            delete(MembershipRow).where(
+                MembershipRow.user_id == user_id, MembershipRow.tenant_id == company
+            )
         )
 
     async def delete(self, user_id: UUID) -> bool:

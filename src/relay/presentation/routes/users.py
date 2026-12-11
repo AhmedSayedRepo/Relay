@@ -1,4 +1,5 @@
-"""Admin-only user management (role checks live in ``current_user``)."""
+"""User management: admins, and people given ``action.manage_users`` (route
+checks live in ``current_user``; who may change whom in the service)."""
 
 from typing import Annotated, cast
 from uuid import UUID
@@ -79,11 +80,13 @@ async def permission_list() -> PermissionListResponse:
 
 
 @router.post("", response_model=UserResponse, status_code=201)
-async def create_user(body: UserCreateRequest, service: Service) -> UserResponse:
+async def create_user(
+    body: UserCreateRequest, actor: AuthenticatedUser, service: Service
+) -> UserResponse:
     session = cast(SqlUnitOfWork, service.uow).session
     await check_limit(session, current_tenant(session), "users")
     user = await service.create(
-        str(body.email), body.role, body.password.get_secret_value()
+        str(body.email), body.role, body.password.get_secret_value(), actor
     )
     return UserResponse.model_validate(user)
 
