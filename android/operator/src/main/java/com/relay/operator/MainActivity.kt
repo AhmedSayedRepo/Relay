@@ -207,14 +207,8 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun port(uri: Uri): Int = when {
-        uri.port != -1 -> uri.port
-        uri.scheme == "https" -> 443
-        else -> 80
-    }
-
     private fun sameOrigin(a: Uri, b: Uri): Boolean =
-        a.scheme == b.scheme && a.host == b.host && port(a) == port(b)
+        PortalOrigin.same(a.scheme, a.host, a.port, b.scheme, b.host, b.port)
 
     private inner class PortalClient : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

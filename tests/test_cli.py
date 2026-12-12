@@ -174,3 +174,94 @@ def test_reopen_rejected_accepts_an_optional_device(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["relay", "reopen-rejected"])
     assert cli.main() == 0
     assert [str(value) if value else None for _, value in calls] == [device, None]
+
+
+class _FakeDatabase:
+    """Stands in for Database: the commands below only open sessions."""
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    def session(self, company=None):
+        database = self
+
+        class _Session:
+            async def __aenter__(self):
+                return database
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return _Session()
+
+    async def close(self):
+        return None
+
+
+def _two_companies(monkeypatch, tmp_path):
+    """Two active companies; returns them in order."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from relay.infrastructure import tenancy
+
+    companies = [uuid4(), uuid4()]
+
+    async def active(session):
+        return list(companies)
+
+    monkeypatch.setattr(tenancy, "active_tenants", active)
+    monkeypatch.setattr(cli, "Database", _FakeDatabase)
+    monkeypatch.setattr(
+        cli, "load_settings", lambda: SimpleNamespace(object_storage_root=tmp_path)
+    )
+    return companies
+
+
+def test_retry_hidden_runs_once_for_each_company(tmp_path, monkeypatch, capsys):
+    """#277: the rescue works company by company, each run inside that
+    company, never once across every company's photos."""
+    from relay.infrastructure.tenancy import current_tenant
+
+    companies = _two_companies(monkeypatch, tmp_path)
+    seen = []
+
+    async def rescue(database, settings, day):
+        seen.append(current_tenant())
+        return 2
+
+    monkeypatch.setattr(cli, "rescue_hidden", rescue)
+    monkeypatch.setattr(sys, "argv", ["relay", "retry-hidden", "--day", "2026-12-01"])
+    assert cli.main() == 0
+    assert seen == companies
+    assert "Queued 4 photo(s) of 2026-12-01" in capsys.readouterr().out
+    assert current_tenant() is None
+
+
+def test_model_suggest_auto_confirms_once_for_each_company(
+    tmp_path, monkeypatch, capsys
+):
+    """#277: after the model's suggestions, auto-confirm runs inside each
+    company in turn, so each company's receipts are signed by its own admin."""
+    from relay.infrastructure import donut_reader
+    from relay.infrastructure.tenancy import current_tenant
+
+    companies = _two_companies(monkeypatch, tmp_path)
+    (tmp_path / "reader-config.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("RELAY_MODEL_DIR", str(tmp_path))
+    monkeypatch.setattr(donut_reader, "DonutReader", lambda *args: object())
+    suggested, confirmed = [], []
+
+    async def suggest(database, storage, reader, limit):
+        suggested.append(limit)
+
+    async def confirm(database, storage, settings):
+        confirmed.append(current_tenant())
+
+    monkeypatch.setattr(cli, "model_suggest", suggest)
+    monkeypatch.setattr(cli, "auto_confirm", confirm)
+    monkeypatch.setattr(sys, "argv", ["relay", "model-suggest", "--limit", "5"])
+    assert cli.main() == 0
+    assert suggested == [5]
+    assert confirmed == companies
+    assert current_tenant() is None

@@ -133,7 +133,7 @@ describe("Sprint 7 operator experience", () => {
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
     const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request) => {
       const url = String(request);
-      if (url.endsWith("/image")) return Promise.resolve(new Response(new Blob(["image"]), { status: 200 }));
+      if (url.endsWith("/image")) return Promise.resolve(new Response("image", { status: 200 }));
       return json({ ...transaction, ocr: { provider: "tesseract", text: "safe <script>text</script>" }, review_history: [], duplicate_resolution_history: [] });
     });
     atRoute("/transactions/candidate-1", "/transactions/:id", <TransactionDetail token="token" />);
@@ -153,7 +153,7 @@ describe("Sprint 7 operator experience", () => {
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
     const canonical = { ...transaction, id: "candidate-0", is_canonical: true, duplicate_of_candidate_id: null, amount: "2500.00", sender_name: "Ahmed" };
     vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
-      const url = String(request); if (url.endsWith("/image")) return Promise.resolve(new Response(new Blob(["image"]), { status: 200 }));
+      const url = String(request); if (url.endsWith("/image")) return Promise.resolve(new Response("image", { status: 200 }));
       if (url.includes("/resolution") && init?.method === "POST") return json({ status: "recorded" });
       return json({ group_id: "group-1", group_size: 2, members: [canonical, transaction] });
     });
@@ -183,7 +183,7 @@ describe("Sprint 7 operator experience", () => {
     Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:export") });
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request).includes("export.xlsx") ? Promise.resolve(new Response(new Blob(["xlsx"]), { status: 200, headers: { "Content-Disposition": 'attachment; filename="relay-filtered.xlsx"' } })) : json(dashboard));
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request).includes("export.xlsx") ? Promise.resolve(new Response("xlsx", { status: 200, headers: { "Content-Disposition": 'attachment; filename="relay-filtered.xlsx"' } })) : json(dashboard));
     renderRelay(<Reports token="token" />); await screen.findByText(/2 final transactions/);
     fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "egp" } }); fireEvent.click(screen.getByRole("button", { name: "Export Excel" }));
     expect(await screen.findByText("Workbook downloaded.")).toBeInTheDocument(); expect(click).toHaveBeenCalled();

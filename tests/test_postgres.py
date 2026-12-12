@@ -773,3 +773,64 @@ async def test_postgres_row_security_covers_owner_managed_tables(pg_sessions):
                 ),
                 {"id": uuid4()},
             )
+
+
+async def test_postgres_plan_limit_lets_only_one_of_two_requests_take_the_last_place(
+    pg_sessions,
+):
+    """#274: the company row stays locked from the plan check to the commit,
+    so two requests at once cannot both take the last branch place."""
+    from decimal import Decimal
+
+    from relay.infrastructure.billing import (
+        PlanLimitReached,
+        PlanRow,
+        check_limit,
+        usage,
+    )
+
+    engine = pg_sessions.kw["bind"]
+    async with pg_sessions() as session:
+        branches = (await usage(session, DEFAULT_TENANT_ID))["branches"]
+    plan_id = uuid4()
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        session.add(
+            PlanRow(
+                id=plan_id,
+                name="One more branch",
+                price=Decimal("0"),
+                max_branches=branches + 1,
+                created_at=datetime.now(UTC),
+            )
+        )
+        await session.flush()
+        await session.execute(
+            update(TenantRow)
+            .where(TenantRow.id == DEFAULT_TENANT_ID)
+            .values(plan_id=plan_id)
+        )
+        await session.commit()
+
+    async def add_branch(name: str) -> None:
+        async with pg_sessions() as session:
+            await check_limit(session, DEFAULT_TENANT_ID, "branches")
+            # Both would pass the check in this gap without the row lock.
+            await asyncio.sleep(0.3)
+            session.add(
+                BranchRow(
+                    id=uuid4(),
+                    tenant_id=DEFAULT_TENANT_ID,
+                    name=name,
+                    active=True,
+                    created_at=datetime.now(UTC),
+                )
+            )
+            await session.commit()
+
+    results = await asyncio.gather(
+        add_branch("First"), add_branch("Second"), return_exceptions=True
+    )
+    assert sum(result is None for result in results) == 1, results
+    assert sum(isinstance(result, PlanLimitReached) for result in results) == 1
+    async with pg_sessions() as session:
+        assert (await usage(session, DEFAULT_TENANT_ID))["branches"] == branches + 1
