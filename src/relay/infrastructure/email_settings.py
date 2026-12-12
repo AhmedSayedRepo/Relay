@@ -3,8 +3,9 @@ Gmail sender): sender name, Gmail address and app password. The password is
 stored encrypted and is never sent back to the browser.
 
 Each company has its own (and its own small settings, AppSettingRow). Work
-done without a company (a password-reset email, a command run by hand) uses
-the main company's, as before companies existed."""
+done without a company (a command run by hand) uses the main company's, as
+before companies existed. Password-reset emails never use these: they go
+through the platform's sender or the server's .env SMTP (routes/auth.py)."""
 
 import base64
 import hashlib

@@ -26,6 +26,7 @@ OWNER_ACCOUNT = "The platform owner's account cannot be changed here."
 ADMINS_ONLY = "Only an admin can give admin access or change an admin."
 OWN_ACCESS = "You cannot change your own access."
 MORE_THAN_YOURS = "You cannot give access you do not have yourself."
+OWN_PASSWORD = "Change your own password from your account page."
 
 
 class UserAdminService:
@@ -69,6 +70,10 @@ class UserAdminService:
         permissions: Mapping[str, bool] | None = None,
     ) -> User:
         target = await self._get(user_id)
+        if target.id == actor.id and password is not None:
+            # Your own password changes only where the current one is asked
+            # for (POST /auth/password): a stolen token must not set one.
+            raise Conflict(OWN_PASSWORD)
         await self._may_change(actor, target)
         if actor.role != Role.ADMIN:
             self._within_own_access(actor, target, role, permissions)

@@ -1,5 +1,5 @@
 from typing import Annotated, Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
@@ -19,8 +19,9 @@ from relay.application.errors import AuthenticationFailed
 from relay.application.ports import AccessToken
 from relay.domain.users import User
 from relay.infrastructure.config import Settings
-from relay.infrastructure.email_settings import mail_config
+from relay.infrastructure.email_settings import env_config
 from relay.infrastructure.mailer import SmtpMailer, send_quietly
+from relay.infrastructure.platform import platform_mail
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.security import (
     REMEMBER_LIFETIME,
@@ -50,12 +51,15 @@ Uow = Annotated[SqlUnitOfWork, Depends(unit_of_work)]
 
 
 async def outgoing_mailer(request: Request, uow: SqlUnitOfWork) -> Any:
-    """The mailer for reset links: a test fake, else the portal's email
-    settings, else the server's SMTP settings. None when email is off."""
+    """The mailer for reset links: a test fake, else the platform's sender,
+    else the server's SMTP settings (.env). None when email is off.
+
+    Never a company's own sender: a reset link can be for anyone on the
+    server, and a company admin can read what their Gmail sent."""
     if request.app.state.mailer is not None:
         return request.app.state.mailer
     settings = cast(Settings, request.app.state.settings)
-    config = await mail_config(uow.session, settings)
+    config = await platform_mail(uow.session, settings) or env_config(settings)
     return SmtpMailer(config) if config is not None else None
 
 
@@ -160,7 +164,8 @@ async def login(
             headers={"Retry-After": str(wait)},
         )
     try:
-        token = await service.login(email, body.password.get_secret_value())
+        sid = uuid4()  # the sign-in: its cookie and access tokens share it
+        token = await service.login(email, body.password.get_secret_value(), sid)
     except AuthenticationFailed:
         throttle.failed(email, client, device)
         raise
@@ -168,7 +173,7 @@ async def login(
     remember_device(request, response, email)
     user = await service.uow.users.get_by_email(str(body.email).strip().lower())
     if user is not None:
-        _set_session(request, response, user.id, user.password_hash, body.remember)
+        _set_session(request, response, user.id, user.password_hash, body.remember, sid)
     return _token_response(token)
 
 
@@ -207,7 +212,7 @@ async def resume_session(
     if user is None:
         raise AuthenticationFailed("Session expired.")
     _set_session(request, response, user.id, user.password_hash, remember, sid)
-    return _token_response(await service.refresh(user))
+    return _token_response(await service.refresh(user, sid=sid))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -248,8 +253,9 @@ async def refresh(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     service: Annotated[AuthService, Depends(auth_service)],
 ) -> TokenResponse:
-    """Sliding session: a valid token issued under the current password can be
-    exchanged for a new one (a stolen token stops when the password changes)."""
+    """Sliding session: a valid token issued under the current password and
+    tied to a sign-in that has not signed out can be exchanged for a new one,
+    for at most the longest session (current_user refuses a signed-out one)."""
     token = await service.refresh(user, credentials.credentials if credentials else "")
     return TokenResponse(
         access_token=token.access_token,

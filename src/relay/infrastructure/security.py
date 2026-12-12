@@ -52,7 +52,16 @@ class JwtTokens:
         self.lifetime = timedelta(minutes=settings.access_token_expire_minutes)
         self.session_lifetime = timedelta(hours=settings.session_idle_hours)
 
-    def issue(self, user_id: UUID, password_hash: str | None = None) -> AccessToken:
+    def issue(
+        self,
+        user_id: UUID,
+        password_hash: str | None = None,
+        sid: UUID | None = None,
+        started: datetime | None = None,
+    ) -> AccessToken:
+        """``sid`` ties the token to its sign-in, so signing out ends it and
+        every renewal of it; ``started`` is when that chain of renewals began
+        (renewing a token by itself stops after ``longest_session``)."""
         now = datetime.now(UTC)
         claims: dict[str, object] = {
             "sub": str(user_id),
@@ -67,6 +76,9 @@ class JwtTokens:
         if password_hash is not None:
             # Only a token issued under the current password can be renewed.
             claims["pwd"] = password_fingerprint(password_hash)
+        if sid is not None:
+            claims["sid"] = str(sid)
+            claims["sat"] = int((started or now).timestamp())
         token = jwt.encode(claims, self.secret, algorithm=self.algorithm)
         return AccessToken(token, int(self.lifetime.total_seconds()))
 
@@ -86,6 +98,26 @@ class JwtTokens:
         return claims.get("token_type") == "access" and secrets.compare_digest(
             str(claims["pwd"]), password_fingerprint(password_hash)
         )
+
+    def access_session(self, token: str) -> tuple[UUID, datetime] | None:
+        """(sign-in id, when its renewals began) of a valid access token;
+        None for a token without a sign-in (older ones, or not valid)."""
+        try:
+            claims = jwt.decode(
+                token,
+                self.secret,
+                algorithms=[self.algorithm],
+                issuer=self.issuer,
+                audience=self.audience,
+                options={"require": ["sub", "exp", "token_type", "sid", "sat"]},
+            )
+            if claims["token_type"] != "access":
+                return None
+            return UUID(str(claims["sid"])), datetime.fromtimestamp(
+                int(claims["sat"]), UTC
+            )
+        except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):
+            return None
 
     @property
     def longest_session(self) -> timedelta:

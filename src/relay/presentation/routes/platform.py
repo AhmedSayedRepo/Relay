@@ -21,7 +21,12 @@ from pydantic import BaseModel, EmailStr, Field, SecretStr
 from sqlalchemy import func, select
 
 from relay.application.account_recovery_ports import OutgoingEmail
-from relay.application.errors import Conflict, Forbidden, NotFound
+from relay.application.errors import (
+    AuthenticationFailed,
+    Conflict,
+    Forbidden,
+    NotFound,
+)
 from relay.domain.users import Role, User
 from relay.infrastructure.billing import (
     SUBSCRIPTION,
@@ -64,6 +69,7 @@ from relay.infrastructure.platform import (
     platform_mail,
 )
 from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.security import Argon2Passwords
 from relay.infrastructure.tenancy import (
     MembershipRow,
     TenantRow,
@@ -76,6 +82,7 @@ from relay.presentation.dependencies import (
     unit_of_work,
 )
 from relay.presentation.schemas import InputModel
+from relay.presentation.throttle import LoginThrottle
 
 Uow = Annotated[SqlUnitOfWork, Depends(unit_of_work)]
 
@@ -916,6 +923,25 @@ class AcceptInvite(InputModel):
     password: SecretStr | None = Field(default=None, max_length=1024)
 
 
+async def _prove_login(
+    request: Request, found: UserRow, password: SecretStr | None
+) -> None:
+    throttle = cast(LoginThrottle, request.app.state.login_throttle)
+    account = str(found.id)
+    wait = throttle.password_check_wait(account)
+    if wait:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many wrong passwords. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+    given = password.get_secret_value() if password else ""
+    passwords = cast(Argon2Passwords, request.app.state.passwords)
+    if not given or not await passwords.verify(given, found.password_hash):
+        throttle.password_check_failed(account)
+        raise AuthenticationFailed("Wrong password.")
+
+
 @public_router.post("/invites/{token}/accept", status_code=status.HTTP_204_NO_CONTENT)
 async def accept_invite(
     token: str, body: AcceptInvite, request: Request, uow: Uow
@@ -925,6 +951,10 @@ async def accept_invite(
         raise NotFound("This link has expired or was already used.")
     found = await _existing(uow, invite.email)
     if found is not None:
+        # The login may not be the invited person's: anyone who can add a
+        # user could have made it with this email and a password they know.
+        # Joining it to the company needs that login's own password.
+        await _prove_login(request, found, body.password)
         await join(uow.session, found.id, invite.tenant_id)
     else:
         password = body.password.get_secret_value() if body.password else ""

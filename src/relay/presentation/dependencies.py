@@ -56,12 +56,26 @@ async def current_user(
     if credentials is None or len(credentials.credentials) > 4096:
         raise AuthenticationFailed("Authentication required.")
     user = await service.current_user(credentials.credentials)
+    await _signed_in(request, service, credentials.credentials)
     await _use_company(request, service, user)
     root = str(request.scope.get("root_path") or "")
     path = request.url.path.removeprefix(root) if root else request.url.path
     if not allowed(user.role, request.method, path, user.permissions):
         raise Forbidden("You do not have permission for this.")
     return user
+
+
+async def _signed_in(request: Request, service: AuthService, token: str) -> None:
+    """A token tied to a sign-in ends when that sign-in signs out."""
+    from relay.infrastructure.models import RevokedSessionRow
+
+    tokens = cast(JwtTokens, request.app.state.tokens)
+    found = tokens.access_session(token)
+    if found is None:
+        return
+    session = cast(SqlUnitOfWork, service.uow).session
+    if await session.get(RevokedSessionRow, found[0]) is not None:
+        raise AuthenticationFailed("Session expired.")
 
 
 async def _use_company(request: Request, service: AuthService, user: User) -> None:
