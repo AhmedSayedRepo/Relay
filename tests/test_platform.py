@@ -8,7 +8,7 @@ from sqlalchemy import update
 
 from relay.infrastructure.models import UserRow
 from relay.infrastructure.tenancy import DEFAULT_TENANT_ID
-from tests.conftest import ADMIN_EMAIL
+from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD
 
 PASSWORD = "A-new-owner-password-42!"
 
@@ -214,7 +214,16 @@ async def test_suspend_and_join_a_second_company(app, client, auth_headers):
     second = token_body.json()["id"]
     token = outbox.token(ADMIN_EMAIL)
     assert (await client.get(f"/api/v1/invites/{token}")).json()["existing"] is True
-    joined = await client.post(f"/api/v1/invites/{token}/accept", json={})
+    # Joining an existing login needs that login's password: whoever made
+    # the account (another company's admin, say) may not be the invitee.
+    for body in ({}, {"password": "not-the-right-password"}):
+        refused = await client.post(f"/api/v1/invites/{token}/accept", json=body)
+        assert refused.status_code == 401, refused.text
+    still = (await client.get("/api/v1/auth/me", headers=auth_headers)).json()
+    assert second not in {item["id"] for item in still["companies"]}
+    joined = await client.post(
+        f"/api/v1/invites/{token}/accept", json={"password": ADMIN_PASSWORD}
+    )
     assert joined.status_code == 204
     me = (await client.get("/api/v1/auth/me", headers=auth_headers)).json()
     assert {item["id"] for item in me["companies"]} == {str(DEFAULT_TENANT_ID), second}

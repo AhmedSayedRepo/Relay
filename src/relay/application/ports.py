@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -62,6 +63,15 @@ class AccessToken:
 
 
 class TokenProvider(Protocol):
-    def issue(self, user_id: UUID, password_hash: str | None = None) -> AccessToken: ...
+    def issue(
+        self,
+        user_id: UUID,
+        password_hash: str | None = None,
+        sid: UUID | None = None,
+        started: datetime | None = None,
+    ) -> AccessToken: ...
+    def access_session(self, token: str) -> tuple[UUID, datetime] | None: ...
+    @property
+    def longest_session(self) -> timedelta: ...
     def subject(self, token: str) -> UUID: ...
     def same_password(self, token: str, password_hash: str) -> bool: ...

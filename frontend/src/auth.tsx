@@ -209,7 +209,11 @@ function InviteForm({ token, done }: { token: string; done: (notice: string, ema
     if (!invite) return;
     setBusy(true); setError("");
     try { await send(`/invites/${token}/accept`, { password }); done(formatMessage(v.joined, { company: invite.company }), invite.email); }
-    catch (reason) { if (reason instanceof ApiError && reason.status < 500) setGone(true); else setError(m.recovery.unavailable); } finally { setBusy(false); }
+    catch (reason) {
+      // A wrong password for an existing account keeps the form; a dead link does not.
+      if (reason instanceof ApiError && (reason.status === 401 || reason.status === 429)) setError(reason.status === 401 ? v.wrongPassword : v.tooMany);
+      else if (reason instanceof ApiError && reason.status < 500) setGone(true); else setError(m.recovery.unavailable);
+    } finally { setBusy(false); }
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = new FormData(event.currentTarget);
@@ -222,7 +226,10 @@ function InviteForm({ token, done }: { token: string; done: (notice: string, ema
   return <AuthFrame title={title} intro={invite.existing ? formatMessage(v.existing, { company: invite.company }) : v.intro}>
     {error && <Notice tone="error">{error}</Notice>}
     <p className="invite-email"><bdi dir="ltr">{invite.email}</bdi></p>
-    {invite.existing ? <button disabled={busy} type="button" onClick={() => void accept(null)}>{v.join}</button> : <form onSubmit={submit}>
+    {invite.existing ? <form onSubmit={(event) => { event.preventDefault(); const password = String(new FormData(event.currentTarget).get("password") ?? ""); if (password) void accept(password); }}>
+      <label>{v.yourPassword}<input name="password" type="password" autoComplete="current-password" maxLength={1024} required /></label>
+      <button disabled={busy} type="submit">{busy ? m.recovery.working : v.join}</button>
+    </form> : <form onSubmit={submit}>
       <PasswordPair />
       <button disabled={busy} type="submit">{busy ? m.recovery.working : v.create}</button>
     </form>}

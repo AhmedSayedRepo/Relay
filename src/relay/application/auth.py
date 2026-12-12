@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from relay.application.errors import AuthenticationFailed, NotFound
 from relay.application.ports import (
@@ -19,26 +19,36 @@ class AuthService:
         self.passwords = passwords
         self.tokens = tokens
 
-    async def login(self, email: str, password: str) -> AccessToken:
+    async def login(
+        self, email: str, password: str, sid: UUID | None = None
+    ) -> AccessToken:
         user = await self.uow.users.get_by_email(email.strip().lower())
         valid = await self.passwords.verify(
             password, user.password_hash if user else None
         )
         if not valid or user is None or not user.is_active:
             raise AuthenticationFailed("Invalid credentials.")
-        return self.tokens.issue(user.id, user.password_hash)
+        return self.tokens.issue(user.id, user.password_hash, sid)
 
-    async def refresh(self, user: User, token: str | None = None) -> AccessToken:
+    async def refresh(
+        self, user: User, token: str | None = None, sid: UUID | None = None
+    ) -> AccessToken:
         """Issue a fresh short-lived token to a still-active, signed-in user.
         With ``token`` (renewing a token by itself), only one issued under the
-        current password: a new password ends every older token's renewals."""
+        current password and tied to a sign-in (whose sign-out the caller has
+        checked), for at most ``longest_session`` from that chain's start: a
+        new password, signing out or time ends every older token's renewals."""
         if not user.is_active:
             raise AuthenticationFailed("Invalid or expired access token.")
-        if token is not None and not self.tokens.same_password(
-            token, user.password_hash
-        ):
+        if token is None:
+            return self.tokens.issue(user.id, user.password_hash, sid)
+        session = self.tokens.access_session(token)
+        if not self.tokens.same_password(token, user.password_hash) or session is None:
             raise AuthenticationFailed("Invalid or expired access token.")
-        return self.tokens.issue(user.id, user.password_hash)
+        signed_in, started = session
+        if datetime.now(UTC) - started > self.tokens.longest_session:
+            raise AuthenticationFailed("Session expired.")
+        return self.tokens.issue(user.id, user.password_hash, signed_in, started)
 
     async def current_user(self, token: str) -> User:
         user = await self.uow.users.get(self.tokens.subject(token))

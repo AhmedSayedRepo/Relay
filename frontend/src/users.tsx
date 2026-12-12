@@ -19,7 +19,7 @@ export function Users({ token }: { token: string }) {
   const list = useApi<PermissionList>("/users/permissions", token).data; const [editing, setEditing] = useState("");
   // Who is signed in: their own row can't be disabled or deleted (no lock-out).
   const me = useApi<{ id?: string }>("/auth/me", token).data?.id ?? "";
-  const serverText: Record<string, string> = { "You cannot remove your own admin access.": m.users.selfAdmin, "You cannot delete your own account.": m.users.selfDelete, "Relay needs at least one active admin.": m.users.lastAdmin, "This person also uses Relay in another company; only the platform owner can change their account.": m.users.sharedLogin, "The platform owner's account cannot be changed here.": m.users.ownerAccount, "Only an admin can give admin access or change an admin.": m.users.adminsOnly, "You cannot change your own access.": m.users.ownAccess, "You cannot give access you do not have yourself.": m.users.moreThanYours };
+  const serverText: Record<string, string> = { "You cannot remove your own admin access.": m.users.selfAdmin, "You cannot delete your own account.": m.users.selfDelete, "Relay needs at least one active admin.": m.users.lastAdmin, "This person also uses Relay in another company; only the platform owner can change their account.": m.users.sharedLogin, "The platform owner's account cannot be changed here.": m.users.ownerAccount, "Only an admin can give admin access or change an admin.": m.users.adminsOnly, "You cannot change your own access.": m.users.ownAccess, "You cannot give access you do not have yourself.": m.users.moreThanYours, "Change your own password from your account page.": m.users.selfPassword };
   async function run(action: () => Promise<unknown>, done: string) {
     setMessage(""); setFailed(false);
     try { await action(); setMessage(done); reload(); } catch (reason) { setMessage(reason instanceof Error ? (serverText[reason.message] ?? planLimitText(reason.message, m) ?? reason.message) : m.users.failed); setFailed(true); }
@@ -55,7 +55,7 @@ export function Users({ token }: { token: string }) {
       <td data-label={m.users.status}><StatusBadge value={user.is_active ? m.users.active : m.users.disabled} tone={user.is_active ? "success" : "neutral"} /></td>
       <td data-label={m.users.actions}><div className="button-row">
         <button className={"user-action " + (user.is_active ? "warn" : "ok")} type="button" disabled={user.id === me} title={user.id === me ? m.users.selfAdmin : undefined} onClick={() => void update(user, { is_active: !user.is_active })}>{user.is_active ? m.users.disable : m.users.enable}</button>
-        <button className="user-action neutral" type="button" onClick={() => resetPassword(user)}>{m.users.resetPassword}</button>
+        <button className="user-action neutral" type="button" disabled={user.id === me} title={user.id === me ? m.users.selfPassword : undefined} onClick={() => resetPassword(user)}>{m.users.resetPassword}</button>
         <button className="user-action info" type="button" aria-expanded={editing === user.id} onClick={() => setEditing(editing === user.id ? "" : user.id)}>{m.users.permissions}</button>
         <button className="user-action danger" type="button" disabled={user.id === me} title={user.id === me ? m.users.selfDelete : undefined} onClick={() => remove(user)}>{m.users.delete}</button>
       </div></td>

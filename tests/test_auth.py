@@ -160,8 +160,14 @@ async def test_login_validation_does_not_echo_sensitive_input(
 
 
 async def test_refresh_issues_a_new_token_for_a_signed_in_admin(
-    client: AsyncClient, auth_headers: dict[str, str]
+    client: AsyncClient, admin: User
 ) -> None:
+    signed_in = await client.post(
+        "/api/v1/auth/login",
+        json={"email": admin.email, "password": ADMIN_PASSWORD},
+    )
+    assert signed_in.status_code == 200, signed_in.text
+    auth_headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
     response = await client.post("/api/v1/auth/refresh", headers=auth_headers)
     assert response.status_code == 200
     token = response.json()["access_token"]
