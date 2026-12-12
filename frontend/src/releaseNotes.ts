@@ -16,6 +16,10 @@ export const releaseNotes: ReleaseNote[] = [
       "The side menu scrolls on short screens, so its last items are always within reach.",
       "Phone lists show only to users who can open Devices, Bank SMS or Email settings.",
       "Safer reading of uploaded images on the server (security updates).",
+      "Accepting an invite with an existing account now asks for that account's password.",
+      "Password-reset emails are sent only from the platform's own email address.",
+      "You change your own password from the Account page, where your current password is asked for.",
+      "Signing out also ends any copy of that sign-in, on every device.",
     ],
     ar: [
       "Relay Bank SMS بقى يقرا الإشعارات من تطبيق إنستاباي الحقيقي بس.",
@@ -26,6 +30,10 @@ export const releaseNotes: ReleaseNote[] = [
       "القايمة الجانبية بقت بتسكرول في الشاشات القصيرة، فآخرها دايماً بيبان.",
       "قوايم الموبايلات بتظهر بس للي يقدر يفتح الأجهزة أو رسايل البنك أو إعدادات الإيميل.",
       "قراية الصور المرفوعة على السيرفر بقت أأمن (تحديثات أمان).",
+      "قبول دعوة بحساب موجود بقى بيطلب كلمة سر الحساب ده.",
+      "إيميلات استعادة كلمة السر بتتبعت من إيميل المنصة بس.",
+      "كلمة السر بتاعتك بتتغيّر من صفحة الحساب، وهناك بتتسأل عن كلمة السر الحالية.",
+      "تسجيل الخروج بيقفل كمان أي نسخة من الدخول ده، على أي جهاز.",
     ],
   },
   {
