@@ -1,5 +1,17 @@
 # Relay threat model
 
+> **Written for Sprint 3; the code has grown since.** Read it with these
+> differences (December 2026 security review):
+> - The Bank SMS app also declares `READ_SMS` and catches up the inbox's last
+>   3 days at start and sync, and reads InstaPay's own notifications
+>   (`com.egyptianbanks.instapay`) through a notification listener. All pass
+>   the local consent, the permission grant and the server's rules.
+> - Receipt images are uploaded, read by OCR (Tesseract, PP-OCR) and matched
+>   to bank SMS; the operator portal (also served through a Vercel proxy),
+>   in-app updates, and several companies on one server are in scope.
+> - Companies are separated by the ORM filter and PostgreSQL row-level
+>   security; the platform owner is the `users.platform_admin` flag.
+
 ## Overview
 
 Relay is a self-hosted FastAPI/PostgreSQL service with an Android device agent. In Sprint 3, Android receives only new SMS broadcasts, evaluates a signed-in device's last valid declarative configuration locally, encrypts matching event payloads into a bounded SQLite outbox, and sends bounded batches over the existing authenticated device channel. Administrators use a separate bearer-token trust domain to configure devices and inspect or delete raw events. The server validates the installation, current credential and active device before ingestion, revalidates the historical configuration and rule that authorized capture, and stores collector payloads separately as raw events.

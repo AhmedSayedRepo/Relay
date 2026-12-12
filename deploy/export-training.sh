@@ -12,15 +12,19 @@ echo "==> Capturing reviewed receipts (safe to repeat)"
 for _ in 1 2 3 4 5; do "${cli[@]}" capture-training --limit 100; done
 
 echo "==> Exporting images and labels"
-rm -rf /tmp/relay-export && mkdir -p /tmp/relay-export && chmod 777 /tmp/relay-export
-./deploy/dc.sh run --rm -v /tmp/relay-export:/export backend \
+# A fresh private folder (not a fixed /tmp name anyone could prepare), owned
+# by the container's own user only: the receipts never sit world-readable.
+export_dir="$(mktemp -d /tmp/relay-export.XXXXXXXX)"
+trap 'rm -rf "$export_dir"' EXIT
+uid="$(./deploy/dc.sh run --rm --no-deps --entrypoint id backend -u | tr -d '\r')"
+chown "$uid" "$export_dir" && chmod 700 "$export_dir"
+./deploy/dc.sh run --rm -v "$export_dir":/export backend \
   python -m relay.infrastructure.cli export-training --out /export/relay-training-export --include-holdout
 
 archive="$home/relay-training-export.zip"
 rm -f "$archive"
-(cd /tmp/relay-export && zip -qr "$archive" relay-training-export)
+(umask 077 && cd "$export_dir" && zip -qr "$archive" relay-training-export)
 chown "$owner" "$archive"
-rm -rf /tmp/relay-export
 echo
 echo "Train receipts:   $(wc -l < <(unzip -p "$archive" relay-training-export/train-manifest.jsonl))"
 echo "Holdout receipts: $(wc -l < <(unzip -p "$archive" relay-training-export/holdout-manifest.jsonl 2>/dev/null || true))"

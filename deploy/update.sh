@@ -9,7 +9,9 @@ git pull --ff-only
 # Score the new reader on every confirmed receipt before switching to it.
 # Worse than the last accepted score: stop here, the running version stays.
 # To accept a worse score on purpose: sudo ACCEPT_READER=1 ./deploy/update.sh
-mkdir -p /var/lib/relay/eval && chmod 777 /var/lib/relay/eval
+# The score file is the gate's baseline: only the container's user writes it.
+uid="$(./deploy/dc.sh run --rm --no-deps --entrypoint id backend -u | tr -d '\r')"
+mkdir -p /var/lib/relay/eval && chown "$uid" /var/lib/relay/eval && chmod 700 /var/lib/relay/eval
 accept=()
 if [ "${ACCEPT_READER:-}" = "1" ]; then accept=(--force); fi
 if ! ./deploy/dc.sh run --rm -v /var/lib/relay/eval:/eval backend \
