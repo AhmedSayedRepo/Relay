@@ -357,6 +357,11 @@ class AgentController(
     suspend fun removeImageFolder(treeUri: String) = mutex.withLock {
         val state = store.read()
         store.extraImageSources(state.extraImageSources.filterNot { it.treeUri == treeUri })
+        // Queued photos do not record their folder: drop the queue so nothing
+        // from the removed folder is sent; the next scan queues again what
+        // the folders still approved hold.
+        binaryOutbox?.discardAll()
+        binaryOutbox?.clearObservations()
         publish(store.read(), message = "Image source access removed locally.")
     }
 

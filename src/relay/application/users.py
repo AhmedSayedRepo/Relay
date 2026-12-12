@@ -9,8 +9,10 @@ than they have.
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Protocol
 from uuid import UUID, uuid4
 
+from relay.application.account_recovery_ports import RecoveryRepository
 from relay.application.errors import Conflict, NotFound
 from relay.application.ports import PasswordHasher, UnitOfWork
 from relay.domain.permissions import clean, granted
@@ -29,8 +31,13 @@ MORE_THAN_YOURS = "You cannot give access you do not have yourself."
 OWN_PASSWORD = "Change your own password from your account page."
 
 
+class UserAdminUnitOfWork(UnitOfWork, Protocol):
+    @property
+    def recovery(self) -> RecoveryRepository: ...
+
+
 class UserAdminService:
-    def __init__(self, uow: UnitOfWork, passwords: PasswordHasher) -> None:
+    def __init__(self, uow: UserAdminUnitOfWork, passwords: PasswordHasher) -> None:
         self.uow = uow
         self.passwords = passwords
 
@@ -92,6 +99,8 @@ class UserAdminService:
             await self.uow.users.set_password(
                 target.id, await self.passwords.hash(password)
             )
+            # A reset link sent earlier must not set yet another password.
+            await self.uow.recovery.close_reset_tokens(target.id, datetime.now(UTC))
         await self.uow.users.update(
             target.id, role=role, is_active=is_active, permissions=permissions
         )

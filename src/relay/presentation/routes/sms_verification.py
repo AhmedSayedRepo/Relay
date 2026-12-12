@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from relay.application.operations import date_window
 from relay.application.sms_verification import SmsVerificationService
+from relay.domain.permissions import UNUSED_SMS_READERS, granted
 from relay.domain.search import SearchField
 from relay.domain.sms_verification import MAX_SMS_SOURCES, SmsDirection
 from relay.infrastructure.config import Settings
@@ -103,8 +104,15 @@ async def check_now(candidate_id: UUID, request: Request) -> dict[str, int]:
 
 
 @router.get("/receipts/{candidate_id}/sms-verification")
-async def detail(candidate_id: UUID, service: Service) -> dict[str, Any]:
-    return await service.detail(candidate_id)
+async def detail(
+    candidate_id: UUID, service: Service, user: AuthenticatedUser
+) -> dict[str, Any]:
+    found = await service.detail(candidate_id)
+    if not UNUSED_SMS_READERS & granted(user.role, user.permissions):
+        # The free bank SMS to pick from are for those who match or bring
+        # back receipts, as on .../unused-sms.
+        found["options"] = []
+    return found
 
 
 @router.put("/receipts/{candidate_id}/sms-verification")

@@ -9,6 +9,7 @@ from relay.infrastructure.binary_models import BinaryObjectRow
 from relay.infrastructure.datetime_utils import aware
 from relay.infrastructure.models import DeviceRow
 from relay.infrastructure.processing_models import ReceiptCandidateRow
+from relay.infrastructure.tenancy import all_tenants
 from relay.infrastructure.training_models import TrainingConsentRow, TrainingExampleRow
 
 
@@ -159,9 +160,11 @@ class SqlTrainingRepository:
         still_used = (
             set(
                 await self.session.scalars(
-                    select(TrainingExampleRow.image_key).where(
-                        TrainingExampleRow.image_key.in_(keys)
-                    )
+                    # Images are stored once by content, for every company:
+                    # one still used by another company's example stays.
+                    select(TrainingExampleRow.image_key)
+                    .where(TrainingExampleRow.image_key.in_(keys))
+                    .execution_options(**all_tenants())
                 )
             )
             if keys

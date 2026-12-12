@@ -152,9 +152,11 @@ class AgentControllerTest {
 
         controller.setLocalImageConsent(false)
         controller.clearImageSource()
+        // Removing one extra folder also drops what was queued from it.
+        controller.removeImageFolder("content://tree/extra")
 
-        assertEquals(2, observations.discards)
-        assertEquals(2, observations.observationClears)
+        assertEquals(3, observations.discards)
+        assertEquals(3, observations.observationClears)
     }
 }
 

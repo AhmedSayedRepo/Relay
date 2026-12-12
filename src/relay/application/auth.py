@@ -54,6 +54,9 @@ class AuthService:
         user = await self.uow.users.get(self.tokens.subject(token))
         if user is None or not user.is_active:
             raise AuthenticationFailed("Invalid or expired access token.")
+        # A token issued under an older password ends with that password.
+        if self.tokens.older_password(token, user.password_hash):
+            raise AuthenticationFailed("Invalid or expired access token.")
         return user
 
 
