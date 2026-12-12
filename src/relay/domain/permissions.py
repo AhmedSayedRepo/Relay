@@ -97,6 +97,11 @@ READ_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/audit-trail", "page.audit"),
     ("/api/v1/devices", "page.devices"),
 )
+# Phone lists outside /api/v1/devices: the phones page reads them, and so do
+# the bank SMS page and the bank accounts card (phone names), but not every
+# signed-in reader (health, settings).
+PHONE_LIST_PATHS = ("/api/v1/operations/devices", "/api/v1/device-states")
+PHONE_LIST_READERS = frozenset({"page.devices", "page.bank_sms", "page.email_settings"})
 # A receipt's candidate bank SMS (amounts and times of that day's free SMS).
 UNUSED_SMS_SUFFIX = "/unused-sms"
 UNUSED_SMS_READERS = frozenset({"action.review", "action.bring_back"})
@@ -148,6 +153,8 @@ def allowed(
     if verb in READ_METHODS:
         if path.startswith(ADMIN_READ_PREFIXES) or path.endswith(ADMIN_READ_SUFFIXES):
             return False
+        if path in PHONE_LIST_PATHS:
+            return bool(PHONE_LIST_READERS & have)
         if path.endswith(UNUSED_SMS_SUFFIX):
             # The day's free bank SMS: for those who match or bring back a
             # receipt with them, not for every reader.

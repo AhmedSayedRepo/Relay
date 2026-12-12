@@ -104,6 +104,8 @@ a:hover { color: var(--accent); }
   position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 30; width: var(--rail-width); padding: 1.35rem 1rem;
   color: #e7f2ef; background: var(--brand); border-inline-end: 1px solid rgba(255,255,255,.08);
   display: flex; flex-direction: column;
+  /* Short screens: the menu scrolls, so its last items (apps link, version) stay reachable. */
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.25) transparent;
 }
 .brand { display: inline-flex; align-items: center; gap: .7rem; color: inherit; text-decoration: none; font-size: 1.15rem; letter-spacing: -.02em; }
 .relay-mark { flex: none; display: block; }

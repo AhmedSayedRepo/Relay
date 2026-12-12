@@ -1,8 +1,41 @@
-/** What changed in each portal version, newest first. Add an entry (and bump
- * package.json "version") with every deploy that users should hear about. */
+/** What changed in each version, newest first. The portal and the phone apps
+ * share one version ("version" in package.json): raise it and add its entry
+ * here and in WhatsNew.kt before each release. */
 export type ReleaseNote = { version: string; date: string; en: string[]; ar: string[] };
 
 export const releaseNotes: ReleaseNote[] = [
+  {
+    version: "1.0.6",
+    date: "2026-12-12",
+    en: [
+      "Relay Bank SMS reads notifications from the real InstaPay app only.",
+      "One-time codes and passwords in an SMS never leave the phone.",
+      "Turning off SMS or photo sharing in Relay deletes anything still waiting to be sent.",
+      "Crash reports sent to the dashboard no longer include any message text.",
+      "The portal and the phone apps share one version number, shown at the bottom of the menu.",
+      "The side menu scrolls on short screens, so its last items are always within reach.",
+      "Phone lists show only to users who can open Devices, Bank SMS or Email settings.",
+      "Safer reading of uploaded images on the server (security updates).",
+      "Accepting an invite with an existing account now asks for that account's password.",
+      "Password-reset emails are sent only from the platform's own email address.",
+      "You change your own password from the Account page, where your current password is asked for.",
+      "Signing out also ends any copy of that sign-in, on every device.",
+    ],
+    ar: [
+      "Relay Bank SMS بقى يقرا الإشعارات من تطبيق إنستاباي الحقيقي بس.",
+      "أكواد التحقق وكلمات السر اللي في الرسايل عمرها ما بتطلع من الموبايل.",
+      "لو قفلت مشاركة الرسايل أو الصور في Relay، أي حاجة لسه مستنية تتبعت بتتمسح.",
+      "تقارير الأعطال اللي بتروح للوحة مبقاش فيها أي كلام من الرسايل.",
+      "البوابة وتطبيقات الموبايل بقى ليهم رقم نسخة واحد، ظاهر في آخر القايمة.",
+      "القايمة الجانبية بقت بتسكرول في الشاشات القصيرة، فآخرها دايماً بيبان.",
+      "قوايم الموبايلات بتظهر بس للي يقدر يفتح الأجهزة أو رسايل البنك أو إعدادات الإيميل.",
+      "قراية الصور المرفوعة على السيرفر بقت أأمن (تحديثات أمان).",
+      "قبول دعوة بحساب موجود بقى بيطلب كلمة سر الحساب ده.",
+      "إيميلات استعادة كلمة السر بتتبعت من إيميل المنصة بس.",
+      "كلمة السر بتاعتك بتتغيّر من صفحة الحساب، وهناك بتتسأل عن كلمة السر الحالية.",
+      "تسجيل الخروج بيقفل كمان أي نسخة من الدخول ده، على أي جهاز.",
+    ],
+  },
   {
     version: "0.9.0",
     date: "2026-11-22",

@@ -4,7 +4,10 @@ name: Android release
 # app can be released on its own: Relay Receipts, Relay Bank SMS (full flavor)
 # and Relay Operator. Start it from release.bat, from the GitHub app on a
 # phone (Actions → Android release → Run workflow: leave the version empty
-# for the next one, and write the apps or "all"), or by pushing a tag:
+# for the repo's one version, and write the apps or "all"), or by pushing a tag.
+# The one version lives in frontend/package.json: the portal shows it too, and
+# the apps and the portal each need notes for it (WhatsNew.kt, releaseNotes.ts).
+# Tags:
 #   agent-v0.9.0                      Receipts + Operator
 #   agent-v0.9.0-bank                 Receipts + Operator + Bank SMS
 #   agent-v0.9.0-only-operator        only the listed apps (any of receipts,
@@ -15,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version, e.g. 0.9.6 (empty: the next after the last release)"
+        description: "Version (empty: the one in frontend/package.json, shared with the portal)"
         required: false
         default: ""
       apps:
@@ -62,16 +65,11 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${VERSION// /}"
+          # One version for the apps and the portal: frontend/package.json.
+          repo_version=$(python3 -c "import json; print(json.load(open('frontend/package.json'))['version'])")
           if [ -z "$VERSION" ]; then
-            # Empty from the phone: one more than the newest release (0.9.5 -> 0.9.6).
-            last=$(gh api "repos/$RELEASE_REPO/releases?per_page=100" -q '.[].tag_name' \
-              | sed -n 's/^agent-v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1)
-            if [ -z "$last" ]; then
-              echo "::error title=release-version::No earlier release found; write the version, e.g. 0.9.6."
-              exit 1
-            fi
-            VERSION="${last%.*}.$(( ${last##*.} + 1 ))"
-            echo "::notice title=release-version::Last release $last, this one $VERSION"
+            VERSION="$repo_version"
+            echo "::notice title=release-version::Version $VERSION (frontend/package.json)"
           fi
           case "${VERSION#agent-v}" in
             [0-9]*.[0-9]*.[0-9]*) ;;
@@ -79,9 +77,18 @@ jobs:
           esac
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           plain="${VERSION#agent-v}"; plain="${plain%%-*}"
-          grep -q "\"$plain\" to" android/app/src/main/java/com/relay/agent/presentation/WhatsNew.kt \
-            || echo "::warning title=release-notes::No notes for $plain in WhatsNew.kt; the apps will not show What's new."
+          if [ "$plain" != "$repo_version" ]; then
+            echo "::error title=release-version::The apps and the portal share one version: put $plain in frontend/package.json (now $repo_version), with its notes, and merge first."
+            exit 1
+          fi
+          grep -q "\"$plain\" to" android/app/src/main/java/com/relay/agent/presentation/WhatsNew.kt || {
+            echo "::error title=release-notes::No notes for $plain in WhatsNew.kt: add them (the apps show them after updating) and merge first."
+            exit 1
+          }
       - name: Choose the apps
+        env:
+          RELEASE_REPO: ${{ vars.RELAY_RELEASE_REPO || github.repository }}
+          GH_TOKEN: ${{ secrets.RELAY_RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           raw="${VERSION#agent-v}"
@@ -106,6 +113,14 @@ jobs:
             echo "::error title=release-apps::No app chosen. Use receipts, bank or operator."
             exit 1
           fi
+          # Same version twice for one app: the phones would not see it as new.
+          released=$(gh api "repos/$RELEASE_REPO/releases/tags/agent-v$version" -q '.assets[].name' 2>/dev/null || true)
+          for pair in "$receipts:relay-receipts" "$bank:relay-bank-sms" "$operator:relay-operator"; do
+            if [ "${pair%%:*}" = true ] && grep -qx "${pair#*:}-$version.apk" <<< "$released"; then
+              echo "::error title=release-version::${pair#*:} $version is already released: raise the version in frontend/package.json, add its notes, and merge first."
+              exit 1
+            fi
+          done
           {
             echo "APP_VERSION=$version"
             echo "RECEIPTS=$receipts"

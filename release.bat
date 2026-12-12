@@ -2,7 +2,7 @@
 setlocal EnableDelayedExpansion
 rem Releases the Relay phone apps from this PC, all together or one at a time.
 rem Needs the GitHub CLI signed in once:  gh auth login
-rem Usage:  release.bat                      next patch version, Receipts + Operator
+rem Usage:  release.bat                      the repo's version, Receipts + Operator
 rem         release.bat 0.9.0                Receipts + Operator
 rem         release.bat 0.9.0 all            all three apps
 rem         release.bat 0.9.0 bank           all three apps (as before)
@@ -20,20 +20,24 @@ rem "gh auth status" asks api.github.com, which times out on this network and
 rem looked like being signed out. "gh auth token" only reads the saved sign-in.
 gh auth token >nul 2>&1 || (echo Run "gh auth login" first. & exit /b 1)
 
+rem One version for the apps and the portal: "version" in frontend/package.json.
+set REPOVER=
+for /f "tokens=2 delims=:, " %%v in ('findstr /c:"\"version\"" "%~dp0frontend\package.json"') do if not defined REPOVER set REPOVER=%%~v
+if "!REPOVER!"=="" (echo Could not read the version in frontend\package.json. & exit /b 1)
 set VER=%~1
-if "%VER%"=="" (
-  for /f "delims=" %%t in ('gh release view --repo %RELEASES% --json tagName -q .tagName 2^>nul') do set LAST=%%t
-  if "!LAST!"=="" (echo Could not find the last release. Run: release.bat 0.6.5 & exit /b 1)
-  set LAST=!LAST:agent-v=!
-  for /f "tokens=1-3 delims=." %%a in ("!LAST!") do set /a PATCH=%%c+1 & set VER=%%a.%%b.!PATCH!
-  echo Last release: !LAST!
+if "%VER%"=="" set VER=!REPOVER!
+if not "!VER!"=="!REPOVER!" (
+  echo The apps and the portal share one version: put !VER! in frontend\package.json ^(now !REPOVER!^), with its notes, and merge first.
+  exit /b 1
 )
+echo Version: !VER!
 
 rem The "What's new" window shows only for versions that have notes.
 rem Read from this folder (after git pull), not from the GitHub API.
 findstr /c:"\"%VER%\" to" "%~dp0%NOTES:/=\%" >nul 2>&1
 if errorlevel 1 (
-  echo WARNING: no release notes for %VER% in WhatsNew.kt - the app will not show "What's new".
+  echo No release notes for %VER% in WhatsNew.kt: add them and merge first.
+  exit /b 1
 )
 
 rem Which apps: none listed = Receipts + Operator; "all" or "bank" alone = all
