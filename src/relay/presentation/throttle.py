@@ -2,8 +2,10 @@
 process, and a restart only resets the counters.
 
 A browser trusted for the account (``trusted_device``) is counted on its own
-key only: behind a proxy everyone shares an address, and strangers' failures
-must not lock the team out."""
+key: behind a proxy everyone shares an address, and strangers' failures must
+not lock the team out. Failures from all trusted browsers of one account also
+share one backstop, so many old cookies (kept after a password change, say)
+do not add up to more guesses than the per-email limit."""
 
 import time
 from collections import deque
@@ -14,6 +16,7 @@ PER_EMAIL_AND_CLIENT = 5
 PER_CLIENT = 30
 PER_EMAIL = 50  # backstop against guessing one account from many addresses
 PER_TRUSTED_DEVICE = 5
+PER_EMAIL_TRUSTED = 50  # all trusted browsers of one account together
 # Signed-in people re-typing their password to change it.
 PER_ACCOUNT_PASSWORD_CHECK = 5
 LIMITS = {
@@ -21,6 +24,7 @@ LIMITS = {
     "client": PER_CLIENT,
     "email": PER_EMAIL,
     "device": PER_TRUSTED_DEVICE,
+    "trusted": PER_EMAIL_TRUSTED,
     "account": PER_ACCOUNT_PASSWORD_CHECK,
 }
 MAX_KEYS = 10_000
@@ -35,7 +39,10 @@ class LoginThrottle:
     ) -> list[tuple[str, int]]:
         email = email.strip().lower()[:254]
         if device is not None:
-            return [(f"device:{device[:64]}:{email}", PER_TRUSTED_DEVICE)]
+            return [
+                (f"device:{device[:64]}:{email}", PER_TRUSTED_DEVICE),
+                (f"trusted:{email}", PER_EMAIL_TRUSTED),
+            ]
         return [
             (f"pair:{client}:{email}", PER_EMAIL_AND_CLIENT),
             (f"client:{client}", PER_CLIENT),

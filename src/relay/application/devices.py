@@ -36,6 +36,9 @@ class DeviceService:
         # linked since it was turned back on) can go straight away.
         if device.status == DeviceStatus.ACTIVE:
             raise Conflict("Disable the device before deleting it.")
+        # An enrollment code or link given out earlier must not bring a
+        # deleted (hidden) phone back to life.
+        await self.uow.agents.revoke(device.id, datetime.now(UTC))
         removed = await self.uow.devices.remove(device.id)
         await self.uow.commit()
         return removed

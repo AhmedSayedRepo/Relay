@@ -99,6 +99,26 @@ class JwtTokens:
             str(claims["pwd"]), password_fingerprint(password_hash)
         )
 
+    def older_password(self, token: str, password_hash: str) -> bool:
+        """Whether a token carries the mark of a password other than this one
+        (a token without the mark, such as a test's, is not judged here)."""
+        try:
+            claims = jwt.decode(
+                token,
+                self.secret,
+                algorithms=[self.algorithm],
+                issuer=self.issuer,
+                audience=self.audience,
+            )
+        except jwt.InvalidTokenError:
+            return True
+        mark = claims.get("pwd")
+        if mark is None:
+            return False
+        return not secrets.compare_digest(
+            str(mark), password_fingerprint(password_hash)
+        )
+
     def access_session(self, token: str) -> tuple[UUID, datetime] | None:
         """(sign-in id, when its renewals began) of a valid access token;
         None for a token without a sign-in (older ones, or not valid)."""

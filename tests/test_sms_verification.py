@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from relay.domain.sms_verification import (
@@ -247,6 +247,20 @@ async def test_cross_device_verification_flow(client, auth_headers, app):
     assert cleared["status"] == "NOT_CHECKED"
     options = cleared["options"]
     assert [option["in_window"] for option in options] == [True, False]
+    # A viewer sees the receipt's state, not the day's free bank SMS.
+    viewer = await client.post(
+        "/api/v1/users",
+        headers=auth_headers,
+        json={
+            "email": "viewer@example.com",
+            "role": "VIEWER",
+            "password": "A-viewer-long-password!5",
+        },
+    )
+    assert viewer.status_code == 201, viewer.text
+    token = app.state.tokens.issue(UUID(viewer.json()["id"])).access_token
+    seen = await client.get(url, headers={"Authorization": f"Bearer {token}"})
+    assert seen.status_code == 200 and seen.json()["options"] == []
     bogus = await client.put(
         url, headers=auth_headers, json={"sms_event_id": str(uuid4())}
     )

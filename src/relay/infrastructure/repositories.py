@@ -30,6 +30,7 @@ from relay.infrastructure.tenancy import (
     current_tenant,
     ensure_default_tenant,
 )
+from relay.infrastructure.training_models import TrainingExampleRow
 from relay.infrastructure.training_repository import SqlTrainingRepository
 
 
@@ -281,6 +282,14 @@ class SqlDeviceRepository:
             select(RawEventRow.id).where(RawEventRow.device_id == device_id).limit(1)
         )
         if evidence is None:
+            # Training examples would go with the device but leave their
+            # images on disk: keep it hidden until they are deleted on purpose.
+            evidence = await self.session.scalar(
+                select(TrainingExampleRow.id)
+                .where(TrainingExampleRow.device_id == device_id)
+                .limit(1)
+            )
+        if evidence is None:
             try:
                 async with self.session.begin_nested():
                     await self.session.delete(row)
@@ -292,6 +301,7 @@ class SqlDeviceRepository:
         now = datetime.now(UTC)
         row.deleted_at = now
         row.updated_at = now
+        row.status = DeviceStatus.DISABLED  # enrollment refuses a disabled one
         suffix = f"#deleted-{str(row.id)[:8]}"
         row.external_device_id = row.external_device_id[: 128 - len(suffix)] + suffix
         return False

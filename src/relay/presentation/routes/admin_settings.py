@@ -97,7 +97,10 @@ async def _view(request: Request, uow: SqlUnitOfWork) -> EmailSettingsResponse:
     return EmailSettingsResponse(
         sender_name=row.sender_name if row else "Relay",
         sender_email=row.sender_email if row else (settings.smtp_from or ""),
-        report_email=(row.report_email if row else None) or settings.daily_report_email,
+        # The server's report address belongs to the main company only, as
+        # in mail_config: another company does not see it.
+        report_email=(row.report_email if row else None)
+        or (config.report_email if config else None),
         password_set=bool(row and row.password_encrypted),
         source=source,
     )
