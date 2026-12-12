@@ -35,6 +35,8 @@ RUN pip install --no-deps . \
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY --from=frontend-build /build/frontend/dist ./frontend/dist
+# The one app version: the phones update themselves to it after a deploy.
+COPY frontend/package.json ./frontend/package.json
 
 USER relay
 ENV OCR_TESSERACT_EXECUTABLE=/usr/bin/tesseract \

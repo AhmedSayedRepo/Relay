@@ -98,7 +98,7 @@
     <string name="scan_unavailable">ماسح الكاميرا غير متاح على هذا الهاتف. اكتب الرمز بدلاً من ذلك.</string>
     <string name="other_language">English</string>
     <string name="update_title">فيه تحديث جديد</string>
-    <string name="update_body_short">فيه نسخة أحدث جاهزة. التحديث بيحافظ على إعداداتك والإيصالات اللي مستنية.</string>
+    <string name="update_body_short">Relay بيحدّث نفسه للإصدار الجديد. إعداداتك والإيصالات اللي مستنية هتفضل زي ما هي.</string>
     <string name="update_allow_button">اسمح بالتثبيت</string>
     <string name="update_version_now">على الموبايل</string>
     <string name="update_version_new">الجديدة</string>
@@ -109,9 +109,10 @@
     <string name="update_check_failed_title">مقدرناش نشوف التحديثات</string>
     <string name="update_check_failed_body">Relay مقدرش يوصل لسيرفر التحديثات. اتأكد من النت وجرّب تاني: النسخة القديمة ممكن توقف مزامنة الموبايل ده.</string>
     <string name="update_retry">جرّب تاني</string>
-    <string name="update_installing">بيفتح التثبيت…</string>
-    <string name="update_cancel">إلغاء</string>
+    <string name="update_installing">بيثبّت التحديث…</string>
     <string name="update_later">بعدين</string>
+    <string name="update_ready_title">تحديث Relay جاهز</string>
+    <string name="update_ready_tap">اضغط هنا علشان يكمّل تحديث Relay.</string>
     <string name="update_failed">التنزيل ماكملش. اتأكد من النت وجرّب تاني.</string>
     <string name="update_allow_installs">علشان تحدّث، اسمح لـ Relay يثبّت التطبيقات: دوس «اسمح بالتثبيت»، شغّل «السماح من هذا المصدر»، وارجع.</string>
     <string name="update_channel">تحديثات التطبيق</string>

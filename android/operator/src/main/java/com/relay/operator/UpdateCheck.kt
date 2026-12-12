@@ -2,6 +2,7 @@ package com.relay.operator
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -13,7 +14,6 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.File
 import java.lang.ref.WeakReference
@@ -45,13 +45,15 @@ internal fun isNewer(latest: String, current: String): Boolean {
     return false
 }
 
-private data class Release(val version: String, val url: String)
+internal data class Release(val version: String, val url: String)
 
 /**
  * Once per start, the same way as the other Relay apps: when a newer release
- * has a Relay Operator file, offer it, download it inside the app with its
- * progress, then hand it to Android's installer. Says so when the update
- * server can't be reached, instead of staying silent.
+ * has a Relay Operator file, it updates at once with no "Later": downloads it
+ * inside the app with its progress and installs it (silently on Android 12+,
+ * see SelfInstaller). Says so when the update server can't be reached,
+ * instead of staying silent. The same happens in the background
+ * (AutoUpdateWorker), a few minutes after a deploy.
  */
 object UpdateCheck {
     // Every time the app comes to the front (opened again from the home
@@ -60,7 +62,6 @@ object UpdateCheck {
     // This only stops the start-up check and the first resume both asking.
     private const val AGAIN_MS = 30 * 1000L
     private var checkedAt = 0L
-    private var laterVersion: String? = null
 
     // One window from these checks at a time. A window left behind by a
     // closed screen no longer counts (it kept every later check silent until
@@ -80,9 +81,6 @@ object UpdateCheck {
                 result
                     .onSuccess { release ->
                         when {
-                            // "Later" holds while the app stays open in the
-                            // background; a new version, or a fresh start, asks.
-                            release != null && quiet && release.version == laterVersion -> Unit
                             release != null -> offer(activity, release)
                             !quiet -> askInstalls(activity)
                         }
@@ -122,7 +120,7 @@ object UpdateCheck {
         }
     }
 
-    private fun newest(): Release? {
+    internal fun newest(): Release? {
         val connection = URL(RECENT).openConnection() as HttpURLConnection
         connection.connectTimeout = 8000
         connection.readTimeout = 8000
@@ -252,92 +250,95 @@ object UpdateCheck {
             addView(bar)
             addView(status)
         }
-        var cancelled = false
         var downloading = false
         fun say(text: Int, error: Boolean = false) {
             status.visibility = View.VISIBLE
             status.setText(text)
             status.setTextColor(if (error) 0xFFA83E32.toInt() else 0xFF56676A.toInt())
         }
+        fun begin(window: RelayDialog) {
+            if (downloading) return
+            if (!activity.packageManager.canRequestPackageInstalls()) {
+                say(R.string.update_allow_installs)
+                openInstallSettings(activity)
+                return
+            }
+            downloading = true
+            window.primary.isEnabled = false
+            window.primary.alpha = 0.5f
+            bar.visibility = View.VISIBLE
+            bar.isIndeterminate = true
+            status.visibility = View.VISIBLE
+            Thread {
+                val apk = runCatching {
+                    download(activity, release) { done, total ->
+                        activity.runOnUiThread {
+                            if (total > 0) {
+                                bar.isIndeterminate = false
+                                bar.progress = (done * 100 / total).toInt()
+                            }
+                            status.setTextColor(0xFF56676A.toInt())
+                            status.text = activity.getString(
+                                R.string.update_downloading,
+                                if (total > 0) (done * 100 / total).toInt() else 0,
+                                megabytes(done),
+                                megabytes(total.coerceAtLeast(done))
+                            )
+                        }
+                        !activity.isFinishing
+                    }
+                }.getOrNull()
+                val installed = apk != null &&
+                    runCatching { SelfInstaller.install(activity, apk) }.isSuccess
+                activity.runOnUiThread {
+                    if (activity.isFinishing) return@runOnUiThread
+                    downloading = false
+                    if (!installed) {
+                        say(R.string.update_failed, error = true)
+                        bar.visibility = View.GONE
+                        window.primary.isEnabled = true
+                        window.primary.alpha = 1f
+                        window.primary.setText(R.string.retry)
+                        return@runOnUiThread
+                    }
+                    // Android 12+ closes the app to install; before that its
+                    // "Update" question opens over this window.
+                    say(R.string.update_installing)
+                    bar.isIndeterminate = true
+                    window.primary.isEnabled = true
+                    window.primary.alpha = 1f
+                    window.primary.setText(R.string.retry)
+                }
+            }.start()
+        }
+        // No "Later": the update is not optional. It starts by itself when
+        // Android allows installs; otherwise the button opens that setting.
         RelayDialog.show(
             activity,
             icon = appIcon(activity),
             title = activity.getString(R.string.update_title),
             body = activity.getString(R.string.update_body_short),
             primary = activity.getString(R.string.update_now),
-            secondary = activity.getString(R.string.update_later),
+            secondary = null,
             extra = extra,
             cancelable = false,
-            onSecondary = {
-                if (!downloading) laterVersion = release.version
-                cancelled = true
-                it.dismiss()
-            },
-            onPrimary = { window ->
-                if (downloading) return@show
-                if (!activity.packageManager.canRequestPackageInstalls()) {
-                    say(R.string.update_allow_installs)
-                    openInstallSettings(activity)
-                    return@show
-                }
-                downloading = true
-                window.primary.isEnabled = false
-                window.primary.alpha = 0.5f
-                window.secondary?.setText(R.string.update_cancel)
-                bar.visibility = View.VISIBLE
-                bar.isIndeterminate = true
-                status.visibility = View.VISIBLE
-                Thread {
-                    val apk = runCatching {
-                        download(activity, release) { done, total ->
-                            activity.runOnUiThread {
-                                if (total > 0) {
-                                    bar.isIndeterminate = false
-                                    bar.progress = (done * 100 / total).toInt()
-                                }
-                                status.setTextColor(0xFF56676A.toInt())
-                                status.text = activity.getString(
-                                    R.string.update_downloading,
-                                    if (total > 0) (done * 100 / total).toInt() else 0,
-                                    megabytes(done),
-                                    megabytes(total.coerceAtLeast(done))
-                                )
-                            }
-                            !cancelled
-                        }
-                    }.getOrNull()
-                    activity.runOnUiThread {
-                        if (cancelled || activity.isFinishing) return@runOnUiThread
-                        downloading = false
-                        if (apk == null) {
-                            say(R.string.update_failed, error = true)
-                            bar.visibility = View.GONE
-                            window.primary.isEnabled = true
-                            window.primary.alpha = 1f
-                            window.primary.setText(R.string.retry)
-                            window.secondary?.setText(R.string.update_later)
-                            return@runOnUiThread
-                        }
-                        say(R.string.update_installing)
-                        bar.isIndeterminate = true
-                        install(activity, apk)
-                        window.dismiss()
-                    }
-                }.start()
-            }
-        ).also { shown(it) }
+            onPrimary = ::begin
+        ).also {
+            shown(it)
+            if (activity.packageManager.canRequestPackageInstalls()) begin(it)
+        }
     }
 
     private fun megabytes(bytes: Long): String =
         String.format(Locale.getDefault(), "%.1f", bytes / 1_048_576.0)
 
     /** Saves the APK; [progress] returns false to stop. Null when it didn't finish. */
-    private fun download(
-        activity: Activity,
+    internal fun download(
+        context: Context,
         release: Release,
         progress: (Long, Long) -> Boolean
     ): File? {
-        val folder = File(activity.cacheDir, "updates").apply { mkdirs() }
+        val folder = File(context.cacheDir, "updates").apply { mkdirs() }
         val target = File(folder, "relay-operator-update.apk")
         val connection = URL(release.url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15000
@@ -362,16 +363,6 @@ object UpdateCheck {
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun install(activity: Activity, apk: File) {
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", apk)
-        open(
-            activity,
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
     }
 
     private fun open(activity: Activity, intent: Intent) {

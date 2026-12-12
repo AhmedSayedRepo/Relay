@@ -9,7 +9,7 @@
     <string name="saved_download">اتحفظ في التنزيلات: %1$s</string>
     <string name="save_failed">مقدرناش نحفظ الملف.</string>
     <string name="update_title">فيه تحديث جديد</string>
-    <string name="update_body_short">فيه نسخة أحدث جاهزة. تسجيل دخولك هيفضل زي ما هو.</string>
+    <string name="update_body_short">Relay Operator بيحدّث نفسه للإصدار الجديد. تسجيل دخولك هيفضل زي ما هو.</string>
     <string name="update_versions">%1$s  ←  %2$s</string>
     <string name="installs_title">اسمح لـ Relay Operator يثبّت تحديثاته</string>
     <string name="installs_body">التحديثات بتتثبّت من جوه التطبيق. شغّل «السماح من هذا المصدر» مرة واحدة، والتحديث الجاي هيتثبّت بدوسة واحدة.</string>
@@ -23,10 +23,9 @@
     <string name="fingerprint_save_title">أكّد عشان نحفظ تسجيل الدخول</string>
     <string name="fingerprint_unlock_title">الدخول إلى Relay</string>
     <string name="update_downloading">بيتنزّل… %1$d%% · %2$s من %3$s م.ب</string>
-    <string name="update_installing">بيفتح التثبيت…</string>
+    <string name="update_installing">بيثبّت التحديث…</string>
     <string name="update_failed">التنزيل ما كملش. اتأكد من النت وجرّب تاني.</string>
     <string name="update_allow_installs">علشان تحدّث، اسمح لـ Relay Operator يثبّت تطبيقات: دوس حدّث دلوقتي، شغّل "السماح من هذا المصدر"، وارجع.</string>
     <string name="update_check_failed_title">مقدرناش نشوف التحديثات</string>
     <string name="update_check_failed_body">Relay Operator مقدرش يوصل لسيرفر التحديثات. اتأكد من النت وجرّب تاني.</string>
-    <string name="update_cancel">إلغاء</string>
 </resources>

@@ -49,8 +49,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        SelfInstaller.foreground = true
         // Allowed while the app is on screen: keeps it connected afterwards.
         KeepConnectedService.start(this)
+    }
+
+    override fun onPause() {
+        SelfInstaller.foreground = false
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
