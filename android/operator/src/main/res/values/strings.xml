@@ -9,7 +9,7 @@
     <string name="saved_download">Saved to Downloads: %1$s</string>
     <string name="save_failed">Could not save the file.</string>
     <string name="update_title">Update available</string>
-    <string name="update_body_short">A newer version is ready. Your sign-in stays.</string>
+    <string name="update_body_short">Relay Operator is updating itself to the new version. Your sign-in stays.</string>
     <string name="update_versions">%1$s  →  %2$s</string>
     <string name="installs_title">Allow Relay Operator to install its updates</string>
     <string name="installs_body">Updates install from inside the app. Turn on “Allow from this source” once, so the next update installs in one tap.</string>
@@ -23,10 +23,9 @@
     <string name="fingerprint_save_title">Confirm to save your sign-in</string>
     <string name="fingerprint_unlock_title">Sign in to Relay</string>
     <string name="update_downloading">Downloading… %1$d%% · %2$s of %3$s MB</string>
-    <string name="update_installing">Opening the installer…</string>
+    <string name="update_installing">Installing the update…</string>
     <string name="update_failed">The download didn’t finish. Check the connection and try again.</string>
     <string name="update_allow_installs">To update, allow Relay Operator to install apps: tap Update now, turn on “Allow from this source”, then come back.</string>
     <string name="update_check_failed_title">Couldn’t check for updates</string>
     <string name="update_check_failed_body">Relay Operator couldn’t reach the update server. Check the internet and try again.</string>
-    <string name="update_cancel">Cancel</string>
 </resources>

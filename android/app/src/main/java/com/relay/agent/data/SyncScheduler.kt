@@ -16,9 +16,13 @@ import com.relay.agent.RelayApplication
 import com.relay.agent.application.RetryPolicy
 import com.relay.agent.domain.AgentStore
 import com.relay.agent.domain.SyncOutcome
+import com.relay.agent.presentation.AutoUpdate
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** The longest a background app update (download and install) may take. */
+const val UPDATE_LIMIT_MILLIS = 5L * 60 * 1000
 
 /** The longest a sync or upload cycle may run before it gives way to the next. */
 const val CYCLE_LIMIT_MILLIS = 4L * 60 * 1000
@@ -114,8 +118,14 @@ class ConfigurationSyncWorker(context: Context, parameters: WorkerParameters) :
     override suspend fun doWork(): Result {
         val app = RelayApplication.from(applicationContext)
         // A cycle that hangs gives way, so it never holds the lock for good.
-        return withTimeoutOrNull(CYCLE_LIMIT_MILLIS) { app.cycleLock.withLock { cycle(app) } }
-            ?: Result.retry()
+        val result = withTimeoutOrNull(CYCLE_LIMIT_MILLIS) {
+            app.cycleLock.withLock { cycle(app) }
+        } ?: Result.retry()
+        // Phones without the keep-connected notification update from here.
+        withTimeoutOrNull(UPDATE_LIMIT_MILLIS) {
+            runCatching { AutoUpdate.runIfDue(applicationContext) }
+        }
+        return result
     }
 
     private suspend fun cycle(app: RelayApplication): Result {

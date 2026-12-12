@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -53,7 +52,6 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -122,25 +120,25 @@ fun newestRelease(body: String, assetName: String): AppRelease? =
 // no data comes for 30 seconds, and stops after 10 minutes in all. Both run
 // only while the app is open, and neither holds anything the app's bank SMS
 // or receipt sending waits for.
-private val http = OkHttpClient.Builder()
+internal val updateHttp = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(20, TimeUnit.SECONDS)
     .callTimeout(30, TimeUnit.SECONDS)
     .build()
-private val downloads = http.newBuilder()
+private val downloads = updateHttp.newBuilder()
     .readTimeout(30, TimeUnit.SECONDS)
     .callTimeout(10, TimeUnit.MINUTES)
     .build()
 
 /** The newest release for this app, null when none has it; a failure when
  *  the update server could not be reached. */
-private suspend fun latestRelease(): Result<AppRelease?> = withContext(Dispatchers.IO) {
+internal suspend fun latestRelease(): Result<AppRelease?> = withContext(Dispatchers.IO) {
     runCatching {
         val request = Request.Builder()
             .url(RECENT_RELEASES)
             .header("Accept", "application/vnd.github+json")
             .build()
-        http.newCall(request).execute().use { response ->
+        updateHttp.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
             val body = response.body?.string().orEmpty()
             newestRelease(body, updateAssetName(BuildConfig.SMS_CAPTURE))
@@ -148,7 +146,7 @@ private suspend fun latestRelease(): Result<AppRelease?> = withContext(Dispatche
     }
 }
 
-private suspend fun download(
+internal suspend fun download(
     context: Context,
     release: AppRelease,
     progress: (Long, Long) -> Unit
@@ -183,19 +181,12 @@ private suspend fun download(
 private fun canInstall(context: Context): Boolean =
     context.packageManager.canRequestPackageInstalls()
 
-private fun install(context: Context, apk: File) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uri, "application/vnd.android.package-archive")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(intent)
-}
-
 /**
- * On launch, checks for a newer Relay of this kind. If there is one, asks to
- * update, downloads it and opens Android's installer (Android always asks the
- * person to tap Install for apps from outside Play). The old version closes
- * during the install; a notification then opens the new one.
+ * On launch, checks for a newer Relay of this kind. If there is one, it
+ * updates at once, with no "Later": downloads it with its progress shown and
+ * installs it (silently on Android 12+, one tap on "Update" before that; see
+ * SelfInstaller). The old version closes during the install; a notification
+ * then opens the new one. The same happens in the background (AutoUpdate).
  */
 @Composable
 fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
@@ -203,7 +194,6 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var release by remember { mutableStateOf<AppRelease?>(null) }
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Ready) }
-    var job by remember { mutableStateOf<Job?>(null) }
     var dismissed by remember { mutableStateOf(false) }
     var checkFailed by remember { mutableStateOf(false) }
     var noInternet by remember { mutableStateOf(false) }
@@ -213,6 +203,9 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
     // check says nothing when offline.
     var checkedAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var quiet by remember { mutableStateOf(false) }
+    // Counts returns to the app, so "installs allowed" is read again after
+    // Settings and the update then starts by itself.
+    var resumes by remember { mutableIntStateOf(0) }
     LaunchedEffect(currentVersion, attempt) {
         checkFailed = false
         checkedAt = SystemClock.elapsedRealtime()
@@ -234,6 +227,7 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
             }
     }
     LifecycleResumeEffect(Unit) {
+        resumes += 1
         val idle = state == UpdateState.Ready && !(checkFailed && !dismissed)
         if (idle && SystemClock.elapsedRealtime() - checkedAt >= AGAIN_MS) {
             quiet = true
@@ -258,6 +252,23 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
         return
     }
     if (dismissed) return
+    val start: () -> Unit = {
+        state = UpdateState.Downloading(0L, -1L)
+        scope.launch {
+            val apk = runCatching {
+                AutoUpdate.downloadAndInstall(context, found) { done, total ->
+                    state = UpdateState.Downloading(done, total)
+                }
+            }.getOrNull()
+            state = if (apk == null) UpdateState.Failed else UpdateState.Installing
+        }
+    }
+    // No question: it starts by itself as soon as Android allows installs
+    // (checked again on every return from Settings).
+    val allowed = remember(resumes) { canInstall(context) }
+    LaunchedEffect(found, allowed) {
+        if (allowed && state == UpdateState.Ready) start()
+    }
     UpdateDialog(
         appName = stringResource(R.string.app_name),
         found = found,
@@ -273,25 +284,9 @@ fun UpdatePrompt(currentVersion: String, onShowing: (Boolean) -> Unit = {}) {
                     )
                 )
             } else {
-                state = UpdateState.Downloading(0L, -1L)
-                job = scope.launch {
-                    val apk = download(context, found) { done, total ->
-                        state = UpdateState.Downloading(done, total)
-                    }
-                    if (apk == null) {
-                        state = UpdateState.Failed
-                    } else {
-                        state = UpdateState.Installing
-                        install(context, apk)
-                    }
-                }
+                start()
             }
-        },
-        cancel = {
-            job?.cancel()
-            state = UpdateState.Ready
-        },
-        later = { dismissed = true }
+        }
     )
 }
 
@@ -314,17 +309,15 @@ private fun UpdateDialog(
     currentVersion: String,
     state: UpdateState,
     canInstall: Boolean,
-    update: () -> Unit,
-    cancel: () -> Unit,
-    later: () -> Unit
+    update: () -> Unit
 ) {
     val context = LocalContext.current
-    val busy = state is UpdateState.Downloading || state is UpdateState.Installing
     val icon = remember {
         context.applicationInfo.loadIcon(context.packageManager).toBitmap().asImageBitmap()
     }
     AlertDialog(
-        onDismissRequest = { if (!busy) later() },
+        // No "Later": the update is not optional, so the window stays.
+        onDismissRequest = {},
         icon = {
             Image(
                 icon,
@@ -380,28 +373,19 @@ private fun UpdateDialog(
             }
         },
         confirmButton = {
-            if (state !is UpdateState.Installing) {
-                Button(enabled = !busy, onClick = update) {
+            // Only when it cannot go on alone: installs not allowed, the
+            // download failed, or Android's "Update" question was closed.
+            if (state !is UpdateState.Downloading && (state != UpdateState.Ready || !canInstall)) {
+                Button(onClick = update) {
                     Text(
                         stringResource(
                             when {
-                                state == UpdateState.Failed -> R.string.update_retry
+                                state != UpdateState.Ready -> R.string.update_retry
                                 !canInstall -> R.string.update_allow_button
                                 else -> R.string.update_now
                             }
                         )
                     )
-                }
-            }
-        },
-        dismissButton = {
-            when (state) {
-                is UpdateState.Downloading -> TextButton(onClick = cancel) {
-                    Text(stringResource(R.string.update_cancel))
-                }
-                UpdateState.Installing -> Unit
-                else -> TextButton(onClick = later) {
-                    Text(stringResource(R.string.update_later))
                 }
             }
         }

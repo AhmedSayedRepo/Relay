@@ -194,6 +194,20 @@ class SmsCollectorTest {
         assertFalse(logs.joinToString().contains(secret))
     }
 
+    @Test
+    fun afterAnUpdateBankSmsKeepCollectingWithNothingAskedAgain() = runTest {
+        // What the app saved before the update (consent, configuration) and
+        // what Android kept granted: the new version's collector, created
+        // fresh after the restart, captures with no new consent or question.
+        val kept = StoredState("installation", credentials, enabled, localSmsConsent = true)
+        val outbox = RecordingOutbox()
+        assertEquals(CollectionOutcome.CAPTURED, collector(kept, outbox, true).collect(message))
+        assertEquals(1, outbox.events.size)
+        // Taken back in Settings: it stops (and the app asks, see PhoneCheckTest).
+        assertEquals(CollectionOutcome.BLOCKED, collector(kept, outbox, false).collect(message))
+        assertEquals(1, outbox.events.size)
+    }
+
     private fun collector(state: StoredState, outbox: RecordingOutbox, permission: Boolean) =
         SmsCollector(
             StaticStore(state),

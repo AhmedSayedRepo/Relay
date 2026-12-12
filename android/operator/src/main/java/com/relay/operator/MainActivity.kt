@@ -113,6 +113,8 @@ class MainActivity : FragmentActivity() {
             web.loadUrl(portal.toString())
         }
         if (savedInstanceState == null) UpdateCheck.run(this)
+        // A new version a few minutes after a deploy, with the app closed too.
+        AutoUpdateWorker.schedule(this)
     }
 
     private inner class PortalChrome : WebChromeClient() {
@@ -145,6 +147,7 @@ class MainActivity : FragmentActivity() {
         // visible, so it refreshes once at once.
         web.resumeTimers()
         web.onResume()
+        SelfInstaller.foreground = true
         UpdateCheck.runAgain(this)
     }
 
@@ -152,6 +155,7 @@ class MainActivity : FragmentActivity() {
         // Off screen: without this the page went on refreshing its lists
         // every 30 seconds and animating, all the time the app sat in the
         // background, as if it were open in front of you.
+        SelfInstaller.foreground = false
         web.onPause()
         web.pauseTimers()
         super.onPause()

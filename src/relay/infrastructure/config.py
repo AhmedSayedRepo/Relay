@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     exception_review_enabled: bool = True
     operator_audit_retention_days: int = Field(default=365, ge=30, le=2555)
     operator_frontend_dir: Path = Path("./frontend/dist")
+    # The one version of the portal and the phone apps ("version" in this
+    # file). The phones update themselves to it in the background.
+    app_version_file: Path = Path("./frontend/package.json")
+    # How long after a deploy the phones start updating themselves.
+    app_update_delay_seconds: int = Field(default=300, ge=0, le=86400)
     cors_origins: list[str] = Field(default_factory=list)
     # Account recovery by email is optional; recovery codes always work.
     operator_public_url: str | None = Field(default=None, max_length=200)

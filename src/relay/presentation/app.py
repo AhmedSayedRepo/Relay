@@ -1,11 +1,13 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from relay.infrastructure.app_update import AppUpdate, read_version
 from relay.infrastructure.config import Settings, load_settings
 from relay.infrastructure.database import Database
 from relay.infrastructure.dataset_store import FilesystemDatasetStore
@@ -22,6 +24,7 @@ from relay.presentation.middleware import (
 from relay.presentation.routes import (
     admin_settings,
     agents,
+    app_update,
     audit,
     auth,
     bank_accounts,
@@ -83,8 +86,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         },
     )
     app.state.settings = config
+    # Started now = deployed now: phones update themselves a few minutes later.
+    app.state.app_update = AppUpdate(
+        version=read_version(config.app_version_file.expanduser()),
+        deployed_at=datetime.now(UTC),
+        delay=timedelta(seconds=config.app_update_delay_seconds),
+    )
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(app_update.router, prefix="/api/v1")
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(devices.router, prefix="/api/v1")
     app.include_router(agents.admin_router, prefix="/api/v1")

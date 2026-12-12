@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.relay.agent.R
 import com.relay.agent.RelayApplication
 import com.relay.agent.domain.SyncOutcome
+import com.relay.agent.presentation.AutoUpdate
 import com.relay.agent.presentation.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,8 @@ class KeepConnectedService : Service() {
                         break
                     }
                     runCatching { cycle(app) }
+                    // A new version a few minutes after a deploy, unasked.
+                    runCatching { AutoUpdate.runIfDue(applicationContext) }
                     delay(INTERVAL_MILLIS)
                 }
             }

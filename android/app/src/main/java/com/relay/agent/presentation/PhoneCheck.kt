@@ -56,84 +56,134 @@ enum class PhoneProblem(@StringRes val title: Int, @StringRes val body: Int) {
 }
 
 /** What the app's own state says is missing: SMS permission, a lost folder. */
-fun statusProblems(status: AgentStatus): List<PhoneProblem> {
+fun statusProblems(
+    status: AgentStatus,
+    smsCapture: Boolean = BuildConfig.SMS_CAPTURE
+): List<PhoneProblem> {
     val problems = mutableListOf<PhoneProblem>()
-    if (BuildConfig.SMS_CAPTURE && status.localSmsConsent && !status.smsPermissionGranted) {
+    // Only when the person turned bank SMS on and Android no longer allows
+    // it (taken back in Settings): an update keeps granted permissions.
+    if (smsCapture && status.localSmsConsent && !status.smsPermissionGranted) {
         problems += PhoneProblem.SMS_OFF
     }
     if (imageBlocker(status) == Blocker.FOLDER_LOST) problems += PhoneProblem.FOLDER_LOST
     return problems
 }
 
-/** What is wrong right now; empty when the phone lets Relay run. */
-fun phoneProblems(context: Context): List<PhoneProblem> {
+/**
+ * The phone as Relay sees it now. Every value is read live from Android on
+ * each opening, so after an update (silent or not) only what is really
+ * missing asks the person: permissions granted before stay granted.
+ */
+data class PhoneState(
+    val notificationsAllowed: Boolean,
+    val instaPayAllowed: Boolean,
+    /** InstaPay's reader has not connected since this version installed. */
+    val instaPayRecheck: Boolean,
+    val instaPayAsleep: Boolean,
+    val powerSave: Boolean,
+    val batteryRestricted: Boolean,
+    val backgroundRestricted: Boolean,
+    val backgroundDataBlocked: Boolean,
+    val installsAllowed: Boolean
+)
+
+/** What is wrong in [state]; empty when the phone lets Relay run. */
+fun problemsFrom(
+    state: PhoneState,
+    smsCapture: Boolean = BuildConfig.SMS_CAPTURE
+): List<PhoneProblem> {
     val problems = mutableListOf<PhoneProblem>()
-    if (!notificationsAllowed(context)) problems += PhoneProblem.NOTIFICATIONS_OFF
+    if (!state.notificationsAllowed) problems += PhoneProblem.NOTIFICATIONS_OFF
     // Asked on every opening until allowed: a phone left on an old version
     // must not stay silent about it (Relay also shows it on the portal).
-    // After an update, also until the reader connects afresh.
-    if (BuildConfig.SMS_CAPTURE) {
-        val recheck = InstaPayRecheck.pending(context)
-        if (!InstaPayNotificationListener.allowed(context)) {
+    if (smsCapture) {
+        if (!state.instaPayAllowed) {
             problems += PhoneProblem.INSTAPAY_OFF
-        } else if (recheck) {
+        } else if (state.instaPayRecheck) {
             problems += PhoneProblem.INSTAPAY_RECHECK
         }
+        // A sleeping InstaPay posts no notification for Relay to read.
+        if (state.instaPayAsleep) problems += PhoneProblem.INSTAPAY_BATTERY
     }
-    val power = context.getSystemService(PowerManager::class.java)
-    // A sleeping InstaPay posts no notification for Relay to read: Android
-    // lets Relay see this but not change it, so the person is sent there.
-    if (BuildConfig.SMS_CAPTURE) {
-        val instaPay = InstaPayNotificationListener.instaPayPackage(context)
-        if (instaPay != null && !power.isIgnoringBatteryOptimizations(instaPay)) {
-            problems += PhoneProblem.INSTAPAY_BATTERY
-        }
-    }
-    if (power.isPowerSaveMode) problems += PhoneProblem.POWER_SAVE
-    if (!power.isIgnoringBatteryOptimizations(context.packageName)) {
-        problems += PhoneProblem.BATTERY_RESTRICTED
-    }
-    val activity = context.getSystemService(ActivityManager::class.java)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && activity.isBackgroundRestricted) {
-        problems += PhoneProblem.BACKGROUND_RESTRICTED
-    }
-    val network = context.getSystemService(ConnectivityManager::class.java)
-    val dataBlocked = ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-    if (network.restrictBackgroundStatus == dataBlocked) problems += PhoneProblem.BACKGROUND_DATA
-    // Updates install from inside the app: ask before one is waiting.
-    if (!context.packageManager.canRequestPackageInstalls()) problems += PhoneProblem.INSTALLS_OFF
+    if (state.powerSave) problems += PhoneProblem.POWER_SAVE
+    if (state.batteryRestricted) problems += PhoneProblem.BATTERY_RESTRICTED
+    if (state.backgroundRestricted) problems += PhoneProblem.BACKGROUND_RESTRICTED
+    if (state.backgroundDataBlocked) problems += PhoneProblem.BACKGROUND_DATA
+    // Updates install themselves from inside the app: needs this once.
+    if (!state.installsAllowed) problems += PhoneProblem.INSTALLS_OFF
     return problems
 }
 
+/** What is wrong right now; empty when the phone lets Relay run. */
+fun phoneProblems(context: Context): List<PhoneProblem> = problemsFrom(phoneState(context))
+
+private fun phoneState(context: Context): PhoneState {
+    val power = context.getSystemService(PowerManager::class.java)
+    val instaPayAllowed = BuildConfig.SMS_CAPTURE && InstaPayNotificationListener.allowed(context)
+    // Android lets Relay see InstaPay's battery setting but not change it.
+    val instaPay = if (BuildConfig.SMS_CAPTURE) {
+        InstaPayNotificationListener.instaPayPackage(context)
+    } else {
+        null
+    }
+    val activity = context.getSystemService(ActivityManager::class.java)
+    val network = context.getSystemService(ConnectivityManager::class.java)
+    return PhoneState(
+        notificationsAllowed = notificationsAllowed(context),
+        instaPayAllowed = instaPayAllowed,
+        instaPayRecheck = instaPayAllowed && InstaPayRecheck.pending(context),
+        instaPayAsleep = instaPay != null && !power.isIgnoringBatteryOptimizations(instaPay),
+        powerSave = power.isPowerSaveMode,
+        batteryRestricted = !power.isIgnoringBatteryOptimizations(context.packageName),
+        backgroundRestricted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            activity.isBackgroundRestricted,
+        backgroundDataBlocked = network.restrictBackgroundStatus ==
+            ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED,
+        installsAllowed = context.packageManager.canRequestPackageInstalls()
+    )
+}
+
 /**
- * After every update of Relay Bank SMS, InstaPay's reader must connect again
- * (access turned off and on, or first turned on) before the app is used: an
- * update can leave access on but the reader unbound, and nothing then reaches
- * Relay. Done once per version, when the reader connected after the question.
+ * After an update the InstaPay question shows only when the reader has not
+ * connected since the update was installed: an update can leave access on
+ * but the reader unbound, and nothing then reaches Relay. A reader that
+ * connected by itself (UpdateReceiver asks Android to connect it at once)
+ * means no question at all.
  */
+fun instaPayRecheckNeeded(connectedNow: Boolean?, connectedAt: Long, updatedAt: Long): Boolean =
+    !(connectedNow == true && connectedAt >= updatedAt)
+
+/** Done once per version, as soon as the reader connected after the update. */
 object InstaPayRecheck {
     private const val PREFS = "relay_instapay_recheck"
     private const val DONE = "done_version"
-    private const val ASKED = "asked_version"
-    private const val ASKED_AT = "asked_at"
 
     fun pending(context: Context): Boolean {
         if (!BuildConfig.SMS_CAPTURE) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val version = BuildConfig.VERSION_CODE
         if (prefs.getInt(DONE, -1) == version) return false
-        if (prefs.getInt(ASKED, -1) != version) {
-            prefs.edit {
-                putInt(ASKED, version)
-                putLong(ASKED_AT, System.currentTimeMillis())
-            }
-        }
-        val askedAt = prefs.getLong(ASKED_AT, 0)
-        val fresh = InstaPayNotificationListener.connected(context) == true &&
-            InstaPayNotificationListener.connectedAt(context) > askedAt
-        if (fresh) prefs.edit { putInt(DONE, version) }
-        return !fresh
+        val needed = instaPayRecheckNeeded(
+            InstaPayNotificationListener.connected(context),
+            InstaPayNotificationListener.connectedAt(context),
+            updatedAt(context)
+        )
+        if (!needed) prefs.edit { putInt(DONE, version) }
+        return needed
     }
+
+    /** When this version was installed, in epoch milliseconds. */
+    private fun updatedAt(context: Context): Long = runCatching {
+        val manager = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            manager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            manager.getPackageInfo(context.packageName, 0)
+        }
+        info.lastUpdateTime
+    }.getOrDefault(0L)
 }
 
 /** Notifications on for the app, and the "Relay is connected" channel not muted. */

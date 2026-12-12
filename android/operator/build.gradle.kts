@@ -80,4 +80,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation("androidx.biometric:biometric:1.1.0")
+    // Checks for an update in the background, about every 15 minutes.
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
 }
