@@ -59,17 +59,19 @@ def test_every_action_is_pinned_to_a_full_commit(workflow):
 
 
 @pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
-def test_a_workflow_that_pushes_keeps_the_token_out_of_git(workflow):
+def test_a_workflow_that_can_write_keeps_the_token_out_of_git(workflow):
     """The write token is not left in .git for the installs and builds; only
     the push step gets it, from its own environment."""
     text = _text(workflow)
-    if "git push" not in text:
+    if "git push" not in text and not re.search(r"contents:\s*write", text):
         return
     step = _step(text, "actions/checkout@")
     assert step, f"{workflow.name} pushes without a checkout step"
     assert re.search(
         r"persist-credentials:\s*false", step
     ), f"{workflow.name}: checkout must set persist-credentials: false"
+    if "git push" not in text:
+        return
     for line in text.splitlines():
         if "git push" in line:
             assert "${PUSH_TOKEN}" in line, f"{workflow.name}: {line.strip()}"
