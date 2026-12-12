@@ -135,6 +135,11 @@ async def test_email_reset_link_flow(
         )
         assert match
         token = match.group(1)
+        # The designed HTML version, in the invite's look, carries the same link.
+        html = sent[0].html
+        assert html and "Password reset" in html and "اختار كلمة سر جديدة" in html
+        link = f"https://relay.example.com/#/reset-password?token={token}"
+        assert f"href='{link}'" in html
         confirm = await client.post(
             "/api/v1/auth/password-reset/confirm",
             json={"token": token, "new_password": NEW_PASSWORD},
