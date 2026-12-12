@@ -216,3 +216,27 @@ async def test_user_management_permission_does_not_make_admins(
         json={"email": "new@example.com", "role": "VIEWER", "password": PASSWORD},
     )
     assert created.status_code == 201, created.text
+
+
+async def test_a_user_manager_cannot_take_over_someone_with_more_access(
+    client, auth_headers, app
+):
+    helper = await _add(client, auth_headers, "clerk2@example.com", "VIEWER")
+    await client.patch(
+        f"/api/v1/users/{helper['id']}",
+        headers=auth_headers,
+        json={"permissions": {"page.users": True, "action.manage_users": True}},
+    )
+    reviewer = await _add(client, auth_headers, "rev2@example.com", "REVIEWER")
+    as_helper = _headers(app, helper["id"])
+    path = f"/api/v1/users/{reviewer['id']}"
+    for change in ({"password": "taken-over-password"}, {"is_active": False}):
+        response = await client.patch(path, headers=as_helper, json=change)
+        assert response.status_code == 409, change
+    assert (await client.delete(path, headers=as_helper)).status_code == 409
+    made = await client.post(
+        "/api/v1/users",
+        headers=as_helper,
+        json={"email": "rev3@example.com", "role": "REVIEWER", "password": PASSWORD},
+    )
+    assert made.status_code == 409
