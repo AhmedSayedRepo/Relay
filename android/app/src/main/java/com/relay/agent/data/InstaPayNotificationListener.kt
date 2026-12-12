@@ -13,6 +13,7 @@ import androidx.core.content.edit
 import com.relay.agent.BuildConfig
 import com.relay.agent.RelayApplication
 import com.relay.agent.domain.CollectionOutcome
+import com.relay.agent.domain.OneTimeCodes
 import kotlinx.coroutines.launch
 
 /**
@@ -104,12 +105,6 @@ class InstaPayNotificationListener : NotificationListenerService() {
             }.getOrNull()
         }
 
-        // One-time codes and passwords are never sent.
-        private val SECRET = Regex(
-            "OTP|one[- ]time|verification code|password|\\bPIN\\b|" +
-                "رمز التحقق|كود التحقق|رمز التفعيل|كلمة السر|كلمة المرور",
-            RegexOption.IGNORE_CASE
-        )
         private val SPACES = Regex("\\s+")
 
         /** The text of an InstaPay notification that may be a transfer, or null. */
@@ -131,7 +126,7 @@ class InstaPayNotificationListener : NotificationListenerService() {
         fun worthSending(text: String): Boolean = text.isNotEmpty() &&
             text.length <= 1000 &&
             text.any { it.isDigit() } &&
-            !SECRET.containsMatchIn(text)
+            !OneTimeCodes.inText(text)
 
         fun component(context: Context) =
             ComponentName(context, InstaPayNotificationListener::class.java)
