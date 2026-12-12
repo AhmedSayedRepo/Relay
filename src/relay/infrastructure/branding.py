@@ -1,5 +1,8 @@
 """A company's look: its logo and one main colour, set by the platform owner,
-shown in the portal, the shift report email and the receipts app.
+shown in the portal, the shift report email and the receipts app. In the
+portal the company may also pick an accent (the side menu's edges and marks)
+and the text colour on its main colour; the platform owner or the company's
+admin sets those.
 
 Logos are small images kept in the database and served at a public,
 versioned URL (an email's image has no sign-in). They are not secret.
@@ -37,6 +40,10 @@ class BrandingRow(Base):
         Uuid, ForeignKey("tenants.id", ondelete="CASCADE"), primary_key=True
     )
     color: Mapped[str | None] = mapped_column(String(7))
+    # The portal only: the side menu's edges and marks; none: from the colour.
+    accent: Mapped[str | None] = mapped_column(String(7))
+    # The portal only: text on the main colour; none: white.
+    text_color: Mapped[str | None] = mapped_column(String(7))
     logo: Mapped[bytes | None] = mapped_column(LargeBinary)
     logo_type: Mapped[str | None] = mapped_column(String(20))
     # Changes with each new logo, so browsers and emails fetch the new one.
@@ -49,6 +56,36 @@ class BrandingRow(Base):
         DateTime(timezone=True), nullable=False
     )
     updated_by: Mapped[UUID | None] = mapped_column(Uuid)
+
+
+class Keep:
+    """A value left out of a change: the saved one stays."""
+
+
+KEEP = Keep()
+
+
+async def save_colors(
+    session: AsyncSession,
+    company: UUID,
+    *,
+    color: str | None,
+    accent: str | None,
+    text_color: str | None,
+    by: UUID | None,
+) -> BrandingRow:
+    """Only the portal's colours (the logo and watermark stay)."""
+    return await save_branding(
+        session,
+        company,
+        color=color,
+        logo=None,
+        logo_type=None,
+        keep_logo=True,
+        by=by,
+        accent=accent,
+        text_color=text_color,
+    )
 
 
 class BadLogo(ValueError):
@@ -81,12 +118,18 @@ async def save_branding(
     keep_logo: bool,
     by: UUID | None,
     watermark: bool | None = None,
+    accent: str | None | Keep = KEEP,
+    text_color: str | None | Keep = KEEP,
 ) -> BrandingRow:
     row = await session.get(BrandingRow, company)
     if row is None:
         row = BrandingRow(tenant_id=company)
         session.add(row)
     row.color = color.lower() if color else None
+    if not isinstance(accent, Keep):
+        row.accent = accent.lower() if accent else None
+    if not isinstance(text_color, Keep):
+        row.text_color = text_color.lower() if text_color else None
     if not keep_logo:
         row.logo, row.logo_type = logo, logo_type if logo else None
         row.logo_version = hashlib.sha256(logo).hexdigest()[:16] if logo else None

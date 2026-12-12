@@ -265,3 +265,38 @@ async def put_report_schedule(
     await save(uow.session, Schedule(**body.model_dump()), user.id)
     await uow.commit()
     return body
+
+
+_COLOR = r"^#[0-9a-fA-F]{6}$"
+
+
+class ColorsRequest(InputModel):
+    # The company's main colour, accent and text on the main colour; null:
+    # the portal's own.
+    color: str | None = Field(default=None, pattern=_COLOR)
+    accent: str | None = Field(default=None, pattern=_COLOR)
+    text_color: str | None = Field(default=None, pattern=_COLOR)
+
+
+@router.put("/colors")
+async def put_colors(
+    body: ColorsRequest, uow: Uow, user: AuthenticatedUser
+) -> dict[str, str | None]:
+    """The signed-in company's portal colours (its admin; the logo is the
+    platform owner's)."""
+    from relay.infrastructure.branding import save_colors
+    from relay.infrastructure.tenancy import current_tenant
+
+    company = current_tenant(uow.session)
+    if company is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No company is chosen.")
+    row = await save_colors(
+        uow.session,
+        company,
+        color=body.color,
+        accent=body.accent,
+        text_color=body.text_color,
+        by=user.id,
+    )
+    await uow.commit()
+    return {"color": row.color, "accent": row.accent, "text_color": row.text_color}

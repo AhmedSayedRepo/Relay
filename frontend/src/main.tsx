@@ -9,7 +9,8 @@ import { applyBranding, savedLook } from "./branding";
 
 // The company's colour from the last visit, before anything draws (no flash
 // of Relay's own colours on a reload); the portal checks it again at once.
-applyBranding(savedLook()?.color ?? null);
+const look = savedLook();
+applyBranding(look?.color ?? null, { accent: look?.accent, text: look?.text });
 
 // Inside the Relay Operator phone app: app-like chrome (no browser assumptions).
 if (navigator.userAgent.includes("RelayOperator")) document.documentElement.classList.add("in-app");

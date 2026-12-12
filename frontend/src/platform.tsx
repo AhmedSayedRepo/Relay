@@ -1,7 +1,8 @@
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
-import { Icon, RelayMark } from "./components/Brand";
-import { fitLogo, PRESETS, shades, type Branding } from "./branding";
+import { Icon } from "./components/Brand";
+import { fitLogo, type Branding } from "./branding";
+import { BrandColors, colorsOk } from "./components/BrandColors";
 import { PageHeading, Status } from "./components/Layout";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
@@ -366,8 +367,9 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
   const [logo, setLogo] = useState<{ data: string; type: string; preview: string } | null | undefined>(undefined);
   const [busy, setBusy] = useState(false); const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const shownColor = color === undefined ? saved?.color ?? null : color;
+  const [accent, setAccent] = useState<string | null | undefined>(undefined); const [text, setText] = useState<string | null | undefined>(undefined);
+  const colors = { color: shownColor, accent: accent === undefined ? saved?.accent ?? null : accent, text: text === undefined ? saved?.text_color ?? null : text };
   const shownLogo = logo === undefined ? saved?.logo_url ?? null : logo ? logo.preview : null;
-  const rail = shades(shownColor ?? "#103e46");
   async function pick(file: File | undefined) {
     setNotice(null);
     if (!file) return;
@@ -384,7 +386,7 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
   }
   async function save() {
     setBusy(true); setNotice(null);
-    const body: Record<string, unknown> = { color: shownColor };
+    const body: Record<string, unknown> = { color: colors.color, accent: colors.accent, text_color: colors.text };
     if (watermark !== undefined) body.watermark = watermark;
     if (logo !== undefined) body.logo = logo ? { data: logo.data, type: logo.type } : null;
     try {
@@ -401,19 +403,8 @@ function BrandingPanel({ token, company }: { token: string; company: PlatformCom
       {shownLogo && <button type="button" className="quiet-button danger-text" disabled={busy} onClick={() => setLogo(null)}>{g.remove}</button>}</div>
     <p className="hint">{g.logoHint}</p>
     {shownLogo && <label className="checkbox watermark-pick"><input type="checkbox" checked={watermark ?? saved?.watermark !== false} disabled={busy} onChange={(event) => setWatermark(event.target.checked)} /><span><strong>{g.watermark}</strong><small>{g.watermarkHint}</small></span></label>}
-    <h3>{g.color}</h3>
-    <div className="color-pick" role="group" aria-label={g.color}>
-      {PRESETS.map((preset) => <button key={preset} type="button" aria-label={preset} aria-pressed={shownColor === preset} style={{ background: preset }} onClick={() => setColor(preset)} />)}
-      {/* Any colour: the phone's or browser's own colour picker. */}
-      <label className={"custom-color" + (shownColor && !PRESETS.includes(shownColor) ? " chosen" : "")}><span className="custom-swatch" aria-hidden="true" style={shownColor && !PRESETS.includes(shownColor) ? { background: shownColor } : undefined} />{g.custom}{shownColor && !PRESETS.includes(shownColor) && <bdi className="custom-code" dir="ltr">{shownColor}</bdi>}<input type="color" aria-label={g.custom} value={shownColor ?? "#103e46"} onChange={(event) => setColor(event.target.value)} /></label>
-    </div>
-    {shownColor && <button type="button" className="text-button reset-color" onClick={() => setColor(null)}>{g.reset}</button>}
-    <p className="hint">{g.colorHint}</p>
-    <h3>{g.preview}</h3>
-    <div className="brand-preview" style={{ background: rail?.["--company-brand"] ?? "#103e46", ...(rail?.["--company-glow"] ? { "--preview-glow": rail["--company-glow"] } : {}) } as CSSProperties}>
-      {shownLogo ? <img className="company-logo" src={shownLogo} alt="" /> : <RelayMark size={38} />}
-      <strong><bdi>{locale === "ar" ? company.name_ar || company.name : company.name}</bdi></strong><span>{g.button}</span></div>
+    <BrandColors value={colors} disabled={busy} logo={shownLogo} name={locale === "ar" ? company.name_ar || company.name : company.name} onChange={(next) => { setColor(next.color); setAccent(next.accent); setText(next.text); }} />
     {notice && <p className={"status" + (notice.error ? " error" : "")} role="status">{notice.text}</p>}
-    <div className="form-actions"><button type="button" disabled={busy} onClick={() => void save()}>{g.save}</button></div>
+    <div className="form-actions"><button type="button" disabled={busy || !colorsOk(colors)} onClick={() => void save()}>{g.save}</button></div>
   </div>;
 }
