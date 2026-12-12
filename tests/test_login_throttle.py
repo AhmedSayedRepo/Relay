@@ -80,3 +80,31 @@ def test_a_trusted_browser_counts_on_its_own_key() -> None:
         throttle.failed(f"x{number}@example.com", "198.51.100.1")
     assert throttle.retry_after("a@example.com", "198.51.100.1") > 0
     assert throttle.retry_after("a@example.com", "198.51.100.1", "device-1") == 0
+
+
+async def test_changing_the_password_limits_wrong_current_passwords(
+    client: Any, auth_headers: Any
+) -> None:
+    from relay.presentation.throttle import PER_ACCOUNT_PASSWORD_CHECK
+
+    url = "/api/v1/auth/password"
+    wrong = {"current_password": "not-it-at-all", "new_password": "a-new-long-password"}
+    for _ in range(PER_ACCOUNT_PASSWORD_CHECK):
+        response = await client.post(url, headers=auth_headers, json=wrong)
+        assert response.status_code == 401
+    right = {"current_password": ADMIN_PASSWORD, "new_password": "a-new-long-password"}
+    blocked = await client.post(url, headers=auth_headers, json=right)
+    assert blocked.status_code == 429
+
+
+def test_a_flood_of_new_keys_never_wipes_a_blocked_account() -> None:
+    from relay.presentation import throttle as module
+
+    throttle = LoginThrottle()
+    for _ in range(module.PER_EMAIL_AND_CLIENT):
+        throttle.failed("victim@example.com", "198.51.100.1")
+    assert throttle.retry_after("victim@example.com", "198.51.100.1") > 0
+    for number in range(module.MAX_KEYS):
+        throttle.failed(f"x{number}@example.com", f"203.0.113.{number % 250}")
+    assert len(throttle._failures) <= module.MAX_KEYS
+    assert throttle.retry_after("victim@example.com", "198.51.100.1") > 0

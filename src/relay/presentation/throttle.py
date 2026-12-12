@@ -14,6 +14,15 @@ PER_EMAIL_AND_CLIENT = 5
 PER_CLIENT = 30
 PER_EMAIL = 50  # backstop against guessing one account from many addresses
 PER_TRUSTED_DEVICE = 5
+# Signed-in people re-typing their password to change it.
+PER_ACCOUNT_PASSWORD_CHECK = 5
+LIMITS = {
+    "pair": PER_EMAIL_AND_CLIENT,
+    "client": PER_CLIENT,
+    "email": PER_EMAIL,
+    "device": PER_TRUSTED_DEVICE,
+    "account": PER_ACCOUNT_PASSWORD_CHECK,
+}
 MAX_KEYS = 10_000
 
 
@@ -46,9 +55,12 @@ class LoginThrottle:
 
     def retry_after(self, email: str, client: str, device: str | None = None) -> int:
         """Seconds to wait before another try, or 0 when one is allowed."""
+        return self._wait(self._keys(email, client, device))
+
+    def _wait(self, keys: list[tuple[str, int]]) -> int:
         now = time.monotonic()
         wait = 0.0
-        for key, limit in self._keys(email, client, device):
+        for key, limit in keys:
             if self._recent(key, now) >= limit:
                 oldest = self._failures[key][0]
                 wait = max(wait, WINDOW_SECONDS - (now - oldest))
@@ -56,13 +68,38 @@ class LoginThrottle:
 
     def failed(self, email: str, client: str, device: str | None = None) -> None:
         now = time.monotonic()
-        if len(self._failures) >= MAX_KEYS:
-            for key in list(self._failures):
-                self._recent(key, now)
-            if len(self._failures) >= MAX_KEYS:
-                self._failures.clear()  # under flood: start over, never grow
-        for key, _ in self._keys(email, client, device):
+        keys = self._keys(email, client, device)
+        if len(self._failures) + len(keys) > MAX_KEYS:
+            self._make_room(len(keys), now)
+        for key, _ in keys:
             self._failures.setdefault(key, deque()).append(now)
+
+    def _make_room(self, needed: int, now: float) -> None:
+        """Under a flood the table never grows past MAX_KEYS, and a flood of
+        new keys never wipes a blocked one: the oldest keys still under their
+        limit go first (the table keeps insertion order)."""
+        for key in list(self._failures):
+            self._recent(key, now)
+        excess = len(self._failures) + needed - MAX_KEYS
+        for key in list(self._failures):
+            if excess <= 0:
+                return
+            if len(self._failures[key]) < LIMITS[key.split(":", 1)[0]]:
+                del self._failures[key]
+                excess -= 1
+        for key in list(self._failures)[: max(excess, 0)]:
+            del self._failures[key]  # all blocked: the oldest go
 
     def succeeded(self, email: str, client: str, device: str | None = None) -> None:
         self._failures.pop(self._keys(email, client, device)[0][0], None)
+
+    def password_check_wait(self, account: str) -> int:
+        """Seconds before a signed-in person may try their current password
+        again (changing it), or 0."""
+        return self._wait([(f"account:{account}", PER_ACCOUNT_PASSWORD_CHECK)])
+
+    def password_check_failed(self, account: str) -> None:
+        now = time.monotonic()
+        if len(self._failures) + 1 > MAX_KEYS:
+            self._make_room(1, now)
+        self._failures.setdefault(f"account:{account}", deque()).append(now)

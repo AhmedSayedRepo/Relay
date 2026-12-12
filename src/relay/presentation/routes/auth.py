@@ -282,11 +282,24 @@ async def change_password(
     request: Request,
     auth: Annotated[AuthService, Depends(auth_service)],
 ) -> Response:
-    await service.change_password(
-        user,
-        body.current_password.get_secret_value(),
-        body.new_password.get_secret_value(),
-    )
+    # Someone holding a stolen token must not guess the password here freely.
+    throttle = cast(LoginThrottle, request.app.state.login_throttle)
+    wait = throttle.password_check_wait(str(user.id))
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many wrong passwords. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+    try:
+        await service.change_password(
+            user,
+            body.current_password.get_secret_value(),
+            body.new_password.get_secret_value(),
+        )
+    except AuthenticationFailed:
+        throttle.password_check_failed(str(user.id))
+        raise
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     # Other sessions end with the old password; this one carries on.
     fresh = await auth.uow.users.get(user.id)
