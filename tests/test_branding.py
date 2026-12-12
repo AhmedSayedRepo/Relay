@@ -25,6 +25,8 @@ async def test_owner_sets_the_look_and_everyone_sees_it(app, client, auth_header
     # Before: Relay's look everywhere.
     assert (await client.get("/api/v1/branding", headers=auth_headers)).json() == {
         "color": None,
+        "accent": None,
+        "text_color": None,
         "logo_url": None,
         "watermark": True,
     }
@@ -63,7 +65,13 @@ async def test_owner_sets_the_look_and_everyone_sees_it(app, client, auth_header
     gone = (
         await client.put(url, headers=auth_headers, json={"color": None, "logo": None})
     ).json()
-    assert gone == {"color": None, "logo_url": None, "watermark": True}
+    assert gone == {
+        "color": None,
+        "accent": None,
+        "text_color": None,
+        "logo_url": None,
+        "watermark": True,
+    }
     # The watermark can be switched off, and stays off when other things change.
     off = await client.put(url, headers=auth_headers, json={"watermark": False})
     assert off.json()["watermark"] is False
@@ -130,3 +138,43 @@ def test_light_colours_are_darkened_for_white_text():
     assert readable("#103e46") == "#103e46"
     light = readable("#f2c94c")
     assert light != "#f2c94c" and int(light[1:3], 16) < 0xF2
+
+
+async def test_accent_and_text_colour_by_the_owner_and_the_company_admin(
+    app, client, auth_headers
+):
+    url = f"/api/v1/platform/companies/{COMPANY}/branding"
+    await _owner(app)
+    saved = await client.put(
+        url,
+        headers=auth_headers,
+        json={"color": "#1f4e8c", "accent": "#F2B13D", "text_color": "#FFF4D6"},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["accent"] == "#f2b13d"
+    assert saved.json()["text_color"] == "#fff4d6"
+    # Left out (an older page): they stay. Null: the portal's own.
+    kept = await client.put(url, headers=auth_headers, json={"color": "#5b2a86"})
+    assert kept.json()["accent"] == "#f2b13d"
+    cleared = await client.put(url, headers=auth_headers, json={"accent": None})
+    assert cleared.json()["accent"] is None
+    assert cleared.json()["text_color"] == "#fff4d6"
+    assert cleared.json()["color"] is None
+
+    # The company's admin sets its own colours; the logo and watermark stay.
+    await client.put(
+        url, headers=auth_headers, json={"logo": _logo(), "watermark": False}
+    )
+    mine = await client.put(
+        "/api/v1/settings/colors",
+        headers=auth_headers,
+        json={"color": "#2f6b2f", "accent": "#b6e36b", "text_color": None},
+    )
+    assert mine.status_code == 200, mine.text
+    assert mine.json() == {"color": "#2f6b2f", "accent": "#b6e36b", "text_color": None}
+    look = (await client.get("/api/v1/branding", headers=auth_headers)).json()
+    assert look["accent"] == "#b6e36b" and look["logo_url"] and not look["watermark"]
+    bad = await client.put(
+        "/api/v1/settings/colors", headers=auth_headers, json={"accent": "red"}
+    )
+    assert bad.status_code == 422

@@ -374,6 +374,13 @@ export const en = {
     in: "Search in", placeholder: "Search… (Arabic or English digits)", clear: "Clear search",
     fields: { all: "All fields", amount: "Amount", reference: "Reference", name: "Name", device: "Phone", person: "Person" },
   },
+  brandColors: {
+    title: "Portal colours", hint: "Your company's colours in the portal for everyone in it. The logo is set by Relay.",
+    accent: "Accent (side menu edges and marks)", accentHint: "Automatic: from the main colour, as before. Any accent is made bright enough to show on the menu.",
+    text: "Text on the main colour", textHint: "The side menu and buttons. Light colours only: the main colour is darkened to keep it readable.",
+    auto: "Automatic", unreadable: "This text colour would not be readable on the main colour. Choose a lighter one.",
+    save: "Save colours", saved: "Colours saved.", failed: "The colours could not be saved. Try again.",
+  },
 } as const;
 
 export type DeepWiden<T> = T extends string ? string : T extends readonly unknown[] ? { readonly [K in keyof T]: DeepWiden<T[K]> } : T extends object ? { readonly [K in keyof T]: DeepWiden<T[K]> } : T;

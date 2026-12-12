@@ -34,6 +34,7 @@ from relay.infrastructure.billing import (
     usage,
 )
 from relay.infrastructure.branding import (
+    KEEP,
     BadLogo,
     BrandingRow,
     logo_path,
@@ -568,11 +569,17 @@ class BrandingBody(InputModel):
     logo: LogoUpload | None = None
     # The logo as a faint watermark on the portal's pages; left out: as is.
     watermark: bool | None = None
+    # The portal's accent and text colour on the main colour; left out: as
+    # they are; null: the portal's own (from the main colour; white).
+    accent: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    text_color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
 
 
 def _branding_view(company_id: UUID, row: BrandingRow | None) -> dict[str, Any]:
     return {
         "color": row.color if row else None,
+        "accent": row.accent if row else None,
+        "text_color": row.text_color if row else None,
         "logo_url": logo_path(company_id, row),
         "watermark": row.watermark if row and row.watermark is not None else True,
     }
@@ -608,6 +615,8 @@ async def put_company_branding(
         keep_logo=keep,
         by=owner.id,
         watermark=body.watermark,
+        accent=body.accent if "accent" in body.model_fields_set else KEEP,
+        text_color=(body.text_color if "text_color" in body.model_fields_set else KEEP),
     )
     await uow.commit()
     return _branding_view(company_id, row)
@@ -758,7 +767,13 @@ async def my_branding(uow: Uow) -> dict[str, Any]:
 
     company_id = current_tenant(uow.session)
     if company_id is None:
-        return {"color": None, "logo_url": None, "watermark": True}
+        return {
+            "color": None,
+            "accent": None,
+            "text_color": None,
+            "logo_url": None,
+            "watermark": True,
+        }
     return _branding_view(company_id, await uow.session.get(BrandingRow, company_id))
 
 

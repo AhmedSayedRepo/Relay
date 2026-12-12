@@ -8,7 +8,9 @@ import { branchName, useBranches } from "./branches";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
 import { formatMessage, useI18n } from "./i18n";
-import { useRole } from "./role";
+import { isAdmin, useRole } from "./role";
+import { BrandColors, colorsOk, type Colors } from "./components/BrandColors";
+import type { Branding } from "./branding";
 
 const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 const split = (text: string) => text.split(",").map((part) => part.trim().toLowerCase()).filter(Boolean);
@@ -81,9 +83,35 @@ export function EmailSettingsPage({ token }: { token: string }) {
     <ReportScheduleCard token={token} />
     {/* Branches under the mail settings, so the two columns stay even. */}
     <BranchesCard token={token} /></div>
-    <div className="settings-side"><SubscriptionCard token={token} /><BankAccountsCard token={token} /><RecipientCard token={token} />
+    <div className="settings-side"><SubscriptionCard token={token} /><ColorsCard token={token} /><BankAccountsCard token={token} /><RecipientCard token={token} />
     <ShiftCloseCard token={token} /></div></div>
   </section>;
+}
+
+/** The company's portal colours, set by its admin (the platform owner can too). */
+function ColorsCard({ token }: { token: string }) {
+  const { locale, messages: m } = useI18n(); const c = m.brandColors; const access = useRole();
+  const { data } = useApi<Branding>("/branding", token);
+  const [changed, setChanged] = useState<Colors | null>(null); const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  if (!isAdmin(access) || !data) return null;
+  const value = changed ?? { color: data.color, accent: data.accent ?? null, text: data.text_color ?? null };
+  const company = access.companies?.find((item) => item.id === access.company);
+  const name = company ? (locale === "ar" ? company.name_ar || company.name : company.name) : m.common.appName;
+  async function save() {
+    setBusy(true); setNotice(null);
+    try {
+      await api("/settings/colors", token, { method: "PUT", body: JSON.stringify({ color: value.color, accent: value.accent, text_color: value.text }) });
+      setNotice({ text: c.saved, error: false });
+      // The whole portal takes the new colours at once.
+      window.dispatchEvent(new Event("relay:look"));
+    } catch { setNotice({ text: c.failed, error: true }); } finally { setBusy(false); }
+  }
+  return <div className="panel branding-panel colors-card"><h2>{c.title}</h2><p className="hint">{c.hint}</p>
+    <BrandColors value={value} disabled={busy} logo={access.logo} name={name} onChange={(next) => { setChanged(next); setNotice(null); }} />
+    {notice && <p className={"status" + (notice.error ? " error" : "")} role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+    <div className="form-actions"><button type="button" disabled={busy || !changed || !colorsOk(value)} onClick={() => void save()}>{c.save}</button></div>
+  </div>;
 }
 
 type Recipient = { name: string; phone: string | null };
