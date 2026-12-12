@@ -87,14 +87,26 @@ class JwtTokens:
             str(claims["pwd"]), password_fingerprint(password_hash)
         )
 
+    @property
+    def longest_session(self) -> timedelta:
+        """No session cookie outlives this from its last renewal."""
+        return max(REMEMBER_LIFETIME, self.session_lifetime)
+
     def issue_session(
-        self, user_id: UUID, fingerprint: str, remember: bool = False
+        self,
+        user_id: UUID,
+        fingerprint: str,
+        remember: bool = False,
+        sid: UUID | None = None,
     ) -> str:
         """Long-lived portal session for the httpOnly cookie. ``fingerprint``
-        changes with the password, so a new password ends old sessions."""
+        changes with the password, so a new password ends old sessions;
+        ``sid`` names the sign-in every renewal carries on, so signing out
+        ends all its cookies."""
         now = datetime.now(UTC)
         return jwt.encode(
             {
+                "sid": str(sid or uuid4()),
                 "sub": str(user_id),
                 "iat": now,
                 "nbf": now,
@@ -111,6 +123,12 @@ class JwtTokens:
         )
 
     def session_subject(self, token: str) -> tuple[UUID, str, bool]:
+        user_id, fingerprint, remember, _ = self.session_claims(token)
+        return user_id, fingerprint, remember
+
+    def session_claims(self, token: str) -> tuple[UUID, str, bool, UUID]:
+        """(user, password fingerprint, remember me, sign-in id). A cookie
+        from before sign-in ids takes its own token id as one."""
         try:
             claims = jwt.decode(
                 token,
@@ -118,11 +136,16 @@ class JwtTokens:
                 algorithms=[self.algorithm],
                 issuer=self.issuer,
                 audience=self.audience,
-                options={"require": ["sub", "exp", "token_type", "pwd"]},
+                options={"require": ["sub", "exp", "token_type", "pwd", "jti"]},
             )
             if claims["token_type"] != "session":
                 raise ValueError("Wrong token type")
-            return UUID(claims["sub"]), str(claims["pwd"]), claims.get("rem") is True
+            return (
+                UUID(claims["sub"]),
+                str(claims["pwd"]),
+                claims.get("rem") is True,
+                UUID(str(claims.get("sid") or claims["jti"])),
+            )
         except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):
             raise AuthenticationFailed("Session expired.") from None
 

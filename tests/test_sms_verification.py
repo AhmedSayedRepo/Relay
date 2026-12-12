@@ -266,3 +266,42 @@ async def test_cross_device_verification_flow(client, auth_headers, app):
         f"/api/v1/receipts/{uuid4()}/sms-verification", headers=auth_headers
     )
     assert unknown.status_code == 404
+
+
+async def test_a_phone_with_no_sms_link_is_never_its_own_witness():
+    """With no SMS phone linked, any company SMS phone may vouch for a
+    receipt, but never the receipt's own phone."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from zoneinfo import ZoneInfo
+
+    from relay.application.sms_verification import SmsVerificationService
+
+    own, other = uuid4(), uuid4()
+    asked = []
+
+    class Repo:
+        async def sms_sources(self, device_id):
+            return []
+
+        async def sms_devices(self):
+            return [own, other]
+
+        async def held_events(self, except_candidate=None):
+            return set()
+
+        async def sms_events(self, sources, start, end):
+            asked.append(set(sources))
+            return []
+
+    service = SmsVerificationService(
+        SimpleNamespace(sms_verification=Repo()),
+        zone=ZoneInfo("Africa/Cairo"),
+        window=WINDOW,
+        lookback_days=3,
+    )
+    when = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    await service.free_amounts(own, uuid4(), when)
+    await service.match_by_day(own, uuid4(), "100.00", "EGP", when)
+    assert asked == [{other}, {other}]

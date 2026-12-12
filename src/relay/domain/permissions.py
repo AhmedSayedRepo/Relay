@@ -88,12 +88,14 @@ WRITE_RULES: tuple[tuple[str, str, str], ...] = (
     ("PUT", "/api/v1/settings/recipient", "action.email_settings"),
     ("PUT", "/api/v1/settings/report-schedule", "action.email_settings"),
 )
-# Reads behind a page permission: raw SMS bodies, accounts, email settings.
+# Reads behind a page permission: raw SMS bodies, accounts, email settings,
+# the phones page.
 READ_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/bank-sms", "page.bank_sms"),
     ("/api/v1/users", "page.users"),
     ("/api/v1/settings", "page.email_settings"),
     ("/api/v1/audit-trail", "page.audit"),
+    ("/api/v1/devices", "page.devices"),
 )
 # Reads only an admin may make: raw events and training data.
 ADMIN_READ_PREFIXES = ("/api/v1/events", "/api/v1/training")

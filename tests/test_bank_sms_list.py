@@ -134,3 +134,29 @@ def test_daily_report_is_readable():
 async def test_daily_report_waits_for_the_last_hour(app):
     early = datetime(2026, 11, 12, 10, 0, tzinfo=CAIRO)
     assert await send_daily_report(app.state.settings, now=early) is False
+
+
+async def test_the_daily_report_command_sends_one_report_per_company(app, monkeypatch):
+    from uuid import uuid4
+
+    from relay.infrastructure import daily_report
+    from relay.infrastructure.tenancy import (
+        DEFAULT_TENANT_ID,
+        TenantRow,
+        ensure_default_tenant,
+    )
+
+    other = uuid4()
+    async with app.state.database.session() as session:
+        await ensure_default_tenant(session)
+        session.add(TenantRow(id=other, name="Other", slug="other-daily"))
+        await session.commit()
+    seen = []
+
+    async def fake(settings, day, window, shift=None, **kwargs):
+        seen.append(kwargs.get("company"))
+        return True
+
+    monkeypatch.setattr(daily_report, "send_window_report", fake)
+    assert await send_daily_report(app.state.settings, force=True) is True
+    assert set(seen) == {DEFAULT_TENANT_ID, other} and None not in seen

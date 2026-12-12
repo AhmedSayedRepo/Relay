@@ -155,3 +155,34 @@ async def test_email_reset_link_flow(
     finally:
         app.state.settings = settings
         app.state.mailer = None
+
+
+async def test_signing_out_ends_every_copy_of_the_session_cookie(
+    client: AsyncClient, admin: User
+) -> None:
+    signed_in = await client.post(
+        "/api/v1/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
+    )
+    copy = {"Cookie": f"relay_session={signed_in.cookies.get('relay_session')}"}
+    client.cookies.clear()
+    # The browser renews its cookie; a copy taken earlier still works so far.
+    renewed = await client.post("/api/v1/auth/session", headers=copy)
+    assert renewed.status_code == 200
+    current = {"Cookie": f"relay_session={renewed.cookies.get('relay_session')}"}
+    client.cookies.clear()
+    assert (
+        await client.post("/api/v1/auth/logout", headers=current)
+    ).status_code == 204
+    client.cookies.clear()
+    # Signed out: neither the renewed cookie nor the earlier copy works.
+    assert (
+        await client.post("/api/v1/auth/session", headers=current)
+    ).status_code == 401
+    assert (await client.post("/api/v1/auth/session", headers=copy)).status_code == 401
+    # Signing in again starts a new session.
+    again = await client.post(
+        "/api/v1/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
+    )
+    fresh = {"Cookie": f"relay_session={again.cookies.get('relay_session')}"}
+    client.cookies.clear()
+    assert (await client.post("/api/v1/auth/session", headers=fresh)).status_code == 200

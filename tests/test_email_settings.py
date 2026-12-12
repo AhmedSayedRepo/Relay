@@ -129,3 +129,48 @@ async def test_each_company_has_its_own_settings(app: Any) -> None:
     async with database.session() as session:
         assert (await load_row(session)).sender_email == "main@example.com"
         assert await recipient(session) == ("Ahmed", "0100")
+
+
+async def test_another_companys_reports_never_go_to_the_server_mailbox(
+    app: Any,
+) -> None:
+    from uuid import uuid4
+
+    from relay.infrastructure.email_settings import mail_config, save
+    from relay.infrastructure.tenancy import (
+        DEFAULT_TENANT_ID,
+        TenantRow,
+        ensure_default_tenant,
+    )
+
+    database = app.state.database
+    settings = app.state.settings.model_copy(
+        update={
+            "smtp_host": "smtp.example.com",
+            "smtp_from": "relay@example.com",
+            "daily_report_email": "owner@example.com",
+        }
+    )
+    other = uuid4()
+    async with database.session() as session:
+        await ensure_default_tenant(session)
+        session.add(TenantRow(id=other, name="Other", slug="other-mailbox"))
+        await session.commit()
+    async with database.session(DEFAULT_TENANT_ID) as session:
+        main = await mail_config(session, settings)
+        assert main is not None and main.report_email == "owner@example.com"
+    async with database.session(other) as session:
+        # No settings of its own: the server's account may send, to no one.
+        fallback = await mail_config(session, settings)
+        assert fallback is not None and fallback.report_email is None
+        await save(
+            session,
+            settings,
+            sender_name="Other",
+            sender_email="other@example.com",
+            password="other-pass",
+            report_email=None,
+            actor_id=uuid4(),
+        )
+        own = await mail_config(session, settings)
+        assert own is not None and own.report_email is None

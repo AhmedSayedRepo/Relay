@@ -367,3 +367,53 @@ async def test_admin_event_filters_are_bounded_and_require_ordered_aware_times(
     assert (
         await client.get("/api/v1/events?limit=101", headers=auth_headers)
     ).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_one_bad_item_does_not_lose_the_rest_of_the_batch(
+    client: AsyncClient, auth_headers: dict[str, str]
+) -> None:
+    _, bundle = await provision(client, auth_headers, f"bad-items-{uuid4()}")
+    good = event(bundle["installation_id"])
+    lone_surrogate = event(bundle["installation_id"], body="A notice \ud800")
+    far_past = {
+        **event(bundle["installation_id"]),
+        "occurred_at": "0001-01-01T00:00:00+05:00",
+    }
+    import json
+
+    body = json.dumps({"events": [good, lone_surrogate, far_past]})
+    response = await client.post(
+        "/api/v1/device/events/batch",
+        headers=headers(bundle) | {"Content-Type": "application/json"},
+        content=body.encode("utf-8", "surrogatepass"),
+    )
+    assert response.status_code == 200, response.text
+    results = response.json()["results"]
+    assert results[0]["status"] == "accepted"
+    assert [item["status"] for item in results[1:]] == ["rejected", "rejected"]
+
+
+@pytest.mark.asyncio
+async def test_another_phones_sms_does_not_hide_a_caught_up_one(
+    client: AsyncClient, auth_headers: dict[str, str]
+) -> None:
+    from uuid import NAMESPACE_URL, uuid3
+
+    _, first = await provision(client, auth_headers, f"phone-a-{uuid4()}")
+    _, second = await provision(client, auth_headers, f"phone-b-{uuid4()}")
+    live = event(first["installation_id"])
+    caught_up = event(
+        second["installation_id"], event_id=str(uuid3(NAMESPACE_URL, "sms-b"))
+    )
+    caught_up["occurred_at"] = live["occurred_at"]
+    one = await client.post(
+        "/api/v1/device/events/batch", headers=headers(first), json={"events": [live]}
+    )
+    assert one.json()["results"][0]["status"] == "accepted"
+    other = await client.post(
+        "/api/v1/device/events/batch",
+        headers=headers(second),
+        json={"events": [caught_up]},
+    )
+    assert other.json()["results"][0]["status"] == "accepted"

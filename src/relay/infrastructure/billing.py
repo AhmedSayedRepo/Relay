@@ -199,10 +199,12 @@ _WORD = {"devices": "phones", "branches": "branches", "users": "users"}
 
 
 async def check_limit(session: AsyncSession, company: UUID | None, kind: str) -> None:
-    """Refuse one more phone, branch or user past the company's plan."""
+    """Refuse one more phone, branch or user past the company's plan. The
+    company row stays locked until the caller commits, so two requests at
+    once cannot both take the last place."""
     if company is None:
         return
-    row = await session.get(TenantRow, company)
+    row = await session.get(TenantRow, company, with_for_update=True)
     plan = await session.get(PlanRow, row.plan_id) if row and row.plan_id else None
     most = getattr(plan, f"max_{kind}") if plan else None
     if most is None:

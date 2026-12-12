@@ -93,7 +93,7 @@ class EventService:
                 # reinstall) is not stored twice. Live SMS are never skipped:
                 # two equal payments can bring two equal SMS.
                 if value.event_id.version == 3 and await self.uow.events.same_sms_seen(
-                    value.occurred_at, value.sender, value.body
+                    device_id, value.occurred_at, value.sender, value.body
                 ):
                     counts["duplicate"] += 1
                     results.append(ItemResult(supplied_id, "duplicate"))

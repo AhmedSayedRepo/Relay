@@ -50,6 +50,19 @@ class UserRow(Base):
     )
 
 
+class RevokedSessionRow(Base):
+    """A signed-out portal session: the cookie family (``sid``) is refused
+    until every cookie it could have had expires, so a copy of the cookie
+    taken before the sign-out does not keep working."""
+
+    __tablename__ = "revoked_sessions"
+
+    sid: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
 class BankAccountRow(TenantScoped, Base):
     """A company's bank account. Its bank SMS phones' messages confirm the
     receipts of every branch, or only of the branches listed for it."""

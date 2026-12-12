@@ -46,8 +46,9 @@ from relay.infrastructure.tenancy import (
 )
 
 # The platform owner's email, as SHA-256 (the address is not written in this
-# public repository): that account is the platform owner even when it is
-# created after migration 0028 set users.platform_admin.
+# public repository). Only the operator's `create-admin` command on the
+# server uses it, to flag the owner's account when it makes it (migrations
+# 0028 and 0036 flagged the existing one).
 OWNER_EMAIL_SHA256 = "65af9b9913a360ffb2c8b9232468e2ea739e22dd788e958078fd867a3b7df44a"
 
 INVITE_DAYS = 7
@@ -116,13 +117,17 @@ class PlatformEmailRow(Base):
 
 
 def is_platform_owner(user: Any) -> bool:
-    """users.platform_admin, or the owner's email (any letter case)."""
+    """users.platform_admin only. An email match is not enough: anyone who
+    can make an account could otherwise make one with the owner's email."""
     if user is None or getattr(user, "deleted_at", None) is not None:
         return False
-    if user.platform_admin:
-        return True
-    email = str(user.email).strip().lower().encode("utf-8")
-    return hashlib.sha256(email).hexdigest() == OWNER_EMAIL_SHA256
+    return bool(user.platform_admin)
+
+
+def owners_email(email: str) -> bool:
+    """Whether this is the platform owner's email (any letter case)."""
+    digest = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
+    return digest == OWNER_EMAIL_SHA256
 
 
 def _hash(token: str) -> str:

@@ -321,6 +321,8 @@ def workbook(items: Iterable[dict[str, Any]], zone: Any) -> bytes:
     """The trail as an Excel sheet (local times)."""
     from openpyxl import Workbook
 
+    from relay.infrastructure.excel_export import spreadsheet_text
+
     book = Workbook()
     sheet = book.active
     assert sheet is not None
@@ -334,16 +336,24 @@ def workbook(items: Iterable[dict[str, Any]], zone: Any) -> bytes:
         sheet.append(
             (
                 at.strftime("%Y-%m-%d %H:%M"),
-                LABELS.get(item["action"], item["action"]),
-                "Automatic" if item["automatic"] else (item["actor"] or ""),
-                why,
+                # Names and reasons come from receipts and people: never
+                # let a cell start a formula in the reader's Excel.
+                spreadsheet_text(LABELS.get(item["action"], item["action"])),
                 (
-                    (f"{item['amount']} {item['currency'] or ''}".strip())
+                    "Automatic"
+                    if item["automatic"]
+                    else spreadsheet_text(item["actor"] or "")
+                ),
+                spreadsheet_text(why),
+                (
+                    spreadsheet_text(
+                        f"{item['amount']} {item['currency'] or ''}".strip()
+                    )
                     if item["amount"]
                     else ""
                 ),
-                item["sender"] or "",
-                item["candidate_id"],
+                spreadsheet_text(item["sender"] or ""),
+                str(item["candidate_id"]),
             )
         )
     for column, width in zip("ABCDEFG", (18, 22, 28, 44, 16, 28, 38), strict=True):
