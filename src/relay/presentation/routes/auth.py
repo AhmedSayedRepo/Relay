@@ -41,6 +41,7 @@ from relay.presentation.schemas import (
     UserResponse,
 )
 from relay.presentation.throttle import LoginThrottle
+from relay.presentation.trusted_device import remember_device, trusted_device
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -149,7 +150,8 @@ async def login(
 ) -> TokenResponse:
     throttle = cast(LoginThrottle, request.app.state.login_throttle)
     email, client = str(body.email), _client(request)
-    wait = throttle.retry_after(email, client)
+    device = trusted_device(request, email)
+    wait = throttle.retry_after(email, client, device)
     if wait:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -159,9 +161,10 @@ async def login(
     try:
         token = await service.login(email, body.password.get_secret_value())
     except AuthenticationFailed:
-        throttle.failed(email, client)
+        throttle.failed(email, client, device)
         raise
-    throttle.succeeded(email, client)
+    throttle.succeeded(email, client, device)
+    remember_device(request, response, email)
     user = await service.uow.users.get_by_email(str(body.email).strip().lower())
     if user is not None:
         _set_session(request, response, user.id, user.password_hash, body.remember)
@@ -279,11 +282,24 @@ async def change_password(
     request: Request,
     auth: Annotated[AuthService, Depends(auth_service)],
 ) -> Response:
-    await service.change_password(
-        user,
-        body.current_password.get_secret_value(),
-        body.new_password.get_secret_value(),
-    )
+    # Someone holding a stolen token must not guess the password here freely.
+    throttle = cast(LoginThrottle, request.app.state.login_throttle)
+    wait = throttle.password_check_wait(str(user.id))
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many wrong passwords. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+    try:
+        await service.change_password(
+            user,
+            body.current_password.get_secret_value(),
+            body.new_password.get_secret_value(),
+        )
+    except AuthenticationFailed:
+        throttle.password_check_failed(str(user.id))
+        raise
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     # Other sessions end with the old password; this one carries on.
     fresh = await auth.uow.users.get(user.id)
