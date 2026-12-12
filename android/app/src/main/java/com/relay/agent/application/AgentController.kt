@@ -198,6 +198,11 @@ class AgentController(
         val queue = outbox ?: return@withLock SyncOutcome.SUCCESS
         val stored = store.read()
         var credentials = stored.credentials ?: return@withLock requireEnrollment()
+        if (!stored.localSmsConsent) {
+            queue.discardAll() // consent withdrawn: never upload what is left
+            publish(stored)
+            return@withLock SyncOutcome.SUCCESS
+        }
         val available = queue.batch(20)
         if (available.isEmpty()) {
             publish(stored)
@@ -288,9 +293,17 @@ class AgentController(
 
     suspend fun setLocalSmsConsent(value: Boolean) = mutex.withLock {
         store.localSmsConsent(value)
+        // Withdrawn consent covers what is still waiting: nothing captured
+        // before it leaves the phone afterwards.
+        if (!value) outbox?.discardAll()
         publish(
             store.read(),
-            message = if (value) "Local SMS consent enabled." else "Local SMS consent disabled."
+            message =
+            if (value) {
+                "Local SMS consent enabled."
+            } else {
+                "Local SMS consent disabled and queued messages removed."
+            }
         )
     }
 

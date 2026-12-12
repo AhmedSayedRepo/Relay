@@ -161,6 +161,20 @@ class EventUploaderTest {
         assertEquals(10, outbox.entries.size)
     }
 
+    @Test
+    fun withdrawnConsentDropsQueuedMessagesInsteadOfUploadingThem() = runTest {
+        val store = UploadStore()
+        val api = UploadApi()
+        val outbox = MemoryOutbox(listOf(event(1), event(2)))
+        val controller = controller(store, api, outbox)
+        controller.setLocalSmsConsent(false)
+        assertEquals(0, outbox.entries.size)
+        outbox.enqueue(event(3)) // e.g. caught just before the switch
+        assertEquals(SyncOutcome.SUCCESS, controller.upload())
+        assertEquals(0, outbox.entries.size)
+        assertEquals(0, api.submittedIds.size)
+    }
+
     private fun controller(store: UploadStore, api: UploadApi, outbox: MemoryOutbox) =
         AgentController(
             store,
@@ -196,7 +210,7 @@ private fun credentials(access: String = "old-access", refresh: String = "old-re
     )
 
 private class UploadStore : AgentStore {
-    var state = StoredState("installation", credentials())
+    var state = StoredState("installation", credentials(), localSmsConsent = true)
     val savedCredentials = mutableListOf<Credentials>()
 
     override suspend fun read(): StoredState = state

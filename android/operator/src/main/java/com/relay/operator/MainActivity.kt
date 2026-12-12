@@ -207,10 +207,20 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    private fun port(uri: Uri): Int = when {
+        uri.port != -1 -> uri.port
+        uri.scheme == "https" -> 443
+        else -> 80
+    }
+
+    private fun sameOrigin(a: Uri, b: Uri): Boolean =
+        a.scheme == b.scheme && a.host == b.host && port(a) == port(b)
+
     private inner class PortalClient : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
-            if (url.scheme == portal.scheme && url.host == portal.host) return false
+            // The whole origin, port too: the bridges are only for the portal.
+            if (sameOrigin(url, portal)) return false
             // Anything else (help links, mail) opens outside the app.
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, url))
