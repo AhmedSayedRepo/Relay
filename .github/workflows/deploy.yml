@@ -24,6 +24,9 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/relay
           chmod 600 ~/.ssh/relay
-          ssh -i ~/.ssh/relay -o StrictHostKeyChecking=accept-new \
+          # The server's own key (ssh-keyscan on the server): a machine that
+          # pretends to be it never gets the commands.
+          printf '%s\n' "$HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICD9gMegSKU+LBVlczQsbNYipV0tXU2wWaizXf7yX7kV" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/relay -o StrictHostKeyChecking=yes \
             -o ServerAliveInterval=30 "ubuntu@$HOST" \
             'cd ~/Relay && sudo git pull && sudo ./deploy/backup.sh --db-only && sudo ./deploy/update.sh && sudo ./deploy/dc.sh ps && sudo ./deploy/dc.sh exec -T backend python -m alembic current'

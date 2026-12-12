@@ -6,6 +6,7 @@ import com.relay.agent.domain.CollectionOutcome
 import com.relay.agent.domain.EventOutbox
 import com.relay.agent.domain.GenericEvent
 import com.relay.agent.domain.IncomingSms
+import com.relay.agent.domain.OneTimeCodes
 import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -64,6 +65,11 @@ class SmsCollector(
         if (!valid(message)) {
             log("sms.invalid")
             return CollectionOutcome.INVALID
+        }
+        // A one-time code never leaves the phone, whatever the rules say.
+        if (OneTimeCodes.inText(message.body)) {
+            log("sms.code_skipped")
+            return CollectionOutcome.FILTERED
         }
         val ruleId = fixedRule
             ?: configuration.sms.rules.firstOrNull { it.matches(message.sender, message.body) }?.id

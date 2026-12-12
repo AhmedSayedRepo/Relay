@@ -39,8 +39,11 @@ class UserAdminService:
     async def create(
         self, email: str, role: Role, password: str, actor: User | None = None
     ) -> User:
-        if actor is not None and actor.role != Role.ADMIN and role == Role.ADMIN:
-            raise Conflict(ADMINS_ONLY)
+        if actor is not None and actor.role != Role.ADMIN:
+            if role == Role.ADMIN:
+                raise Conflict(ADMINS_ONLY)
+            if not granted(role, None) <= granted(actor.role, actor.permissions):
+                raise Conflict(MORE_THAN_YOURS)
         if not MIN_PASSWORD <= len(password) <= 1024:
             raise Conflict("Password must contain 12 to 1024 characters.")
         user = User(
@@ -96,8 +99,8 @@ class UserAdminService:
             raise Conflict("You cannot delete your own account.")
         if await self.uow.users.is_platform_owner(target.id):
             raise Conflict(OWNER_ACCOUNT)
-        if actor.role != Role.ADMIN and target.role == Role.ADMIN:
-            raise Conflict(ADMINS_ONLY)
+        if actor.role != Role.ADMIN:
+            self._within_own_access(actor, target, None, None)
         if target.role == Role.ADMIN and target.is_active:
             await self._keep_an_admin()
         if await self.uow.users.other_companies(target.id):
@@ -132,6 +135,12 @@ class UserAdminService:
             raise Conflict(OWN_ACCESS)
         have = granted(actor.role, actor.permissions)
         if any(value and key not in have for key, value in clean(permissions).items()):
+            raise Conflict(MORE_THAN_YOURS)
+        if role is not None and not granted(role, target.permissions) <= have:
+            raise Conflict(MORE_THAN_YOURS)
+        # Nor take over someone with more access: their password, status
+        # and access are theirs, or an admin's, to change.
+        if not granted(target.role, target.permissions) <= have:
             raise Conflict(MORE_THAN_YOURS)
 
     async def _get(self, user_id: UUID) -> User:

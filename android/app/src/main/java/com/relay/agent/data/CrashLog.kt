@@ -9,14 +9,12 @@ import kotlinx.serialization.json.put
 
 /**
  * Remembers the last time the app crashed and where, so the next health
- * report tells Relay why the app closed. Only the error type, its first
- * words and the code lines: no receipts, SMS or personal data.
+ * report tells Relay why the app closed. Only the error type and the code
+ * lines: never the error's message, which can echo an SMS, a name or a number.
  */
 object CrashLog {
     private const val PREFS = "relay_crash"
     private const val MAX_FRAMES = 6
-    private val DIGITS = Regex("\\d")
-    private val NOT_PLAIN_ENGLISH = Regex("[^\\x20-\\x7E]+")
 
     fun install(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -52,11 +50,6 @@ object CrashLog {
             .joinToString(" < ") { frame ->
                 "${frame.className.substringAfterLast('.')}.${frame.methodName}:${frame.lineNumber}"
             }
-        // An error message can echo what was being read: digits (amounts,
-        // phone and account numbers) and non-English text (an SMS) are masked.
-        val message = root.message.orEmpty().take(120)
-            .replace(DIGITS, "#")
-            .replace(NOT_PLAIN_ENGLISH, "…")
-        return "${root.javaClass.simpleName}: $message | $frames".take(500)
+        return "${root.javaClass.simpleName} | $frames".take(500)
     }
 }

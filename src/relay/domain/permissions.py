@@ -97,6 +97,9 @@ READ_RULES: tuple[tuple[str, str], ...] = (
     ("/api/v1/audit-trail", "page.audit"),
     ("/api/v1/devices", "page.devices"),
 )
+# A receipt's candidate bank SMS (amounts and times of that day's free SMS).
+UNUSED_SMS_SUFFIX = "/unused-sms"
+UNUSED_SMS_READERS = frozenset({"action.review", "action.bring_back"})
 # Reads only an admin may make: raw events and training data.
 ADMIN_READ_PREFIXES = ("/api/v1/events", "/api/v1/training")
 ADMIN_READ_SUFFIXES = ("/training-consent",)
@@ -145,6 +148,10 @@ def allowed(
     if verb in READ_METHODS:
         if path.startswith(ADMIN_READ_PREFIXES) or path.endswith(ADMIN_READ_SUFFIXES):
             return False
+        if path.endswith(UNUSED_SMS_SUFFIX):
+            # The day's free bank SMS: for those who match or bring back a
+            # receipt with them, not for every reader.
+            return bool(UNUSED_SMS_READERS & have)
         for prefix, key in READ_RULES:
             if path.startswith(prefix):
                 return key in have

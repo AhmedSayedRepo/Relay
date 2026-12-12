@@ -58,6 +58,11 @@ class ImageUploader(
         val state = store.read()
         var credentials = state.credentials ?: return SyncOutcome.ENROLLMENT_REQUIRED
         val image = outbox.next() ?: return SyncOutcome.SUCCESS
+        // Consent withdrawn while this run waited: nothing queued leaves the phone.
+        if (!state.localImageConsent) {
+            outbox.discardAll()
+            return SyncOutcome.SUCCESS
+        }
         if (image.installationId != state.installationId) {
             outbox.remove(image.uploadId)
             store.imageUploadStatus(null, "installation_changed")

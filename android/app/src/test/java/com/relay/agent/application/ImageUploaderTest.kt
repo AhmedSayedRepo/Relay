@@ -49,6 +49,19 @@ class ImageUploaderTest {
     }
 
     @Test
+    fun withdrawnConsentDiscardsTheQueueWithoutSending() = runTest {
+        val store = ImageUploadStore().apply { consent = false }
+        val outbox = ImageUploadOutbox(image())
+        val api = ImageUploadApi()
+        val uploader = ImageUploader(store, api, outbox, now = { "now" }, log = {})
+
+        assertEquals(SyncOutcome.SUCCESS, uploader.upload())
+        assertNull(outbox.value)
+        assertTrue(api.initializeTokens.isEmpty())
+        assertTrue(api.chunkOffsets.isEmpty())
+    }
+
+    @Test
     fun unauthorizedInitializationRenewsOnceAndFinalizedDedupeClearsQueue() = runTest {
         val store = ImageUploadStore()
         val outbox = ImageUploadOutbox(image())
@@ -183,8 +196,10 @@ private class ImageUploadStore : AgentStore {
     val savedCredentials = mutableListOf<Credentials>()
     var lastSuccess: String? = null
     var lastError: String? = null
+    var consent = true
 
-    override suspend fun read() = StoredState("installation", currentCredentials)
+    override suspend fun read() =
+        StoredState("installation", currentCredentials, localImageConsent = consent)
 
     override suspend fun credentials(value: Credentials?) {
         currentCredentials = value

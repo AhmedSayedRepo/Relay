@@ -401,3 +401,19 @@ async def test_image_configuration_requires_safe_declarative_sources_and_rules(
         json={"expected_version": 1, "schema_version": 1, "settings": settings},
     )
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_out_of_range_upload_times_are_refused_cleanly(
+    client: AsyncClient, auth_headers: dict[str, str]
+) -> None:
+    _, bundle = await provision(client, auth_headers, "time-range")
+    data = png()
+    for changes in (
+        {"occurred_at": "0001-01-01T00:00:00+05:00"},
+        {"media_at": "0001-01-01T00:00:00+05:00"},
+        {"media_at": "2999-01-01T00:00:00Z"},
+    ):
+        response = await initialize(client, bundle, request(bundle, data, **changes))
+        assert response.status_code in (400, 422), (changes, response.text)
+        assert "invalid_timestamp" in response.text or response.status_code == 422

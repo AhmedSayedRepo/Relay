@@ -101,6 +101,21 @@ class SmsCollectorTest {
     }
 
     @Test
+    fun oneTimeCodesNeverLeaveThePhoneEvenWhenARuleMatches() = runTest {
+        val outbox = RecordingOutbox()
+        val state = StoredState("installation", credentials, enabled, localSmsConsent = true)
+        val collector = collector(state, outbox, true)
+
+        for (body in listOf(
+            "Amount credited with reference 123. Your OTP is 4821",
+            "Amount received with reference 9, رمز التحقق 5521"
+        )) {
+            assertEquals(CollectionOutcome.FILTERED, collector.collect(message.copy(body = body)))
+        }
+        assertTrue(outbox.events.isEmpty())
+    }
+
+    @Test
     fun aMissedSmsCaughtUpTwiceKeepsOneEventId() = runTest {
         val outbox = RecordingOutbox()
         val state = StoredState("installation", credentials, enabled, localSmsConsent = true)

@@ -180,7 +180,8 @@ services:
   # leave the server. Only the "vl" service below talks to it.
   ocr:
     profiles: ["reader"]
-    image: ghcr.io/ggml-org/llama.cpp:server
+    # Pinned: the build the server runs today (a moved tag cannot swap it).
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:5b43086e3ba7ea5794d72904654f6cd41224a9b1c6ac0398f4940ee380d30f23
     command:
       # Which model: PaddleOCR-VL by default; GLM-OCR with
       # OCR_MODEL=ggml-org/GLM-OCR-GGUF (see docs/model-reader.md).

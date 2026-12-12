@@ -12,8 +12,8 @@ ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY requirements.lock /tmp/requirements.lock
 RUN pip install -r /tmp/requirements.lock \
-    && pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6,<3" \
-    && pip install "transformers>=4.57,<6" "peft>=0.21,<1" "huggingface_hub>=0.30,<2" \
+    && pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0" \
+    && pip install "transformers==5.24.1" "peft==0.22.0" "tokenizers==0.23.3" "safetensors==0.8.0" "huggingface_hub>=0.30,<2" \
     && python -c "from huggingface_hub import snapshot_download; snapshot_download('naver-clova-ix/donut-base', revision='a959cf33c20e09215873e338299c900f57047c61', local_dir='/opt/donut-base', allow_patterns=['*.json', '*.safetensors', '*.bin', '*.model', '*.txt'])" \
     && python -c "from huggingface_hub import snapshot_download; snapshot_download('openai/clip-vit-base-patch32', revision='3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268', local_dir='/opt/clip', allow_patterns=['*.json', '*.bin', '*.txt'])"
 
