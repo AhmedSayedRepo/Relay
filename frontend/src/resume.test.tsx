@@ -46,3 +46,15 @@ describe("opening the console when signed in last time", () => {
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
   });
 });
+
+describe("a reset or invite link on a browser that is still signed in", () => {
+  it("opens the reset form, not a blank page", async () => {
+    localStorage.setItem("relay.signedIn", "1");
+    window.location.hash = "#/reset-password?token=I75QY47z-wUHRUTAbhMLEFiK7rL3ZJU0jULJBpPuURU";
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request).endsWith("/auth/session") ? json({ access_token: "t" }) : String(request).endsWith("/auth/me") ? json({ role: "ADMIN", granted: [] }) : json({ error: { message: "not here" } }, 404));
+    renderRelay();
+    expect(await screen.findByRole("heading", { name: "Choose a new password" })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("heading", { name: "Choose a new password" })).toBeInTheDocument();
+  });
+});
