@@ -55,12 +55,14 @@ class AccountRecoveryService:
         *,
         public_url: str | None = None,
         reset_minutes: int = 15,
+        reset_html: Callable[[str, int], str] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.uow = uow
         self.passwords = passwords
         self.public_url = public_url.rstrip("/") if public_url else None
         self.reset_minutes = reset_minutes
+        self.reset_html = reset_html
         self.clock = clock
 
     async def generate_codes(self, user_id: UUID) -> list[str]:
@@ -128,7 +130,10 @@ class AccountRecoveryService:
         await self.uow.commit()
         # The token lives in the URL fragment, so it never reaches server logs.
         link = f"{self.public_url}/#/reset-password?token={secret}"
-        return OutgoingEmail(user.email, "Reset your Relay password", self._body(link))
+        html = self.reset_html(link, self.reset_minutes) if self.reset_html else None
+        return OutgoingEmail(
+            user.email, "Reset your Relay password", self._body(link), html=html
+        )
 
     async def confirm_reset(self, token: str, new_password: str) -> None:
         check_password(new_password)
@@ -150,13 +155,16 @@ class AccountRecoveryService:
     def _body(self, link: str) -> str:
         minutes = self.reset_minutes
         return (
-            "Someone asked to reset your Relay password.\n"
-            f"Open this link within {minutes} minutes to choose a new one:\n\n"
+            "أهلاً،\n\n"
+            "حد طلب يغيّر كلمة السر بتاعة حسابك على Relay. افتح الرابط ده "
+            "واختار كلمة سر جديدة:\n\n"
             f"{link}\n\n"
-            "If it wasn't you, ignore this email. Your password stays the same.\n\n"
-            "---\n\n"
-            "طلب أحدهم إعادة تعيين كلمة مرور Relay الخاصة بك.\n"
-            f"افتح هذا الرابط خلال {minutes} دقيقة لاختيار كلمة مرور جديدة:\n\n"
+            f"الرابط شغال {minutes} دقيقة، ومرة واحدة بس. لو مش انت اللي طلبت، "
+            "تجاهل الإيميل ده وكلمة السر هتفضل زي ما هي.\n\n"
+            "Hello,\n\n"
+            "Someone asked to reset the password of your Relay account. Open this "
+            "link to choose a new one:\n\n"
             f"{link}\n\n"
-            "إذا لم تكن أنت، تجاهل هذه الرسالة وستبقى كلمة المرور كما هي.\n"
+            f"The link works for {minutes} minutes, once. If it wasn't you, "
+            "ignore this email and your password stays the same.\n"
         )

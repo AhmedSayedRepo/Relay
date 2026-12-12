@@ -23,6 +23,7 @@ from relay.infrastructure.email_settings import env_config
 from relay.infrastructure.mailer import SmtpMailer, send_quietly
 from relay.infrastructure.platform import platform_mail
 from relay.infrastructure.repositories import SqlUnitOfWork
+from relay.infrastructure.reset_email import reset_email_html
 from relay.infrastructure.security import (
     REMEMBER_LIFETIME,
     Argon2Passwords,
@@ -75,6 +76,7 @@ async def recovery_service(
         cast(Argon2Passwords, request.app.state.passwords),
         public_url=settings.operator_public_url if ready else None,
         reset_minutes=settings.password_reset_minutes,
+        reset_html=reset_email_html,
     )
 
 
