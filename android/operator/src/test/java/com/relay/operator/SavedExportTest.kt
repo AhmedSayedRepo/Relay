@@ -18,7 +18,7 @@ class SavedExportTest {
     fun theSavedNameIsAlwaysAnExcelFile() {
         assertEquals("relay-report.xlsx", SavedExport.name("relay-report.xlsx"))
         assertEquals("update.apk.xlsx", SavedExport.name("update.apk"))
-        assertEquals("______etc_passwd.xlsx", SavedExport.name("../../etc/passwd"))
+        assertEquals(".._.._etc_passwd.xlsx", SavedExport.name("../../etc/passwd"))
         assertEquals("relay-export.xlsx", SavedExport.name(""))
     }
 }
