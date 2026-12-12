@@ -113,6 +113,9 @@ class BinaryObject:
     image_deleted_at: datetime | None = None
 
 
+EARLIEST_MEDIA = datetime(2000, 1, 1, tzinfo=UTC)
+
+
 def validate_image_request(value: ImageUploadRequest, now: datetime) -> None:
     for stamp in (value.occurred_at, value.captured_at, value.media_at):
         if stamp is not None and (stamp.tzinfo is None or stamp.utcoffset() is None):
@@ -136,13 +139,21 @@ def validate_image_request(value: ImageUploadRequest, now: datetime) -> None:
         or any(ord(character) < 32 for character in value.display_name)
     ):
         raise BinaryRejected("invalid_metadata")
-    occurred = value.occurred_at.astimezone(UTC)
-    captured = value.captured_at.astimezone(UTC)
+    try:  # e.g. 0001-01-01T00:00:00+05:00 cannot be put in UTC
+        occurred = value.occurred_at.astimezone(UTC)
+        captured = value.captured_at.astimezone(UTC)
+        media = value.media_at.astimezone(UTC) if value.media_at else None
+    except OverflowError:
+        raise BinaryRejected("invalid_timestamp") from None
     if (
         occurred < now - timedelta(days=31)
         or occurred > now + timedelta(minutes=5)
         or captured < occurred - timedelta(minutes=5)
         or captured > now + timedelta(minutes=5)
+        # The photo's own time: any real one, never far in the future.
+        or (
+            media is not None and not EARLIEST_MEDIA <= media <= now + timedelta(days=1)
+        )
     ):
         raise BinaryRejected("invalid_timestamp")
 

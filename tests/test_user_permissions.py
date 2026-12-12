@@ -91,3 +91,13 @@ async def test_the_phones_page_permission_guards_reading_phones(
     assert (
         await client.get("/api/v1/operations/devices", headers=as_user)
     ).status_code == 200
+
+
+def test_only_reviewers_read_a_receipts_free_bank_sms() -> None:
+    from relay.domain.permissions import allowed
+    from relay.domain.users import Role
+
+    path = "/api/v1/receipts/1b2c/unused-sms"
+    assert not allowed(Role.VIEWER, "GET", path, None)
+    assert allowed(Role.REVIEWER, "GET", path, None)
+    assert allowed(Role.VIEWER, "GET", path, {"action.bring_back": True})

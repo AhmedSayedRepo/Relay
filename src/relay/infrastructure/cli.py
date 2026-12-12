@@ -1718,12 +1718,17 @@ async def company_admin(session: Any) -> Any:
         UserRow.role == "ADMIN",
     )
     company = current_tenant(session)
-    if company is not None:
-        admins = admins.join(
-            MembershipRow,
-            (MembershipRow.user_id == UserRow.id)
-            & (MembershipRow.tenant_id == company),
-        )
+    if company is None:
+        # Run outside a company: only a single-company install has an
+        # obvious signer; with several, nobody signs and nothing is decided.
+        companies = await active_tenants(session)
+        if len(companies) != 1:
+            return None
+        company = companies[0]
+    admins = admins.join(
+        MembershipRow,
+        (MembershipRow.user_id == UserRow.id) & (MembershipRow.tenant_id == company),
+    )
     return await session.scalar(admins.order_by(UserRow.created_at).limit(1))
 
 
@@ -2839,10 +2844,14 @@ async def run(
                         ),
                         limit or 20,
                     )
-                    await auto_confirm(
+                    # Each company's receipts, signed by its own admin.
+                    await for_each_company(
                         database,
-                        FilesystemObjectStorage(settings.object_storage_root),
-                        settings,
+                        lambda: auto_confirm(
+                            database,
+                            FilesystemObjectStorage(settings.object_storage_root),
+                            settings,
+                        ),
                     )
             elif command == "prefill-suggestions" and prefill is not None:
                 await prefill_suggestions(uow, prefill)
@@ -3087,7 +3096,10 @@ def main() -> int:
         async def queue() -> int:
             database = Database(settings)
             try:
-                return await rescue_hidden(database, settings, args.day)
+                counts = await for_each_company(
+                    database, lambda: rescue_hidden(database, settings, args.day)
+                )
+                return sum(counts)
             finally:
                 await database.close()
 

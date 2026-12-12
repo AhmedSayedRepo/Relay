@@ -2089,3 +2089,18 @@ async def test_automatic_decisions_are_signed_by_an_admin_of_the_same_company(
         assert await company_admin(session) == admin.id
     async with app.state.database.session(other) as session:
         assert await company_admin(session) == theirs.id
+
+
+async def test_with_several_companies_a_run_outside_one_signs_nothing(
+    app, auth_headers
+):
+    from uuid import uuid4
+
+    from relay.infrastructure.cli import company_admin
+    from relay.infrastructure.tenancy import TenantRow
+
+    async with app.state.database.session() as session:
+        assert await company_admin(session) is not None  # one company: its admin
+        session.add(TenantRow(id=uuid4(), name="Second", slug="second"))
+        await session.flush()
+        assert await company_admin(session) is None
