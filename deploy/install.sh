@@ -37,6 +37,7 @@ else
   hosts="\"$domain\""
   [ -n "$portal" ] && hosts="$hosts,\"$portal\""
   public_url="https://${portal:-$domain}/operator"
+  umask 077  # .env holds the database password and signing secrets
   sed -e "s|^APP_ENV=.*|APP_ENV=production|" \
       -e "s|^POSTGRES_PASSWORD=$|POSTGRES_PASSWORD=$db_password|" \
       -e "s|^DATABASE_URL=$|DATABASE_URL=postgresql+asyncpg://relay:$db_password@db:5432/relay|" \
@@ -48,6 +49,7 @@ else
   printf '\n# Cloud server\nRELAY_DOMAIN=%s\n' "$domain" >> .env
   chmod 600 .env
   chown "$owner" .env
+  umask 022
 fi
 
 echo "==> Building and starting Relay (this takes a few minutes the first time)"
