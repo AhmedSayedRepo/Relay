@@ -12,18 +12,19 @@ class CrashLogTest {
             StackTraceElement("com.relay.agent.data.SafTreeImageSource", "recent", "S.kt", 55)
         )
         val text = CrashLog.describe(RuntimeException("wrapper", cause))
-        assertTrue(text.startsWith("IllegalStateException: folder gone"))
+        assertTrue(text.startsWith("IllegalStateException | "))
         assertTrue(text.contains("SafTreeImageSource.recent:55"))
         assertTrue(!text.contains("ContentResolver"))
     }
 
     @Test
-    fun masksNumbersAndMessageTextInTheErrorMessage() {
+    fun neverKeepsTheErrorMessage() {
         val text = CrashLog.describe(
-            IllegalArgumentException("Bad SMS تم استلام 1500 جنيه from 01012345678")
+            IllegalArgumentException("Bad SMS from Ahmed Ali تم استلام 1500 جنيه 01012345678")
         )
-        assertTrue(text.startsWith("IllegalArgumentException: Bad SMS"))
-        assertTrue(!text.contains("1500") && !text.contains("01012345678"))
-        assertTrue(!text.contains("جنيه"))
+        assertTrue(text.startsWith("IllegalArgumentException"))
+        for (part in listOf("Bad SMS", "Ahmed", "1500", "01012345678", "جنيه")) {
+            assertTrue(part, !text.contains(part))
+        }
     }
 }
