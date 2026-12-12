@@ -233,3 +233,53 @@ def test_the_email_logo_comes_from_the_server_not_the_portal():
     assert site_root("https://relay.example/operator") == "https://relay.example"
     assert site_root("https://relay.example/operator/") == "https://relay.example"
     assert site_root(None) == ""
+
+
+async def test_turning_a_branch_or_phone_back_on_counts_against_the_plan(
+    app, client, auth_headers
+):
+    outbox = await _owner(app)
+    company, owner = await _company_with_owner(
+        client, auth_headers, outbox, "Back On", "boss@backon.eg"
+    )
+    plan = await client.post(
+        "/api/v1/platform/plans",
+        headers=auth_headers,
+        json={"name": "Two", "price": 100, "max_devices": 1, "max_branches": 2},
+    )
+    await client.put(
+        f"/api/v1/platform/companies/{company}/plan",
+        headers=auth_headers,
+        json={"plan_id": plan.json()["id"]},
+    )
+    second = await client.post(
+        "/api/v1/branches", headers=owner, json={"name": "Second"}
+    )
+    assert second.status_code == 201, second.text
+    path = f"/api/v1/branches/{second.json()['id']}"
+    off = await client.patch(path, headers=owner, json={"active": False})
+    assert off.status_code == 200, off.text
+    third = await client.post("/api/v1/branches", headers=owner, json={"name": "Third"})
+    assert third.status_code == 201, third.text
+    back = await client.patch(path, headers=owner, json={"active": True})
+    assert back.status_code == 402 and "allows 2 branches" in back.text
+
+    phone = {"platform": "android"}
+    till = await client.post(
+        "/api/v1/devices",
+        headers=owner,
+        json=phone | {"name": "Till", "external_device_id": "backon-1"},
+    )
+    assert till.status_code == 201, till.text
+    till_path = f"/api/v1/devices/{till.json()['id']}"
+    assert (
+        await client.patch(till_path, headers=owner, json={"status": "DISABLED"})
+    ).status_code == 200
+    other = await client.post(
+        "/api/v1/devices",
+        headers=owner,
+        json=phone | {"name": "Till 2", "external_device_id": "backon-2"},
+    )
+    assert other.status_code == 201, other.text
+    again = await client.patch(till_path, headers=owner, json={"status": "ACTIVE"})
+    assert again.status_code == 402 and "allows 1 phones" in again.text

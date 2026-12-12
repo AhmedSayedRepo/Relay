@@ -687,3 +687,89 @@ async def test_postgres_row_security_walls_off_other_companies(pg_sessions):
         await session.commit()
         session.sync_session.info.pop(SESSION_KEY)
         assert await session.scalar(count) == 2
+
+
+async def test_postgres_row_security_covers_owner_managed_tables(pg_sessions):
+    """Branding, invites, payments and notices: a company sees its own (and
+    the notices for every company); the owner's pages, told no company, see
+    and write every company's."""
+    from decimal import Decimal
+
+    from sqlalchemy.exc import DBAPIError
+
+    from relay.infrastructure.billing import PaymentRow
+    from relay.infrastructure.branding import BrandingRow
+    from relay.infrastructure.notices import NoticeRow
+    from relay.infrastructure.platform import InviteRow
+    from relay.infrastructure.tenancy import across_companies
+
+    schema = pg_sessions.schema
+    engine = pg_sessions.kw["bind"]
+    other = uuid4()
+    now = datetime.now(UTC)
+    async with pg_sessions() as session:
+        # The owner works from their own company, then manages every company.
+        await across_companies(session)
+        session.add(TenantRow(id=other, name="Other", slug=f"other-{other.hex[:8]}"))
+        await session.flush()
+        for company in (DEFAULT_TENANT_ID, other):
+            session.add(BrandingRow(tenant_id=company, color="#123456", updated_at=now))
+            session.add(
+                PaymentRow(
+                    id=uuid4(),
+                    tenant_id=company,
+                    paid_on=now.date(),
+                    amount=Decimal("10.00"),
+                    months=1,
+                    created_at=now,
+                )
+            )
+            session.add(
+                InviteRow(
+                    id=uuid4(),
+                    token_hash=uuid4().hex,
+                    tenant_id=company,
+                    email="x@example.com",
+                    created_at=now,
+                    expires_at=now + timedelta(days=1),
+                )
+            )
+            session.add(
+                NoticeRow(
+                    id=uuid4(),
+                    tenant_id=company,
+                    text="yours",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        session.add(
+            NoticeRow(
+                id=uuid4(), tenant_id=None, text="all", created_at=now, updated_at=now
+            )
+        )
+        await session.commit()
+        assert await session.scalar(select(func.count()).select_from(PaymentRow)) == 2
+
+    others = async_sessionmaker(
+        engine, expire_on_commit=False, info={SESSION_KEY: other}
+    )
+    for table, seen in (
+        ("company_branding", 1),
+        ("invites", 1),
+        ("payments", 1),
+        ("platform_notices", 2),  # its own and the one for every company
+    ):
+        async with others() as session:
+            count = text(f'SELECT count(*) FROM "{schema}".{table}')
+            assert await session.scalar(count) == seen, table
+    async with others() as session:
+        with pytest.raises(DBAPIError, match="row-level security"):
+            await session.execute(
+                text(
+                    f'INSERT INTO "{schema}".platform_notices (id, tenant_id, text, '
+                    "level, active, created_at, updated_at) VALUES "
+                    "(:id, NULL, 'sneaky', 'info', true, now(), now())"
+                ),
+                {"id": uuid4()},
+            )

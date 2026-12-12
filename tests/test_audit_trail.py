@@ -62,3 +62,29 @@ async def test_the_trail_shows_who_confirmed_and_sent_back(client, auth_headers,
     assert sheet.sheet_view.rightToLeft is True
     assert sheet["A1"].value == "الوقت"
     assert "تلقائي" in [cell.value for cell in sheet["C"]]
+
+
+def test_the_trail_export_never_starts_a_formula():
+    from datetime import UTC, datetime
+
+    from relay.infrastructure.audit_trail import workbook
+
+    item = {
+        "at": datetime(2026, 12, 1, 10, 0, tzinfo=UTC).isoformat(),
+        "action": "sent_back",
+        "automatic": False,
+        "actor": "=cmd|' /C calc'!A0",
+        "rule": None,
+        "reason": "+SUM(1,2)",
+        "amount": None,
+        "currency": None,
+        "sender": '=HYPERLINK("http://evil.example","x")',
+        "candidate_id": "c-1",
+    }
+    sheet = load_workbook(BytesIO(workbook([item], UTC))).active
+    row = [cell.value for cell in sheet[2]]
+    assert all(
+        not (isinstance(value, str) and value.startswith(("=", "+", "-", "@")))
+        for value in row
+    ), row
+    assert row[5].endswith('"x")') and row[5].startswith("'")

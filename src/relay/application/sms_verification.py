@@ -407,7 +407,8 @@ class SmsVerificationService:
             return []
         sources = set(await self.repo.sms_sources(device_id))
         if not sources:
-            sources = set(await self.repo.sms_devices())
+            # Never the receipt's own phone: it cannot vouch for itself.
+            sources = set(await self.repo.sms_devices()) - {device_id}
         if not sources:
             return []
         day = folder_at.astimezone(self.zone).date()
@@ -452,7 +453,8 @@ class SmsVerificationService:
             return None
         sources = set(await self.repo.sms_sources(device_id))
         if not sources:
-            sources = set(await self.repo.sms_devices())
+            # Never the receipt's own phone: it cannot vouch for itself.
+            sources = set(await self.repo.sms_devices()) - {device_id}
         if not sources:
             return None
         day = folder_at.astimezone(self.zone).date()

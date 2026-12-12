@@ -66,12 +66,22 @@ TENANT_TABLES = (
     "training_examples",
 )
 
+# Company rows that are not TenantScoped (the platform owner's pages read
+# them across companies): the same wall since migration 0035.
+OWNER_TABLES = ("company_branding", "invites", "payments")
+# Notices: one with no company is for every company.
+NOTICES = "platform_notices"
+
 # No company set (or set to ''): every row; else only that company's rows.
 # nullif keeps '' from ever being cast to uuid.
 CONDITION = (
     f"coalesce(current_setting('{SETTING}', true), '') = '' "
     f"OR tenant_id = nullif(current_setting('{SETTING}', true), '')::uuid"
 )
+
+# A notice for every company (no company) is seen by each; only an owner
+# session (no company) writes one.
+SHARED_CONDITION = f"{CONDITION} OR tenant_id IS NULL"
 
 _NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 
@@ -99,11 +109,38 @@ def setup_statements(role: str = APP_ROLE, schema: str = "public") -> list[str]:
         f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {role}",
     ]
     for table in TENANT_TABLES:
+        statements += policy_statements(table, schema)
+    return statements + later_statements(schema)
+
+
+def policy_statements(
+    table: str, schema: str = "public", using: str = CONDITION
+) -> list[str]:
+    table, schema = _name(table), _name(schema)
+    return [
+        f"ALTER TABLE {schema}.{table} ENABLE ROW LEVEL SECURITY",
+        f"ALTER TABLE {schema}.{table} FORCE ROW LEVEL SECURITY",
+        f"CREATE POLICY {POLICY} ON {schema}.{table} "
+        f"USING ({using}) WITH CHECK ({CONDITION})",
+    ]
+
+
+def later_statements(schema: str = "public") -> list[str]:
+    """Migration 0035: the wall on the owner-managed company tables."""
+    statements: list[str] = []
+    for table in OWNER_TABLES:
+        statements += policy_statements(table, schema)
+    return statements + policy_statements(NOTICES, schema, SHARED_CONDITION)
+
+
+def later_teardown(schema: str = "public") -> list[str]:
+    schema = _name(schema)
+    statements: list[str] = []
+    for table in (*OWNER_TABLES, NOTICES):
         statements += [
-            f"ALTER TABLE {schema}.{table} ENABLE ROW LEVEL SECURITY",
-            f"ALTER TABLE {schema}.{table} FORCE ROW LEVEL SECURITY",
-            f"CREATE POLICY {POLICY} ON {schema}.{table} "
-            f"USING ({CONDITION}) WITH CHECK ({CONDITION})",
+            f"DROP POLICY IF EXISTS {POLICY} ON {schema}.{table}",
+            f"ALTER TABLE {schema}.{table} NO FORCE ROW LEVEL SECURITY",
+            f"ALTER TABLE {schema}.{table} DISABLE ROW LEVEL SECURITY",
         ]
     return statements
 
@@ -111,7 +148,7 @@ def setup_statements(role: str = APP_ROLE, schema: str = "public") -> list[str]:
 def teardown_statements(role: str = APP_ROLE, schema: str = "public") -> list[str]:
     """Undo setup_statements; the role stays (it may serve other schemas)."""
     role, schema = _name(role), _name(schema)
-    statements = []
+    statements = later_teardown(schema)
     for table in TENANT_TABLES:
         statements += [
             f"DROP POLICY IF EXISTS {POLICY} ON {schema}.{table}",

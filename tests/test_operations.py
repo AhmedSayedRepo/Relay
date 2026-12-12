@@ -306,3 +306,21 @@ def test_excel_export_sanitizes_formula_injection_and_preserves_types() -> None:
     # UTC 12:35 is 15:35 in Cairo (summer time in September).
     assert sheet["A2"].value.hour == 15
     assert workbook["Summary"]["A1"].value == "Relay · Receipts report"
+
+
+async def test_the_export_record_names_the_last_day_with_an_end_time(
+    client, auth_headers, app
+):
+    exported = await client.get(
+        "/api/v1/reports/export.xlsx?date_from=2026-03-01&date_to=2026-03-02"
+        "&time_to=14:30",
+        headers=auth_headers,
+    )
+    assert exported.status_code == 200, exported.text
+    async with app.state.database.session() as session:
+        record = await session.scalar(
+            select(OperatorAuditRow.context).where(OperatorAuditRow.action == "EXPORT")
+        )
+    assert record["date_from"] == "2026-03-01"
+    assert record["date_to"] == "2026-03-02"
+    assert record["until"].startswith("2026-03-02T14:31")

@@ -67,3 +67,27 @@ async def test_admin_sets_permissions(client, auth_headers, app) -> None:
     ).json()
     assert "action.close_shift" in listed["actions"]
     assert "page.review" in listed["defaults"]["REVIEWER"]
+
+
+async def test_the_phones_page_permission_guards_reading_phones(
+    client, auth_headers, app
+) -> None:
+    created = await client.post(
+        "/api/v1/users",
+        headers=auth_headers,
+        json={"email": "clerk@example.com", "role": "VIEWER", "password": PASSWORD},
+    )
+    user = created.json()
+    token = app.state.tokens.issue(UUID(user["id"])).access_token
+    as_user = {"Authorization": f"Bearer {token}"}
+    assert (await client.get("/api/v1/devices", headers=as_user)).status_code == 403
+    await client.patch(
+        f"/api/v1/users/{user['id']}",
+        headers=auth_headers,
+        json={"permissions": {"page.devices": True}},
+    )
+    assert (await client.get("/api/v1/devices", headers=as_user)).status_code == 200
+    # The bank SMS page's list of phones stays readable for its own page.
+    assert (
+        await client.get("/api/v1/operations/devices", headers=as_user)
+    ).status_code == 200

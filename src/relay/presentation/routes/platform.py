@@ -67,6 +67,7 @@ from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.tenancy import (
     MembershipRow,
     TenantRow,
+    across_companies,
     bind_company,
 )
 from relay.presentation.dependencies import (
@@ -84,6 +85,9 @@ async def platform_owner(user: AuthenticatedUser, uow: Uow) -> User:
     row = await uow.session.get(UserRow, user.id)
     if not is_platform_owner(row):
         raise Forbidden("Only the platform owner can do this.")
+    # The owner's pages read and change every company's rows (payments,
+    # branding, invites, notices), which row security walls per company.
+    await across_companies(uow.session)
     return user
 
 

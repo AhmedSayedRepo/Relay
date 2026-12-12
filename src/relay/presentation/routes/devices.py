@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from relay.application.devices import CreateDevice, DeviceService, UpdateDevice
 from relay.application.errors import NotFound
+from relay.domain.devices import DeviceStatus
 from relay.infrastructure.billing import check_limit
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.tenancy import BranchRow, current_tenant
@@ -78,6 +79,12 @@ async def update_device(
     device_id: UUID, body: DeviceUpdateRequest, service: Service
 ) -> DeviceResponse:
     await _active_branch(service, body.branch_id)
+    if body.status is not None and body.status != DeviceStatus.DISABLED:
+        current = await service.get(device_id)
+        if current.status == DeviceStatus.DISABLED:
+            # Turning a phone back on counts against the plan like adding one.
+            session = cast(SqlUnitOfWork, service.uow).session
+            await check_limit(session, current_tenant(session), "devices")
     command = UpdateDevice(
         name=body.name,
         status=body.status,

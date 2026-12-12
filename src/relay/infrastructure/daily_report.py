@@ -293,7 +293,20 @@ async def send_daily_report(
         return False
     day = local.date()
     window = date_window(day, day, zone=zone, folder_time=True)
-    return await send_window_report(settings, day, window)
+    # One report per company, each to its own address: a session with no
+    # company would read every company's receipts into one email.
+    from relay.infrastructure.tenancy import active_tenants
+
+    database = Database(settings)
+    try:
+        async with database.session() as session:
+            companies = await active_tenants(session)
+    finally:
+        await database.close()
+    sent = False
+    for company in companies:
+        sent = await send_window_report(settings, day, window, company=company) or sent
+    return sent
 
 
 async def send_shift_report(
@@ -347,6 +360,8 @@ async def send_window_report(
     portal language when they close a shift). ``to``: other addresses than
     the report addresses (the daily summary's own); ``company``: the
     company it is for, when no shift says so."""
+    if company is None and not shift:
+        raise ValueError("A report is for one company: name it, or a shift.")
     zone = ZoneInfo(settings.receipt_timezone)
     database = Database(settings)
     branch_name: str | None = None

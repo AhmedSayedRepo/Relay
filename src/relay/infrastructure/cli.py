@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 
 from relay.application.auth import create_admin, disable_user
 from relay.application.binaries import BinaryService
@@ -48,7 +48,12 @@ from relay.infrastructure.security import Argon2Passwords
 from relay.infrastructure.sms_verification_repository import (
     build_sms_verification_service,
 )
-from relay.infrastructure.tenancy import active_tenants, for_each_company
+from relay.infrastructure.tenancy import (
+    MembershipRow,
+    active_tenants,
+    current_tenant,
+    for_each_company,
+)
 from relay.infrastructure.tesseract_ocr import create_tesseract_provider
 
 IMPORT_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -1703,6 +1708,25 @@ PENDING_WAIT = timedelta(days=2)
 BANK_PHONE_CONNECTED = timedelta(hours=1)
 
 
+async def company_admin(session: Any) -> Any:
+    """Who signs automatic decisions: the company's oldest active admin."""
+    from relay.infrastructure.models import UserRow
+
+    admins = select(UserRow.id).where(
+        UserRow.is_active.is_(True),
+        UserRow.deleted_at.is_(None),
+        UserRow.role == "ADMIN",
+    )
+    company = current_tenant(session)
+    if company is not None:
+        admins = admins.join(
+            MembershipRow,
+            (MembershipRow.user_id == UserRow.id)
+            & (MembershipRow.tenant_id == company),
+        )
+    return await session.scalar(admins.order_by(UserRow.created_at).limit(1))
+
+
 async def auto_confirm(
     database: Database,
     storage: FilesystemObjectStorage,
@@ -1733,7 +1757,6 @@ async def auto_confirm(
     still against every other receipt of its day."""
     from relay.application.errors import Conflict
     from relay.infrastructure.email_settings import recipient
-    from relay.infrastructure.models import UserRow
     from relay.infrastructure.text_recheck import (
         VERSION,
         pending,
@@ -1751,12 +1774,7 @@ async def auto_confirm(
     }
     wait = _primary_wait()
     async with database.session() as session:
-        reviewer = await session.scalar(
-            select(UserRow.id)
-            .where(UserRow.is_active.is_(True), UserRow.role == "ADMIN")
-            .order_by(UserRow.created_at)
-            .limit(1)
-        )
+        reviewer = await company_admin(session)
         owner = await recipient(session)
         rows = (
             await session.execute(
@@ -2750,7 +2768,18 @@ async def run(
             uow = SqlUnitOfWork(session)
             passwords = Argon2Passwords()
             if command == "create-admin" and password is not None:
-                await create_admin(uow, passwords, str(email), password)
+                made = await create_admin(uow, passwords, str(email), password)
+                from relay.infrastructure.models import UserRow
+                from relay.infrastructure.platform import owners_email
+
+                if owners_email(made.email):
+                    # Made on the server by the operator: the platform owner.
+                    await session.execute(
+                        update(UserRow)
+                        .where(UserRow.id == made.id)
+                        .values(platform_admin=True)
+                    )
+                    await session.commit()
             elif command == "reset-password" and email:
                 found = await uow.users.get_by_email(email)
                 if found is None or not found.is_active:

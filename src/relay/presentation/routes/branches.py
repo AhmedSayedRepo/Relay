@@ -118,6 +118,9 @@ async def update_branch(
             raise HTTPException(
                 409, "Move this branch's phones to another branch first."
             )
+    if body.active and not row.active:
+        # Bringing a branch back counts against the plan like adding one.
+        await check_limit(uow.session, current_tenant(uow.session), "branches")
     if body.active is not None:
         row.active = body.active
     if "close_at" in sent:

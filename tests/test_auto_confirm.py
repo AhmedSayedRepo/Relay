@@ -2050,3 +2050,42 @@ async def test_paddle_reading_of_a_bank_sms_photo_comes_first(
     assert fields["date"]["candidates"][0]["adapter"] == TEXT_READER
     # Checked once with PaddleOCR's reading: not again.
     assert (await sms_photo_backfill(app.state.database))["checked"] == 0
+
+
+async def test_automatic_decisions_are_signed_by_an_admin_of_the_same_company(
+    app, admin
+):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from sqlalchemy import update as sql_update
+
+    from relay.application.auth import create_admin
+    from relay.infrastructure.cli import company_admin
+    from relay.infrastructure.models import UserRow
+    from relay.infrastructure.repositories import SqlUnitOfWork
+    from relay.infrastructure.tenancy import DEFAULT_TENANT_ID, TenantRow
+
+    other = uuid4()
+    async with app.state.database.session() as session:
+        session.add(TenantRow(id=other, name="Other", slug="other-signer"))
+        await session.commit()
+    async with app.state.database.session(other) as session:
+        theirs = await create_admin(
+            SqlUnitOfWork(session),
+            app.state.passwords,
+            "boss@other.example",
+            "another-long-password",
+        )
+    async with app.state.database.session() as session:
+        # Theirs is the oldest admin on the server.
+        await session.execute(
+            sql_update(UserRow)
+            .where(UserRow.id == theirs.id)
+            .values(created_at=datetime.now(UTC) - timedelta(days=365))
+        )
+        await session.commit()
+    async with app.state.database.session(DEFAULT_TENANT_ID) as session:
+        assert await company_admin(session) == admin.id
+    async with app.state.database.session(other) as session:
+        assert await company_admin(session) == theirs.id

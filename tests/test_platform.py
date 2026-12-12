@@ -228,18 +228,21 @@ async def test_suspend_and_join_a_second_company(app, client, auth_headers):
     assert stranger.status_code == 403
 
 
-async def test_the_owners_account_made_later_is_the_platform_owner(
+async def test_an_account_made_later_with_the_owners_email_is_not_the_owner(
     app, client, auth_headers
 ):
-    """An account with the owner's email is the platform owner even when it is
-    created after the migration ran (matched by its SHA-256, any letter case)."""
+    """Only the flag makes the platform owner: a company admin who makes an
+    account with the owner's email gets an ordinary account. The operator's
+    create-admin command, on the server, flags the owner's account."""
     import hashlib
 
     from relay.infrastructure import platform
+    from relay.infrastructure.platform import owners_email
 
     email = "owner.later@example.com"
     platform.OWNER_EMAIL_SHA256 = hashlib.sha256(email.encode()).hexdigest()
     try:
+        assert owners_email("Owner.Later@example.com ")
         made = await client.post(
             "/api/v1/users",
             headers=auth_headers,
@@ -250,13 +253,13 @@ async def test_the_owners_account_made_later_is_the_platform_owner(
             },
         )
         assert made.status_code == 201, made.text
-        owner = await _login(client, email, PASSWORD)
-        assert (await client.get("/api/v1/auth/me", headers=owner)).json()[
+        later = await _login(client, email, PASSWORD)
+        assert not (await client.get("/api/v1/auth/me", headers=later)).json()[
             "platform_admin"
         ]
         assert (
-            await client.get("/api/v1/platform/companies", headers=owner)
-        ).status_code == 200
+            await client.get("/api/v1/platform/companies", headers=later)
+        ).status_code == 403
     finally:
         platform.OWNER_EMAIL_SHA256 = (
             "65af9b9913a360ffb2c8b9232468e2ea739e22dd788e958078fd867a3b7df44a"

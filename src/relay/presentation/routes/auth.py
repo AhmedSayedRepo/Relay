@@ -117,12 +117,13 @@ def _set_session(
     user_id: UUID,
     password_hash: str,
     remember: bool = False,
+    sid: UUID | None = None,
 ) -> None:
     settings = cast(Settings, request.app.state.settings)
     tokens = cast(JwtTokens, request.app.state.tokens)
     response.set_cookie(
         SESSION_COOKIE,
-        tokens.issue_session(user_id, _fingerprint(password_hash), remember),
+        tokens.issue_session(user_id, _fingerprint(password_hash), remember, sid),
         # Without "remember me" the cookie ends with the browser session.
         max_age=int(REMEMBER_LIFETIME.total_seconds()) if remember else None,
         httponly=True,
@@ -176,17 +177,24 @@ async def resume_session(
 ) -> TokenResponse:
     """Renew the signed-in session from its httpOnly cookie: survives page
     reloads and a phone putting the browser to sleep, until it sits idle."""
+    from relay.infrastructure.models import RevokedSessionRow
+
     tokens = cast(JwtTokens, request.app.state.tokens)
     value = request.cookies.get(SESSION_COOKIE, "")
     user: User | None = None
     user_id: UUID | None = None
+    sid: UUID | None = None
     fingerprint = ""
     remember = False
     if value and len(value) <= 4096:
         try:
-            user_id, fingerprint, remember = tokens.session_subject(value)
+            user_id, fingerprint, remember, sid = tokens.session_claims(value)
         except AuthenticationFailed:
             user_id = None
+        if user_id is not None and sid is not None:
+            session = cast(SqlUnitOfWork, service.uow).session
+            if await session.get(RevokedSessionRow, sid) is not None:
+                user_id = None  # signed out: every copy of this cookie ends
         if user_id is not None:
             user = await service.uow.users.get(user_id)
             if user is not None and (
@@ -195,12 +203,37 @@ async def resume_session(
                 user = None
     if user is None:
         raise AuthenticationFailed("Session expired.")
-    _set_session(request, response, user.id, user.password_hash, remember)
+    _set_session(request, response, user.id, user.password_hash, remember, sid)
     return _token_response(await service.refresh(user))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout() -> Response:
+async def logout(request: Request, uow: Uow) -> Response:
+    """Sign out: the browser drops the cookie, and the server refuses the
+    sign-in it belongs to, so a copy taken earlier stops working too."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import delete
+
+    from relay.infrastructure.models import RevokedSessionRow
+
+    tokens = cast(JwtTokens, request.app.state.tokens)
+    value = request.cookies.get(SESSION_COOKIE, "")
+    if value and len(value) <= 4096:
+        try:
+            _, _, _, sid = tokens.session_claims(value)
+        except AuthenticationFailed:
+            sid = None
+        if sid is not None:
+            now = datetime.now(UTC)
+            await uow.session.execute(
+                delete(RevokedSessionRow).where(RevokedSessionRow.expires_at < now)
+            )
+            if await uow.session.get(RevokedSessionRow, sid) is None:
+                uow.session.add(
+                    RevokedSessionRow(sid=sid, expires_at=now + tokens.longest_session)
+                )
+            await uow.commit()
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     response.delete_cookie(SESSION_COOKIE, path="/api/v1/auth")
     return response

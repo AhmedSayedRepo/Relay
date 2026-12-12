@@ -65,7 +65,10 @@ def _timestamp(value: JsonValue) -> datetime:
         raise EventRejected("invalid_timestamp") from None
     if parsed.tzinfo is None:
         raise EventRejected("invalid_timestamp")
-    return parsed.astimezone(UTC)
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError:  # e.g. 0001-01-01T00:00:00+05:00
+        raise EventRejected("invalid_timestamp") from None
 
 
 def parse_submission(raw: JsonValue, now: datetime) -> EventSubmission:
@@ -88,9 +91,12 @@ def parse_submission(raw: JsonValue, now: datetime) -> EventSubmission:
         )
         event_id = UUID(str(raw["event_id"]))
         installation_id = UUID(str(raw["installation_id"]))
+        size = len(encoded.encode("utf-8"))
     except (TypeError, ValueError, KeyError):
+        # A lone surrogate cannot be encoded (UnicodeEncodeError is a
+        # ValueError): that item is refused, not the whole batch.
         raise EventRejected("invalid_envelope") from None
-    if len(encoded.encode("utf-8")) > MAX_EVENT_BYTES:
+    if size > MAX_EVENT_BYTES:
         raise EventRejected("payload_too_large")
     if raw["collector"] != "sms":
         raise EventRejected("unsupported_collector")

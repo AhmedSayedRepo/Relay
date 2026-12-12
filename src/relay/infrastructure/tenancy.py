@@ -510,6 +510,14 @@ async def bind_company(session: AsyncSession, tenant_id: UUID) -> None:
     await session.execute(select(literal(1)))
 
 
+async def across_companies(session: AsyncSession) -> None:
+    """The platform owner's requests manage every company: no company filter,
+    and PostgreSQL told none, so its row security lets them through."""
+    session.sync_session.info[SESSION_KEY] = None
+    session.sync_session.info.pop(BRANCH_KEY, None)
+    await session.execute(select(literal(1)))
+
+
 def unbind(session: AsyncSession) -> None:
     """Undo ``bind_branch``: back to all companies and branches."""
     session.sync_session.info.pop(SESSION_KEY, None)

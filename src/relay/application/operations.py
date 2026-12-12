@@ -165,9 +165,12 @@ class OperationsService:
             actor_id,
             {
                 "date_from": query.window.start.date().isoformat(),
-                "date_to": (
-                    query.window.end_exclusive.date() - timedelta(days=1)
-                ).isoformat(),
+                # The last day the export covers, whatever its end time.
+                "date_to": (query.window.end_exclusive - timedelta(microseconds=1))
+                .date()
+                .isoformat(),
+                "from": query.window.start.isoformat(),
+                "until": query.window.end_exclusive.isoformat(),
                 "filters": filters,
                 "row_count": len(rows),
             },

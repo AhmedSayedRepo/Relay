@@ -8,6 +8,7 @@ the main company's, as before companies existed."""
 
 import base64
 import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -200,7 +201,12 @@ def env_config(settings: Settings) -> MailConfig | None:
 
 
 async def mail_config(session: AsyncSession, settings: Settings) -> MailConfig | None:
-    """Portal settings first (when complete), else the server's .env SMTP."""
+    """Portal settings first (when complete), else the server's .env SMTP.
+    The server's report address (DAILY_REPORT_EMAIL) receives the main
+    company's reports only: another company's reports go to the address it
+    set itself, or nowhere, never to someone else's mailbox."""
+    server_reports = company(session) == DEFAULT_TENANT_ID
+    fallback_report = settings.daily_report_email if server_reports else None
     row = await load_row(session)
     if row is not None:
         password = decrypt(settings, row.password_encrypted)
@@ -213,9 +219,12 @@ async def mail_config(session: AsyncSession, settings: Settings) -> MailConfig |
                 password=password,
                 sender_email=row.sender_email,
                 sender_name=row.sender_name,
-                report_email=row.report_email or settings.daily_report_email,
+                report_email=row.report_email or fallback_report,
             )
-    return env_config(settings)
+    config = env_config(settings)
+    if config is not None and not server_reports:
+        config = replace(config, report_email=None)
+    return config
 
 
 async def save(
