@@ -25,6 +25,27 @@ data class ReleaseNote(val en: List<String>, val ar: List<String>)
 /** What changed in each app version. Add an entry before each Android release. */
 object ReleaseNotes {
     val byVersion: Map<String, ReleaseNote> = mapOf(
+        "1.0.7" to ReleaseNote(
+            en = listOf(
+                "Relay now updates itself a few minutes after a new version is out: " +
+                    "nothing to tap on Android 12 and later.",
+                "After an update, Relay asks only for a permission that is really " +
+                    "missing; InstaPay's reader reconnects by itself.",
+                "Bank SMS that end with a warning such as \"never share your OTP or " +
+                    "PIN\" reach Relay again.",
+                "Removing an extra photo folder also drops its photos still waiting " +
+                    "to be sent."
+            ),
+            ar = listOf(
+                "Relay بقى بيحدّث نفسه لوحده بعد نزول الإصدار الجديد بدقايق: " +
+                    "من غير أي ضغطة على أندرويد 12 وأحدث.",
+                "بعد التحديث، Relay بيطلب بس الإذن الناقص فعلاً، " +
+                    "وقارئ إنستاباي بيرجع يتوصل لوحده.",
+                "رسايل البنك اللي في آخرها تحذير زي \"متشاركش كلمة السر أو الـ OTP\" " +
+                    "بقت بتوصل Relay تاني.",
+                "شيل فولدر صور إضافي بيشيل كمان صوره اللي لسه مستنية تتبعت."
+            )
+        ),
         "1.0.6" to ReleaseNote(
             en = listOf(
                 "Relay Bank SMS reads notifications from the real InstaPay app only.",

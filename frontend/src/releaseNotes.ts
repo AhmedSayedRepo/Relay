@@ -5,6 +5,30 @@ export type ReleaseNote = { version: string; date: string; en: string[]; ar: str
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "1.0.7",
+    date: "2026-12-13",
+    en: [
+      "The phone apps update themselves a few minutes after a new version is out: nothing to tap on Android 12 and later.",
+      "After an update, the phone apps ask only for a permission that is really missing; InstaPay's reader reconnects by itself.",
+      "Bank SMS that end with a warning such as \"never share your OTP or PIN\" reach Relay again.",
+      "Reset and invite links open their form even in a browser that is already signed in.",
+      "The password-reset email has the same look as the invitation, in Arabic and English.",
+      "A new password ends older sign-ins at once, and setting a password on the Users page closes open reset links.",
+      "Deleting a phone also cancels its enrollment codes and links.",
+      "Removing an extra photo folder on the phone also drops its photos still waiting to be sent.",
+    ],
+    ar: [
+      "تطبيقات الموبايل بتحدّث نفسها لوحدها بعد نزول الإصدار الجديد بدقايق: من غير أي ضغطة على أندرويد 12 وأحدث.",
+      "بعد التحديث، تطبيقات الموبايل بتطلب بس الإذن الناقص فعلاً، وقارئ إنستاباي بيرجع يتوصل لوحده.",
+      "رسايل البنك اللي في آخرها تحذير زي \"متشاركش كلمة السر أو الـ OTP\" بقت بتوصل Relay تاني.",
+      "لينكات استعادة كلمة السر والدعوات بتفتح الفورم بتاعها حتى لو المتصفح عامل دخول.",
+      "إيميل استعادة كلمة السر بقى بنفس شكل إيميل الدعوة، بالعربي والإنجليزي.",
+      "كلمة السر الجديدة بتقفل أي دخول قديم فوراً، وتغيير كلمة السر من صفحة المستخدمين بيقفل لينكات الاستعادة المفتوحة.",
+      "مسح موبايل بيلغي كمان أكواد ولينكات التسجيل بتاعته.",
+      "شيل فولدر صور إضافي من الموبايل بيشيل كمان صوره اللي لسه مستنية تتبعت.",
+    ],
+  },
+  {
     version: "1.0.6",
     date: "2026-12-12",
     en: [
