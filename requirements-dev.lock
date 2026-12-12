@@ -9,12 +9,12 @@ argon2-cffi==25.1.0
 asyncpg==0.31.0
 black==26.5.1
 build==1.6.0
-certifi==2026.7.22
+certifi==2026.11.20
 cffi==2.1.1
 click==8.5.0
 colorama==0.4.6
-cryptography==46.0.3
-dnspython==2.8.0
+cryptography==51.0.1
+dnspython==2.9.2
 email-validator==2.3.0
 et_xmlfile==2.0.0
 fastapi==0.141.1
@@ -25,7 +25,7 @@ httpx==0.28.1
 idna==3.19
 iniconfig==2.3.0
 librt==0.15.0
-Mako==1.4.1
+Mako==1.4.3
 MarkupSafe==3.0.3
 mypy==1.20.2
 mypy_extensions==1.1.0
@@ -34,7 +34,7 @@ opencv-python-headless==4.12.0.88
 openpyxl==3.1.5
 packaging==26.3
 pathspec==1.1.1
-Pillow==12.3.0
+Pillow==13.0.0
 platformdirs==4.11.5
 pluggy==1.6.0
 pycparser==3.0
@@ -42,7 +42,7 @@ pydantic-settings==2.15.0
 pydantic==2.13.5
 pydantic_core==2.46.5
 Pygments==2.21.0
-PyJWT==2.13.0
+PyJWT==2.15.1
 pyproject_hooks==1.2.0
 pytest-asyncio==1.4.0
 pytest==9.1.1

@@ -101,3 +101,15 @@ def test_only_reviewers_read_a_receipts_free_bank_sms() -> None:
     assert not allowed(Role.VIEWER, "GET", path, None)
     assert allowed(Role.REVIEWER, "GET", path, None)
     assert allowed(Role.VIEWER, "GET", path, {"action.bring_back": True})
+
+
+def test_phone_lists_need_a_page_that_shows_phones() -> None:
+    from relay.domain.permissions import allowed
+    from relay.domain.users import Role
+
+    for path in ("/api/v1/operations/devices", "/api/v1/device-states"):
+        assert not allowed(Role.VIEWER, "GET", path, None)
+        assert not allowed(Role.REVIEWER, "GET", path, None)
+        assert allowed(Role.ADMIN, "GET", path, None)
+        for page in ("page.devices", "page.bank_sms", "page.email_settings"):
+            assert allowed(Role.VIEWER, "GET", path, {page: True})

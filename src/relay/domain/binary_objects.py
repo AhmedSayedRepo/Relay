@@ -252,6 +252,10 @@ def inspect_image(data: bytes) -> tuple[str, int, int]:
     return result
 
 
+# Baseline, extended sequential and progressive Huffman JPEG.
+PHONE_JPEG_FRAMES = frozenset({0xC0, 0xC1, 0xC2})
+
+
 def _jpeg_dimensions(data: bytes) -> tuple[int, int]:
     offset = 2
     sof = frozenset(
@@ -276,6 +280,11 @@ def _jpeg_dimensions(data: bytes) -> tuple[int, int]:
         if marker in sof:
             if length < 7:
                 raise BinaryRejected("malformed_image")
+            if marker not in PHONE_JPEG_FRAMES:
+                # Lossless, hierarchical and arithmetic-coded JPEGs: no phone
+                # camera writes them, and Pillow's scaled decode of a
+                # lossless one overflowed the heap (GHSA-8g5g-8vmr-9782).
+                raise BinaryRejected("unsupported_or_spoofed_image")
             return (
                 int.from_bytes(data[offset + 5 : offset + 7], "big"),
                 int.from_bytes(data[offset + 3 : offset + 5], "big"),
