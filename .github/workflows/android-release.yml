@@ -5,6 +5,8 @@ name: Android release
 # and Relay Operator. Start it from release.bat, from the GitHub app on a
 # phone (Actions → Android release → Run workflow: leave the version empty
 # for the repo's one version, and write the apps or "all"), or by pushing a tag.
+# Left empty after that version was already released, the version goes up by
+# one patch by itself: notes from the changes merged since, committed to main.
 # The one version lives in frontend/package.json: the portal shows it too, and
 # the apps and the portal each need notes for it (WhatsNew.kt, releaseNotes.ts).
 # Tags:
@@ -18,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version (empty: the one in frontend/package.json, shared with the portal)"
+        description: "Version (empty: the one in frontend/package.json, or the next one if that is already released)"
         required: false
         default: ""
       apps:
@@ -46,6 +48,8 @@ jobs:
           # The write token is not left in .git for the Gradle build; the
           # release steps get their own GH_TOKEN.
           persist-credentials: false
+          # The changes since the last version, for notes when it goes up.
+          fetch-depth: 300
       - name: Check release settings
         env:
           KEYSTORE: ${{ secrets.RELAY_KEYSTORE_BASE64 }}
@@ -73,6 +77,8 @@ jobs:
           repo_version=$(python3 -c "import json; print(json.load(open('frontend/package.json'))['version'])")
           if [ -z "$VERSION" ]; then
             VERSION="$repo_version"
+            # Left empty: may go up by itself if already released (next steps).
+            echo "AUTO_VERSION=true" >> "$GITHUB_ENV"
             echo "::notice title=release-version::Version $VERSION (frontend/package.json)"
           fi
           case "${VERSION#agent-v}" in
@@ -121,7 +127,13 @@ jobs:
           released=$(gh api "repos/$RELEASE_REPO/releases/tags/agent-v$version" -q '.assets[].name' 2>/dev/null || true)
           for pair in "$receipts:relay-receipts" "$bank:relay-bank-sms" "$operator:relay-operator"; do
             if [ "${pair%%:*}" = true ] && grep -qx "${pair#*:}-$version.apk" <<< "$released"; then
-              echo "::error title=release-version::${pair#*:} $version is already released: raise the version in frontend/package.json, add its notes, and merge first."
+              if [ "${AUTO_VERSION:-false}" = true ]; then
+                # Version left empty: the next step raises it by one patch.
+                echo "::notice title=release-version::${pair#*:} $version is already released: going up to the next version."
+                echo "NEED_BUMP=true" >> "$GITHUB_ENV"
+                break
+              fi
+              echo "::error title=release-version::${pair#*:} $version is already released: leave the version empty to go up by itself, or raise it in frontend/package.json with its notes and merge first."
               exit 1
             fi
           done
@@ -132,6 +144,42 @@ jobs:
             echo "OPERATOR=$operator"
           } >> "$GITHUB_ENV"
           echo "::notice title=release-apps::$version: receipts=$receipts bank=$bank operator=$operator"
+      - name: Raise the version (already released)
+        if: env.NEED_BUMP == 'true'
+        env:
+          RELEASE_REPO: ${{ vars.RELAY_RELEASE_REPO || github.repository }}
+          GH_TOKEN: ${{ secrets.RELAY_RELEASE_TOKEN || github.token }}
+          # Pushes the new version to main (this repository only).
+          PUSH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current="$APP_VERSION"
+          next() { python3 -c "import sys; sys.path.insert(0, '.'); from tools.release_bump import next_patch; print(next_patch('$1'))"; }
+          taken() {
+            local names; names=$(gh api "repos/$RELEASE_REPO/releases/tags/agent-v$1" -q '.assets[].name' 2>/dev/null || true)
+            { [ "$RECEIPTS" = true ] && grep -qx "relay-receipts-$1.apk" <<< "$names"; } ||
+              { [ "$BANK_SMS" = true ] && grep -qx "relay-bank-sms-$1.apk" <<< "$names"; } ||
+              { [ "$OPERATOR" = true ] && grep -qx "relay-operator-$1.apk" <<< "$names"; }
+          }
+          version=$(next "$current")
+          while taken "$version"; do version=$(next "$version"); done
+          # The notes: every change merged since the commit that set $current.
+          since=$(git log -1 --format=%H -G"\"version\": \"$current\"" -- frontend/package.json || true)
+          range="HEAD~20..HEAD"; [ -n "$since" ] && range="$since..HEAD"
+          git log --no-merges --format=%s "$range" | python3 tools/release_bump.py "$version" "$(date -u +%F)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "Version $version with its release notes" -m "Raised by the Android release: $current was already released."
+          if ! git push -q "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main; then
+            echo "::error title=release-version::Could not save version $version to main (main changed while this ran?). Start the release again."
+            exit 1
+          fi
+          {
+            echo "APP_VERSION=$version"
+            echo "VERSION=$version"
+            echo "RELEASE_SHA=$(git rev-parse HEAD)"
+          } >> "$GITHUB_ENV"
+          echo "::notice title=release-version::Version $version, saved to main with its notes."
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -216,7 +264,7 @@ jobs:
           fi
           # This commit only exists in this repo; a separate release repo tags its own default branch.
           target=()
-          [ "$RELEASE_REPO" = "$GITHUB_REPOSITORY" ] && target=(--target "$GITHUB_SHA")
+          [ "$RELEASE_REPO" = "$GITHUB_REPOSITORY" ] && target=(--target "${RELEASE_SHA:-$GITHUB_SHA}")
           if gh release view "$tag" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
             gh release upload "$tag" "$RUNNER_TEMP"/out/* --repo "$RELEASE_REPO" --clobber
           else
