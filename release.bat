@@ -3,6 +3,8 @@ setlocal EnableDelayedExpansion
 rem Releases the Relay phone apps from this PC, all together or one at a time.
 rem Needs the GitHub CLI signed in once:  gh auth login
 rem Usage:  release.bat                      the repo's version, Receipts + Operator
+rem                                          (the next one if it is already released:
+rem                                          GitHub raises it and saves it to main)
 rem         release.bat 0.9.0                Receipts + Operator
 rem         release.bat 0.9.0 all            all three apps
 rem         release.bat 0.9.0 bank           all three apps (as before)
@@ -25,12 +27,14 @@ set REPOVER=
 for /f "tokens=2 delims=:, " %%v in ('findstr /c:"\"version\"" "%~dp0frontend\package.json"') do if not defined REPOVER set REPOVER=%%~v
 if "!REPOVER!"=="" (echo Could not read the version in frontend\package.json. & exit /b 1)
 set VER=%~1
+rem Left out: sent empty, so GitHub goes up by itself if already released.
+set SENDVER=%~1
 if "%VER%"=="" set VER=!REPOVER!
 if not "!VER!"=="!REPOVER!" (
   echo The apps and the portal share one version: put !VER! in frontend\package.json ^(now !REPOVER!^), with its notes, and merge first.
   exit /b 1
 )
-echo Version: !VER!
+if "!SENDVER!"=="" (echo Version: !VER!, or the next one if !VER! is already released) else echo Version: !VER!
 
 rem The "What's new" window shows only for versions that have notes.
 rem Read from this folder (after git pull), not from the GitHub API.
@@ -65,7 +69,7 @@ rem try the API three times, then start it by pushing a tag with git, which
 rem goes through github.com (the same way "git pull" works).
 set STARTED=
 for /l %%n in (1,1,3) do if not defined STARTED (
-  gh api -X POST repos/%REPO%/actions/workflows/android-release.yml/dispatches -f ref=main -f "inputs[version]=%VER%" -f "inputs[apps]=!APPS!" >nul 2>&1 && set STARTED=api
+  gh api -X POST repos/%REPO%/actions/workflows/android-release.yml/dispatches -f ref=main -f "inputs[version]=!SENDVER!" -f "inputs[apps]=!APPS!" >nul 2>&1 && set STARTED=api
   if not defined STARTED (echo GitHub API did not answer, try %%n of 3... & timeout /t 5 /nobreak >nul)
 )
 if not defined STARTED (

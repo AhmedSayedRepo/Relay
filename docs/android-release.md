@@ -59,10 +59,13 @@ Stable download links for the landing page: the fixed releases
 ## Releasing from a phone
 
 In the GitHub app: Actions → Android release → Run workflow. Leave the version
-empty for the next one after the newest release (0.9.5 → 0.9.6), or write it.
+empty: the run uses the version in `frontend/package.json`, and when that one
+is already released it goes up by one patch by itself (1.0.7 → 1.0.8), writes
+notes from the changes merged since (the PR titles, in `releaseNotes.ts` and
+`WhatsNew.kt`) and saves that commit to main before building. Or write the
+version, which must then match `frontend/package.json` and have its notes.
 In apps write `all`, or the apps you want, comma separated (`operator`,
-`receipts,operator`). The run warns when `WhatsNew.kt` has no notes for that
-version.
+`receipts,operator`). `release.bat` with no version does the same.
 
 ## Deploying the server
 
