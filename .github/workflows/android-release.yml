@@ -150,7 +150,7 @@ jobs:
           RELEASE_REPO: ${{ vars.RELAY_RELEASE_REPO || github.repository }}
           GH_TOKEN: ${{ secrets.RELAY_RELEASE_TOKEN || github.token }}
           # Pushes the new version to main (this repository only).
-          PUSH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           current="$APP_VERSION"
