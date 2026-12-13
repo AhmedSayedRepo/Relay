@@ -5,6 +5,18 @@ export type ReleaseNote = { version: string; date: string; en: string[]; ar: str
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "1.0.8",
+    date: "2026-12-13",
+    en: [
+      "Typing on a phone: the bottom tab bar hides while the keyboard is open, so it no longer covers the field you type in.",
+      "In the staff phone app, the connect-code field and Connect button stay above the keyboard.",
+    ],
+    ar: [
+      "الكتابة على الموبايل: شريط التابات اللي تحت بيستخبى وانت بتكتب، فمبقاش بيغطي الخانة اللي بتكتب فيها.",
+      "في تطبيق الموبايل بتاع الموظفين، خانة كود الربط وزرار Connect بيفضلوا فوق الكيبورد.",
+    ],
+  },
+  {
     version: "1.0.7",
     date: "2026-12-13",
     en: [
