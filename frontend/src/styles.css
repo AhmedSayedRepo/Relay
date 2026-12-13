@@ -555,6 +555,13 @@ td { font-variant-numeric: tabular-nums; }
   main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
   .side-rail { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
+/* Typing on a phone: the tab bar steps aside while the keyboard is up (it
+   would ride on top of the keyboard and cover the field), and a focused field
+   scrolls clear of the sticky top bar (see keyboard.ts). */
+@media (max-width: 850px) {
+  html[data-keyboard="open"] .tab-bar { display: none; }
+  :where(input, textarea, select, [contenteditable]) { scroll-margin-block: 5.5rem 1.5rem; }
+}
 .in-app .topbar { padding-top: .5rem; }
 @media (prefers-reduced-motion: reduce) { .page-enter { animation: none; } .tab-bar a:active, .tab-bar button:active { transform: none; } }
 
@@ -1008,7 +1015,7 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
   .shift-chosen > p { flex-basis: 100%; }
   .shift-actions { width: 100%; }
   .shift-actions > * { flex: 1 1 0; justify-content: center; }
-  .dialog.shift-sheet { inset: auto 0 0 0; top: auto; transform: none; max-height: 85vh; border-radius: 1.1rem 1.1rem 0 0; padding-block-end: calc(1.2rem + env(safe-area-inset-bottom)); }
+  .dialog.shift-sheet { inset: auto 0 0 0; top: auto; transform: none; max-height: 85vh; max-height: 85dvh; border-radius: 1.1rem 1.1rem 0 0; padding-block-end: calc(1.2rem + env(safe-area-inset-bottom)); }
 }
 
 /* Shift cards move like the dashboard's metric cards: they lift, their
@@ -1141,7 +1148,7 @@ td button, td .row-actions a, td select { min-height: 2rem; padding: .25rem .7re
   .filter-button:not(.in-use) > svg:last-child { display: none; }
   .search-field select { padding-inline: .55rem .3rem; }
   .dialog-overlay.filter-overlay { background: rgba(5, 20, 23, .45); }
-  .dialog.filter-menu { inset: auto 0 0 0; width: auto; max-height: 85vh; border-radius: 1.1rem 1.1rem 0 0; padding-block-end: calc(1.1rem + env(safe-area-inset-bottom)); }
+  .dialog.filter-menu { inset: auto 0 0 0; width: auto; max-height: 85vh; max-height: 85dvh; border-radius: 1.1rem 1.1rem 0 0; padding-block-end: calc(1.1rem + env(safe-area-inset-bottom)); }
 }
 /* The bar never grows past its card: its rows shrink, the strip scrolls. */
 .shift-bar, .period-filters { grid-template-columns: minmax(0, 1fr); }
