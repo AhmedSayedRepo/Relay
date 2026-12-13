@@ -25,6 +25,15 @@ data class ReleaseNote(val en: List<String>, val ar: List<String>)
 /** What changed in each app version. Add an entry before each Android release. */
 object ReleaseNotes {
     val byVersion: Map<String, ReleaseNote> = mapOf(
+        "1.0.8" to ReleaseNote(
+            en = listOf(
+                "The connect-code field and Connect button stay above the keyboard " +
+                    "while you type."
+            ),
+            ar = listOf(
+                "خانة كود الربط وزرار Connect بيفضلوا فوق الكيبورد وانت بتكتب."
+            )
+        ),
         "1.0.7" to ReleaseNote(
             en = listOf(
                 "Relay now updates itself a few minutes after a new version is out: " +
