@@ -790,6 +790,7 @@ def _paddle_amount(text: str, latin: str | None) -> str | None:
     from relay.infrastructure.text_recheck import (
         VERSION,
         bank_app_amount,
+        bank_value_amount,
         bare_amount,
         single,
     )
@@ -802,8 +803,14 @@ def _paddle_amount(text: str, latin: str | None) -> str | None:
     if amount is not None:
         return amount
     # "571" alone on its line: the red currency beside it was not read.
-    # A bank app's transfer screen: "1,096" with the currency elsewhere.
-    return bare_amount(latin or "") or bare_amount(text) or bank_app_amount(text)
+    # A bank app's transfer screen: "1,096" with the currency elsewhere, or
+    # an IPN transfer's "3000 القيمه".
+    return (
+        bare_amount(latin or "")
+        or bare_amount(text)
+        or bank_app_amount(text)
+        or bank_value_amount(text)
+    )
 
 
 def _piaster_amount(read: Any) -> str | None:

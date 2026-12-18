@@ -822,6 +822,80 @@ async def test_total_minus_fee_with_piasters_without_its_sms_waits(
     assert resolution["fields"]["amount"]["value"] != "330.50"
 
 
+_IPN_SCREEN = (
+    "التحويل الى حساب آخر - تحويل\nلقد تم قبول طلبك\n1142899771141 من حساب\n"
+    "00 - Instant Payment\nNetwork IPN\n01003405232 رقم الموبيل\n"
+    "3000 القيمه\n10 EGP رسوم\n17/12/2026 14:15:13 التاريخ والساعة\nتأكيد"
+)
+
+
+async def _ppocr(app, text):
+    async with app.state.database.session() as session:
+        for row in await session.scalars(select(ReceiptCandidateRow)):
+            row.machine_result = row.machine_result | {"ppocr_v6": {"text": text}}
+        await session.commit()
+
+
+async def test_an_ipn_bank_screen_amount_is_confirmed_by_its_exact_sms(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "ipn-screen")
+    bundle = await _link_sms(client, auth_headers, [candidate], "ipn-screen-ph")
+    body = "notice: You have received EGP 3,000.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"currency": "EGP"}),
+        10,
+    )
+    # Tesseract garbles the amount line; PaddleOCR reads "3000 القيمه".
+    await _text(app, "10 EGP رسوم")
+    await _ppocr(app, _IPN_SCREEN)
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 1
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["resolution_result"]["fields"]["amount"]["value"] == "3000.00"
+    assert detail["review_status"] != "NEEDS_REVIEW"
+
+
+async def test_an_ipn_bank_screen_amount_without_its_sms_waits(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "ipn-none")
+    bundle = await _link_sms(client, auth_headers, [candidate], "ipn-none-phone")
+    body = "notice: You have received EGP 2,000.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"currency": "EGP"}),
+        10,
+    )
+    await _text(app, "10 EGP رسوم")
+    await _ppocr(app, _IPN_SCREEN)
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 0
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["review_status"] == "NEEDS_REVIEW"
+
+
+def test_ipn_bank_screen_value_line() -> None:
+    from relay.infrastructure.text_recheck import bank_value_amount
+
+    assert bank_value_amount(_IPN_SCREEN) == "3000.00"
+    assert bank_value_amount("Instant Payment\nالقيمة: ١,٥٠٠.٥٠") == "1500.50"
+    # Not an IPN transfer screen (a shop bill, say): not read.
+    assert bank_value_amount("فاتورة\n250 القيمه") is None
+    # Two different labelled values, or only the fee: nothing.
+    assert bank_value_amount("IPN\n3000 القيمه\nالقيمة 2000") is None
+    assert bank_value_amount("IPN\n10 القيمه") is None
+
+
 def test_amount_from_fee_and_total() -> None:
     from relay.infrastructure.text_recheck import (
         amounts,

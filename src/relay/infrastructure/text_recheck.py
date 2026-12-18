@@ -251,6 +251,37 @@ def bank_app_amount(text: str) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
+# A bank app's IPN transfer screen ("التحويل الى حساب آخر", "00 - Instant
+# Payment Network IPN") prints the amount beside "القيمة" with no currency:
+# "3000 القيمه" (its fee line, "10 EGP رسوم", is the only amount with EGP).
+_IPN_TRANSFER = re.compile(
+    r"instant\s*payment|\bIPN\b|التحويل\s*ال[يى]\s*حساب", re.I
+)
+_VALUE_LINE = re.compile(
+    r"^\W*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(?:EGP|جنيه)?\s*القيم[ةه]\W*$"
+    r"|^\W*القيم[ةه]\s*:?\s*(?:EGP|جنيه)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\W*$",
+    re.M,
+)
+
+
+def bank_value_amount(text: str) -> str | None:
+    """The amount on a bank app's IPN transfer screen, read from the line
+    labelled "القيمة" ("3000 القيمه"). Only on such a screen and only when
+    every labelled line agrees; like any read amount it confirms nothing
+    alone: the bank SMS of exactly this amount does."""
+    text = text.translate(_DIGITS)
+    if not _IPN_TRANSFER.search(text):
+        return None
+    found: set[str] = set()
+    for match in _VALUE_LINE.finditer(text):
+        whole = (match.group(1) or match.group(3)).replace(",", "")
+        cents = match.group(2) or match.group(4) or "0"
+        value = Decimal(whole + "." + cents)
+        if value >= 20:
+            found.add(f"{value:.2f}")
+    return found.pop() if len(found) == 1 else None
+
+
 def amounts(text: str) -> set[str]:
     # OCR sometimes reads the decimal point of a small amount as ":" ("0:62 EGP").
     text = _COLON_CENTS.sub(r"\1.\2", text)
