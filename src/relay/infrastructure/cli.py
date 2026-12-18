@@ -2213,13 +2213,34 @@ async def auto_confirm(
         amount_read = (model_values(resolution, ("amount",)) or {}).get("amount")
         amount = person_amount if person_amount is not None else amount_read
         core = {"amount": amount, "currency": currency} if amount and currency else None
+        # No amount read, but a reader saw a total and its fee whose
+        # difference has piasters (331 - 0.50 = 330.50, the big amount cut
+        # off the photo): tried only against a bank SMS of exactly that
+        # amount, never offered on its own (see transfer_with_piasters).
+        piaster_reader: str | None = None
+        if core is None and person_amount is None:
+            from relay.infrastructure.text_recheck import VERSION as TEXT_VERSION
+
+            texts = machine.get(TEXT_VERSION) if isinstance(machine, dict) else None
+            for read, other_reader in ((texts, TEXT_READER), (helper, HELPER_READER)):
+                derived = _piaster_amount(read)
+                if derived is not None and alone(
+                    candidate_id, _local_day(folder_at, settings), derived
+                ):
+                    core = {"amount": derived, "currency": currency}
+                    piaster_reader = other_reader
+                    break
         if core is None:
             await waiting(candidate_id, resolution, "no_amount")
             continue
         # "425" read as 4.25: try the amount without the lost separator. Only
         # the SMS check below can make it stick.
         read_as = core["amount"]
-        scaled = None if person_amount is not None else _lost_point(read_as)
+        scaled = (
+            None
+            if person_amount is not None or piaster_reader is not None
+            else _lost_point(read_as)
+        )
         if scaled is not None:
             core = core | {"amount": scaled}
         day = _local_day(folder_at, settings)
@@ -2339,7 +2360,7 @@ async def auto_confirm(
         # The shown amount first, then what the other reader saw (each only
         # if no other receipt that day shows it: one SMS, one receipt).
         tries: list[tuple[str, str | None, str | None]] = [
-            (core["amount"], scaled, None)
+            (core["amount"], scaled, piaster_reader)
         ]
         for other, other_reader in (
             (tesseract_amount, TEXT_READER),
@@ -2389,6 +2410,10 @@ async def auto_confirm(
             if sms is not None:
                 break
         if sms is None:
+            if piaster_reader is not None:
+                # Total - fee had no exact bank SMS: still no amount read.
+                await waiting(candidate_id, resolution, "no_amount")
+                continue
             if no_reference:
                 counts["no_reference"] += 1
             if is_pending:

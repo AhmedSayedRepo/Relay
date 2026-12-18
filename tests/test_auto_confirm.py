@@ -768,6 +768,60 @@ async def test_text_amount_corrects_a_dropped_digit(client, auth_headers, app):
     assert detail["resolution_result"]["fields"]["amount"]["value"] == "1140.00"
 
 
+_CUT_OFF = "Less Details\nFees 0.50 EGP\nTotal Amount 331 EGP\nReference 618354162200"
+
+
+async def test_total_minus_fee_with_piasters_is_confirmed_by_its_exact_sms(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "piasters-sms")
+    bundle = await _link_sms(client, auth_headers, [candidate], "piasters-phone")
+    body = "notice: You have received EGP 330.50 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    # The big amount is cut off the photo: nothing read as the amount, only
+    # the fee and the total (331 - 0.50 = 330.50).
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"currency": "EGP"}),
+        10,
+    )
+    await _text(app, _CUT_OFF)
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 1
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["resolution_result"]["fields"]["amount"]["value"] == "330.50"
+    assert detail["review_status"] != "NEEDS_REVIEW"
+
+
+async def test_total_minus_fee_with_piasters_without_its_sms_waits(
+    client, auth_headers, app
+):
+    candidate, _ = await run_receipt(client, auth_headers, app, "piasters-none")
+    bundle = await _link_sms(client, auth_headers, [candidate], "piasters-none-ph")
+    # A bank SMS of the total, not of the transfer: no match.
+    body = "notice: You have received EGP 331.00 via InstaPay"
+    await _send_sms(client, bundle, body, _now())
+    await model_suggest(
+        app.state.database,
+        app.state.object_storage,
+        FakeReader({"currency": "EGP"}),
+        10,
+    )
+    await _text(app, _CUT_OFF)
+    counts = await auto_confirm(
+        app.state.database, app.state.object_storage, app.state.settings
+    )
+    assert counts["sms_day"] == 0
+    detail = await _detail(client, auth_headers, candidate)
+    assert detail["review_status"] == "NEEDS_REVIEW"
+    resolution = detail["resolution_result"]
+    assert resolution["waiting_for"]["reason"] == "no_amount"
+    assert resolution["fields"]["amount"]["value"] != "330.50"
+
+
 def test_amount_from_fee_and_total() -> None:
     from relay.infrastructure.text_recheck import (
         amounts,
