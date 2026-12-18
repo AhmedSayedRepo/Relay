@@ -254,9 +254,7 @@ def bank_app_amount(text: str) -> str | None:
 # A bank app's IPN transfer screen ("التحويل الى حساب آخر", "00 - Instant
 # Payment Network IPN") prints the amount beside "القيمة" with no currency:
 # "3000 القيمه" (its fee line, "10 EGP رسوم", is the only amount with EGP).
-_IPN_TRANSFER = re.compile(
-    r"instant\s*payment|\bIPN\b|التحويل\s*ال[يى]\s*حساب", re.I
-)
+_IPN_TRANSFER = re.compile(r"instant\s*payment|\bIPN\b|التحويل\s*ال[يى]\s*حساب", re.I)
 _VALUE_LINE = re.compile(
     r"^\W*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(?:EGP|جنيه)?\s*القيم[ةه]\W*$"
     r"|^\W*القيم[ةه]\s*:?\s*(?:EGP|جنيه)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\W*$",
