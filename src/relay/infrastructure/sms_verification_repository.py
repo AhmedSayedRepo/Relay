@@ -320,6 +320,9 @@ class SqlSmsVerificationRepository:
                     aware(row.occurred_at),
                     candidate_id,
                     bool((row.metadata_json or {}).get("instapay_seen")),
+                    aware(row.captured_at),
+                    aware(row.received_at),
+                    (row.metadata_json or {}).get("delivery"),
                 )
             )
         if current_branch(self.session) is not None:

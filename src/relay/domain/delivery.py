@@ -13,7 +13,8 @@ The record is diagnostic: a broken or unknown one is dropped, never the SMS.
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from relay.domain.agent import JsonValue
 
@@ -173,3 +174,167 @@ def parse_delivery(raw: JsonValue) -> dict[str, JsonValue] | None:
     if exits := _kept(raw.get("exits"), MAX_EXITS, _exit):
         found["exits"] = exits
     return found or None
+
+
+# --- Explaining a delay ---------------------------------------------------
+
+# A stage longer than this is a delay worth explaining.
+SLOW = timedelta(seconds=120)
+
+
+@dataclass(frozen=True, slots=True)
+class Stage:
+    name: str  # to_phone, to_app, to_send, to_server
+    started: datetime
+    ended: datetime
+    reasons: list[str]
+
+    @property
+    def seconds(self) -> int:
+        return max(0, int((self.ended - self.started).total_seconds()))
+
+
+def _at(value: JsonValue) -> datetime | None:
+    text = utc_time(value)
+    return datetime.fromisoformat(text) if text else None
+
+
+def _state(value: JsonValue) -> dict[str, JsonValue]:
+    return value if isinstance(value, dict) else {}
+
+
+def _records(value: JsonValue) -> list[dict[str, JsonValue]]:
+    return (
+        [item for item in value if isinstance(item, dict)]
+        if isinstance(value, list)
+        else []
+    )
+
+
+def state_reasons(state: dict[str, JsonValue]) -> list[str]:
+    """What in the phone's state held the app back at that moment. The
+    settings causes share their names with ``phone_fixes``."""
+    reasons = []
+    if state.get("idle") is True:
+        reasons.append("doze")
+    elif state.get("light_idle") is True:
+        reasons.append("light_doze")
+    if state.get("unrestricted") is False:
+        reasons.append("battery_optimized")
+    if state.get("background_restricted") is True:
+        reasons.append("background_restricted")
+    if state.get("power_save") is True:
+        reasons.append("battery_saver_on")
+    if state.get("bucket") == "restricted":
+        reasons.append("standby_restricted")
+    elif state.get("bucket") == "rare":
+        reasons.append("standby_rare")
+    if state.get("network") == "none":
+        reasons.append("no_network")
+    elif state.get("validated") is False:
+        reasons.append("network_without_internet")
+    return reasons
+
+
+def _to_phone(
+    center: datetime, phone: datetime, capture: dict[str, JsonValue]
+) -> Stage:
+    reasons = []
+    if phone - center > SLOW:
+        boot = _at(capture.get("boot_at"))
+        off = boot is not None and center <= boot <= phone
+        reasons.append("phone_was_off" if off else "carrier_or_no_signal")
+    return Stage("to_phone", center, phone, reasons)
+
+
+def _to_app(start: datetime, captured: datetime, record: dict[str, JsonValue]) -> Stage:
+    if captured - start <= SLOW:
+        return Stage("to_app", start, captured, [])
+    if not record:
+        return Stage("to_app", start, captured, ["no_delivery_record"])
+    capture = _state(record.get("capture"))
+    source = record.get("source")
+    reasons = []
+    if source == "inbox":
+        reasons.append("caught_from_inbox")
+        started = _at(capture.get("app_started_at"))
+        if started is not None and started > start:
+            reasons.append("app_was_not_running")
+        for item in _records(record.get("exits")):
+            if isinstance(item.get("reason"), str):
+                reasons.append(f"app_closed_{item['reason']}")
+        if isinstance(record.get("trigger"), str):
+            reasons.append(f"caught_at_{record['trigger']}")
+    elif source == "notification":
+        reasons.append("notification_shown_late")
+    else:
+        reasons.append("app_slow_to_save")
+    return Stage("to_app", start, captured, reasons + state_reasons(capture))
+
+
+def _to_send(captured: datetime, end: datetime, record: dict[str, JsonValue]) -> Stage:
+    if end - captured <= SLOW:
+        return Stage("to_send", captured, end, [])
+    if not record:
+        return Stage("to_send", captured, end, ["no_delivery_record"])
+    attempts = _records(record.get("attempts"))
+    count = record.get("attempt_count")
+    failed = count - 1 if type(count) is int and count > 0 else len(attempts)
+    reasons = [f"failed_attempts_{failed}"] if failed > 0 else []
+    for item in attempts:
+        if isinstance(item.get("result"), str) and item["result"] != "auth_renewed":
+            reasons.append(f"upload_{item['result']}")
+    first = _at(attempts[0].get("at")) if attempts else _at(record.get("sent_at"))
+    begun = _at(record.get("queued_at")) or captured
+    if first is not None and first - begun > SLOW:
+        # Android held the upload job back: Doze, standby or no network.
+        reasons.append("upload_job_deferred")
+    reasons += state_reasons(_state(record.get("capture")))
+    reasons += [f"{r}_at_send" for r in state_reasons(_state(record.get("send")))]
+    return Stage("to_send", captured, end, reasons)
+
+
+def explain(
+    occurred_at: datetime,
+    captured_at: datetime,
+    received_at: datetime,
+    delivery: JsonValue,
+) -> dict[str, JsonValue]:
+    """Each stage of one SMS with its length and why a slow one was slow.
+
+    to_phone: the bank's SMS centre to the phone; to_app: the phone to the
+    app; to_send: the app to the request that got through; to_server: that
+    request to the server. An event from before the delivery record still
+    splits into to_app and to_send from captured_at."""
+    record = delivery if isinstance(delivery, dict) else {}
+    center = _at(record.get("sms_center_at")) or occurred_at
+    phone = _at(record.get("phone_received_at"))
+    sent = _at(record.get("sent_at"))
+    stages = []
+    if phone is not None:
+        stages.append(_to_phone(center, phone, _state(record.get("capture"))))
+    stages.append(_to_app(phone or center, captured_at, record))
+    stages.append(_to_send(captured_at, sent or received_at, record))
+    if sent is not None:
+        slow = received_at - sent > SLOW
+        reasons = ["slow_request_or_phone_clock"] if slow else []
+        stages.append(Stage("to_server", sent, received_at, reasons))
+    total = max(0, int((received_at - center).total_seconds()))
+    slowest = max(stages, key=lambda item: item.seconds)
+    source = record.get("source")
+    return {
+        "total_seconds": total,
+        "late": total > SLOW.total_seconds(),
+        "slowest": slowest.name if slowest.seconds > SLOW.total_seconds() else None,
+        "source": source if isinstance(source, str) else None,
+        "stages": [
+            {
+                "stage": item.name,
+                "from": item.started.isoformat(),
+                "to": item.ended.isoformat(),
+                "seconds": item.seconds,
+                "reasons": list(dict.fromkeys(item.reasons)),
+            }
+            for item in stages
+        ],
+    }

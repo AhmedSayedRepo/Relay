@@ -14,6 +14,7 @@ from relay.application.sms_verification_ports import (
     StoredVerification,
 )
 from relay.domain.agent import JsonValue
+from relay.domain.delivery import explain
 from relay.domain.events import INSTAPAY_SENDER
 from relay.domain.search import has_amount, has_text
 from relay.domain.sms_verification import (
@@ -208,6 +209,16 @@ class SmsVerificationService:
                     ),
                     "reason": why[0],
                     "reason_candidate_id": str(why[1]) if why[1] else None,
+                    "delay": (
+                        explain(
+                            sms.occurred_at,
+                            sms.captured_at,
+                            sms.received_at,
+                            sms.delivery,
+                        )
+                        if sms.captured_at and sms.received_at
+                        else None
+                    ),
                 }
             )
         return {

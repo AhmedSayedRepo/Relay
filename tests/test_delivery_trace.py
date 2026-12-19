@@ -109,3 +109,146 @@ async def test_unknown_keys_trimmed(
     assert "body" not in delivery
     assert delivery["capture"] == {"screen_on": True, "bucket": "rare"}
     assert [a["result"] for a in delivery["attempts"]] == ["no_network"]
+
+
+# --- Explaining a delay (stages and reasons) ------------------------------
+
+from relay.domain.delivery import explain  # noqa: E402
+
+T0 = datetime(2026, 12, 18, 10, 44, tzinfo=UTC)  # 12:44 Cairo
+
+
+def at(minutes: float) -> datetime:
+    return T0 + timedelta(minutes=minutes)
+
+
+def iso(minutes: float) -> str:
+    return at(minutes).isoformat()
+
+
+def stage(result: dict[str, Any], name: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(s for s in result["stages"] if s["stage"] == name)
+    return found
+
+
+def test_sms_caught_late_from_inbox_after_app_was_closed() -> None:
+    result = explain(
+        at(0),
+        at(166),
+        at(170),
+        {
+            "source": "inbox",
+            "trigger": "sync",
+            "sms_center_at": iso(0),
+            "phone_received_at": iso(0.1),
+            "capture": {"app_started_at": iso(165), "unrestricted": False},
+            "exits": [{"at": iso(20), "reason": "low_memory"}],
+            "attempt_count": 1,
+            "sent_at": iso(169.9),
+        },
+    )
+    assert result["late"] is True
+    assert result["total_seconds"] == 170 * 60
+    assert result["slowest"] == "to_app"
+    reasons = stage(result, "to_app")["reasons"]
+    assert "caught_from_inbox" in reasons
+    assert "app_was_not_running" in reasons
+    assert "app_closed_low_memory" in reasons
+    assert "battery_optimized" in reasons
+    assert stage(result, "to_phone")["reasons"] == []
+
+
+def test_sms_reached_phone_late() -> None:
+    result = explain(
+        at(0),
+        at(170),
+        at(170.1),
+        {
+            "source": "live",
+            "trigger": "receiver",
+            "sms_center_at": iso(0),
+            "phone_received_at": iso(169.9),
+            "sent_at": iso(170.05),
+        },
+    )
+    assert result["slowest"] == "to_phone"
+    assert stage(result, "to_phone")["reasons"] == ["carrier_or_no_signal"]
+    assert stage(result, "to_app")["reasons"] == []
+
+
+def test_upload_failed_several_times() -> None:
+    result = explain(
+        at(0),
+        at(0.1),
+        at(60),
+        {
+            "source": "live",
+            "phone_received_at": iso(0),
+            "attempts": [
+                {"at": iso(1), "result": "no_network"},
+                {"at": iso(20), "result": "timeout"},
+                {"at": iso(40), "result": "no_network"},
+            ],
+            "attempt_count": 4,
+            "sent_at": iso(59.9),
+            "capture": {"network": "none"},
+        },
+    )
+    assert result["slowest"] == "to_send"
+    reasons = stage(result, "to_send")["reasons"]
+    assert reasons[0] == "failed_attempts_3"
+    assert "upload_no_network" in reasons and "upload_timeout" in reasons
+    assert "no_network" in reasons
+
+
+def test_upload_job_held_back_by_android() -> None:
+    result = explain(
+        at(0),
+        at(0.1),
+        at(45),
+        {
+            "source": "live",
+            "phone_received_at": iso(0),
+            "queued_at": iso(0.1),
+            "attempt_count": 1,
+            "sent_at": iso(45),
+            "capture": {"idle": True},
+        },
+    )
+    reasons = stage(result, "to_send")["reasons"]
+    assert "upload_job_deferred" in reasons and "doze" in reasons
+
+
+def test_event_without_record_splits_in_two() -> None:
+    result = explain(at(0), at(170), at(170.01), None)
+    assert [s["stage"] for s in result["stages"]] == ["to_app", "to_send"]
+    assert stage(result, "to_app")["reasons"] == ["no_delivery_record"]
+    assert result["slowest"] == "to_app"
+
+
+def test_fast_sms_is_not_late() -> None:
+    result = explain(at(0), at(0.05), at(0.1), {"source": "live", "sent_at": iso(0.1)})
+    assert result["late"] is False
+    assert result["slowest"] is None
+    assert all(s["reasons"] == [] for s in result["stages"])
+
+
+@pytest.mark.asyncio
+async def test_bank_sms_rows_carry_delay(
+    client: AsyncClient, auth_headers: dict[str, str]
+) -> None:
+    _, bundle = await provision(client, auth_headers, "trace-page")
+    now = datetime.now(UTC)
+    item = event(bundle["installation_id"])
+    item["occurred_at"] = (now - timedelta(hours=2)).isoformat()
+    item["delivery"] = {
+        "source": "inbox",
+        "phone_received_at": (now - timedelta(hours=2)).isoformat(),
+        "sent_at": now.isoformat(),
+    }
+    await client.post(BATCH, headers=headers(bundle), json={"events": [item]})
+    page = await client.get("/api/v1/bank-sms", headers=auth_headers)
+    row = page.json()["items"][0]
+    assert row["delay"]["late"] is True
+    assert row["delay"]["slowest"] == "to_app"
+    assert "caught_from_inbox" in row["delay"]["stages"][1]["reasons"]
