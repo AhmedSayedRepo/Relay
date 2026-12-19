@@ -70,4 +70,11 @@ describe("ConnectionLog", () => {
     const unknown = await screen.findByTestId("strip-unknown");
     expect(unknown).toHaveStyle({ width: "25%" });
   });
+
+  it("draws the rest of today, which has not happened yet, as no data, not as connected", async () => {
+    // The clock is pinned at 12:00 Cairo, so 12:00–24:00 is still to come.
+    mount({ ...base, contacts: 3, first_at: at("06:00"), last_at: at("11:50"), gaps: [] });
+    const future = await screen.findByTestId("strip-future");
+    expect(future).toHaveStyle({ left: "50%", width: "50%" });
+  });
 });

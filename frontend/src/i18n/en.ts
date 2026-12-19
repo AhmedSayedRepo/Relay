@@ -80,7 +80,7 @@ export const en = {
       confirmedTotal: "Receipts confirmed in this range, by a matching bank SMS (auto) or by a reviewer. Each payment is counted once.",
       notConfirmed: "Receipts waiting in Review. The amounts are what the readers saw so far; they join the confirmed total once confirmed.",
       smsMatched: "Receipts in this range matched to an incoming bank SMS with the same amount.",
-      duplicatesConfirmed: "Groups of receipts a reviewer confirmed are the same payment; each group counts once.",
+      rejected: "Receipts rejected in this range, by a person or by Relay. Open them to bring back any real receipt.",
       duplicatesPossible: "Receipts that look like another receipt (same reference, or same amount and sender), waiting for a decision.",
       queue: { ready: "Every field was read; one click confirms.", missing: "A field could not be read; pick or type it.", duplicate: "May be the same payment as another receipt.", in_progress: "A reviewer has started on it.", done: "Reviewed, with some fields marked unavailable." },
       sms: { VERIFIED: "Receipts matched to a bank SMS.", WAITING: "Receipts in Review with no matching bank SMS yet; it may still arrive.", UNMATCHED: "Receipts checked with no bank SMS of that amount that day.", AMBIGUOUS: "More than one bank SMS fits the receipt; a reviewer picks.", UNUSED: "Incoming bank SMS that no receipt has used: a receipt photo may be missing." },
@@ -89,7 +89,7 @@ export const en = {
     smsUnused: "Bank SMS with no receipt",
     smsTitle: "Bank SMS matching", sms: { VERIFIED: "Matched", WAITING: "Waiting for SMS", UNMATCHED: "No SMS found", AMBIGUOUS: "Unclear (several SMS)" },
     phonesTitle: "Per phone", phonesIntro: "Receipts each phone sent in this range and their confirmed total.", phone: "Phone", received: "Receipts", confirmed: "Confirmed", noPhones: "No receipts from any phone in this range.",
-    reviewMoney: "Money waiting for review", reviewMoneyHint: "Amounts read so far; not in the total until confirmed", duplicatesConfirmed: "Confirmed duplicates", duplicatesConfirmedHint: "Groups of the same payment, counted once", duplicatesPossible: "Possible duplicates", duplicatesPossibleHint: "Waiting receipts that look like another one", smsMatchedHint: "of {count} receipts in range", smsMatchedHintRejected: "of {count} receipts in range · {rejected} rejected",
+    reviewMoney: "Money waiting for review", reviewMoneyHint: "Amounts read so far; not in the total until confirmed", rejectedCard: "Rejected receipts", rejectedCardHint: "Set aside; not in any total", duplicatesPossible: "Possible duplicates", duplicatesPossibleHint: "Waiting receipts that look like another one", smsMatchedHint: "of {count} receipts in range",
     exportExcel: "Export to Excel", custom: "Custom", rangeLabel: "Range", period: "Period", shiftDayHint: "The day of the chosen shift", fromTime: "From time", toTime: "To time", confirmedReceipts: "Confirmed receipts", smsMatchedCard: "Matched to a bank SMS", smsMatchedCol: "SMS matched", ofReceipts: "of {count} receipts in range", yesterday: "Yesterday", filterHint: "Every number below uses this range.",
   },
   transactions: {

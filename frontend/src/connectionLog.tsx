@@ -47,6 +47,10 @@ export function ConnectionLog({ token, phones }: { token: string; phones: Phone[
   const startDay = data?.log_starts ? parts(data.log_starts).day : null;
   const beforeLog = !!data && (startDay === null || day < startDay);
   const noData = startDay === null || startDay > day ? 1440 : startDay === day && data?.log_starts ? parts(data.log_starts).minute : 0;
+  // The rest of today has not happened yet: no data either.
+  const today = cairoDate();
+  const nowAt = parts(new Date().toISOString()).minute;
+  const future = day === today ? 1440 - nowAt : day > today ? 1440 : 0;
   const notice = !data || !beforeLog ? null : startDay === null ? c.noLog : formatMessage(c.logStarts, { date: new Date(data.log_starts as string).toLocaleDateString(tag, { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Cairo" }) });
   return <Dialog.Root open={isOpen} onOpenChange={setOpen}>
     <Dialog.Trigger asChild><button type="button" className="secondary"><Icon name="calendar" size={16} />{c.button}</button></Dialog.Trigger>
@@ -65,6 +69,7 @@ export function ConnectionLog({ token, phones }: { token: string; phones: Phone[
           {data.contacts > 0 && <p>{formatMessage(c.summary, { count: new Intl.NumberFormat(tag).format(data.contacts), first: data.first_at ? clock(data.first_at) : "—", last: data.last_at ? clock(data.last_at) : "—" })}</p>}
           <div className="connection-strip" role="img" aria-label={c.stripLabel} dir="ltr" style={{ position: "relative", height: "1.25rem", background: "var(--success)", borderRadius: 4, overflow: "hidden" }}>
             {gaps.map((gap) => { const from = onStrip(gap.from, day); const to = onStrip(gap.to, day); return to > from ? <span key={gap.from} style={{ position: "absolute", top: 0, bottom: 0, left: `${from / 14.4}%`, width: `${(to - from) / 14.4}%`, background: "#c0392b" }} /> : null; })}
+            {future > 0 && <span data-testid="strip-future" style={{ position: "absolute", top: 0, bottom: 0, left: `${(1440 - future) / 14.4}%`, width: `${future / 14.4}%`, background: "var(--line-strong)" }} />}
             {noData > 0 && <span data-testid="strip-unknown" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${noData / 14.4}%`, background: "var(--line-strong)" }} />}
           </div>
           <div dir="ltr" style={{ display: "flex", justifyContent: "space-between", fontSize: ".75rem" }}>{["00", "06", "12", "18", "24"].map((hour) => <span key={hour}>{hour}</span>)}</div>
