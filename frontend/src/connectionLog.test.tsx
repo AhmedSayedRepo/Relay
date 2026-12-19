@@ -1,16 +1,22 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionLog } from "./connectionLog";
-import { cairoDate } from "./hooks";
 import { I18nProvider } from "./i18n";
 
 const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } }));
-const day = cairoDate();
+// Pinned to a winter day: Egypt is UTC+2 in winter, so the +02:00 offsets below stay right all year.
+const day = "2026-01-15";
 const at = (time: string) => new Date(`${day}T${time}:00+02:00`).toISOString();
 const phones = [{ id: "d1", name: "Counter", sms: false }, { id: "d2", name: "Bank phone", sms: true }];
 const base = { device_id: "d2", device_name: "Bank phone", day, sms_phone: true, threshold_minutes: 30 };
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+beforeEach(() => {
+  // Fake only Date so the component's cairoDate() sees the pinned winter day; timers stay real.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(`${day}T10:00:00Z`));
+});
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 function mount(body: unknown) {
   const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(() => json(body));
