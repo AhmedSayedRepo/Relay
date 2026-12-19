@@ -82,7 +82,7 @@ export const ar = {
       confirmedTotal: "الإيصالات اللي اتأكدت في الفترة دي، برسالة بنك بنفس المبلغ (تلقائي) أو من المراجع. كل دفعة بتتحسب مرة واحدة.",
       notConfirmed: "إيصالات مستنية في المراجعة. المبالغ هي اللي القارئ شافها لحد دلوقتي، وبتدخل المؤكد بعد التأكيد.",
       smsMatched: "إيصالات الفترة دي اللي اتطابقت مع رسالة بنك واردة بنفس المبلغ.",
-      duplicatesConfirmed: "مجموعات إيصالات المراجع أكد إنها نفس الدفعة؛ كل مجموعة بتتحسب مرة.",
+      rejected: "إيصالات اترفضت في الفترة، من حد أو من Relay. افتحها عشان ترجّع أي إيصال حقيقي.",
       duplicatesPossible: "إيصالات شبه إيصال تاني (نفس المرجع، أو نفس المبلغ والمرسل) مستنية قرار.",
       queue: { ready: "كل الحقول اتقرت؛ ضغطة واحدة وتتأكد.", missing: "فيه حقل ماتقراش؛ اختاره أو اكتبه.", duplicate: "ممكن تكون نفس دفعة إيصال تاني.", in_progress: "حد بدأ يراجعها.", done: "اتراجعت، وفيه حقول متعلّم إنها مش متاحة." },
       sms: { VERIFIED: "إيصالات اتطابقت مع رسالة بنك.", WAITING: "إيصالات في المراجعة لسه مالهاش رسالة بنك؛ ممكن توصل.", UNMATCHED: "إيصالات اتشيّكت ومفيش رسالة بنك بنفس المبلغ في اليوم ده.", AMBIGUOUS: "أكتر من رسالة بنك تنفع للإيصال؛ المراجع يختار.", UNUSED: "رسايل بنك واردة مفيش إيصال استخدمها: ممكن صورة إيصال ناقصة." },
@@ -91,7 +91,7 @@ export const ar = {
     smsUnused: "رسايل بنك من غير إيصال",
     smsTitle: "مطابقة رسائل البنك", sms: { VERIFIED: "مطابقة", WAITING: "بانتظار الرسالة", UNMATCHED: "لا توجد رسالة", AMBIGUOUS: "غير واضح (عدة رسائل)" },
     phonesTitle: "حسب الهاتف", phonesIntro: "الإيصالات التي أرسلها كل هاتف في هذه الفترة ومجموعها المؤكد.", phone: "الهاتف", received: "الإيصالات", confirmed: "المؤكدة", noPhones: "لا توجد إيصالات من أي هاتف في هذه الفترة.",
-    reviewMoney: "مبالغ تنتظر المراجعة", reviewMoneyHint: "المبالغ المقروءة حتى الآن؛ لا تدخل في الإجمالي قبل التأكيد", duplicatesConfirmed: "تكرارات مؤكدة", duplicatesConfirmedHint: "مجموعات لنفس الدفعة، تُحسب مرة واحدة", duplicatesPossible: "تكرارات محتملة", duplicatesPossibleHint: "إيصالات تنتظر وتشبه إيصالاً آخر", smsMatchedHint: "من {count} إيصال في الفترة", smsMatchedHintRejected: "من {count} إيصال في الفترة · {rejected} مرفوض",
+    reviewMoney: "مبالغ تنتظر المراجعة", reviewMoneyHint: "المبالغ المقروءة حتى الآن؛ لا تدخل في الإجمالي قبل التأكيد", rejectedCard: "مرفوض", rejectedCardHint: "متشالة على جنب؛ مش داخلة في أي إجمالي", duplicatesPossible: "تكرارات محتملة", duplicatesPossibleHint: "إيصالات تنتظر وتشبه إيصالاً آخر", smsMatchedHint: "من {count} إيصال في الفترة",
     exportExcel: "تصدير إلى Excel", custom: "مخصص", rangeLabel: "الفترة", period: "الفترة", shiftDayHint: "يوم الوردية المختارة", fromTime: "من الساعة", toTime: "إلى الساعة", confirmedReceipts: "إيصالات مؤكدة", smsMatchedCard: "مطابقة لرسالة بنك", smsMatchedCol: "مطابقة SMS", ofReceipts: "من {count} إيصال في الفترة", yesterday: "أمس", filterHint: "كل الأرقام بالأسفل تستخدم هذه الفترة.",
   },
   transactions: {

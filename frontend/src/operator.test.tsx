@@ -91,6 +91,22 @@ describe("Sprint 7 operator experience", () => {
     expect(screen.getAllByText(/2,501/).length).toBeGreaterThan(0);
   });
 
+  it("shows rejected receipts as their own card, in place of confirmed duplicates", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => json({ ...dashboard, rejected_count: 4 }));
+    renderRelay(<MemoryRouter><Dashboard token="token" /></MemoryRouter>);
+    const card = (await screen.findByText("Rejected receipts")).closest(".metric");
+    expect(card).toHaveTextContent("4");
+    expect(screen.queryByText("Confirmed duplicates")).not.toBeInTheDocument();
+    expect(screen.queryByText(/4 rejected/)).not.toBeInTheDocument();
+  });
+
+  it("leaves the duplicate column empty for a receipt with no copies, instead of saying Unique", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((request) => String(request).includes("/shifts") ? json({ items: [], open: null }) : json({ items: [{ id: "r1", created_at: "2026-09-07T10:00:00Z", review_status: "AUTO_ACCEPTED", is_canonical: false, duplicate_of_candidate_id: null, device_name: "Counter", amount: "100.00", currency: "EGP", reference_original: "REF1" }], total: 1 }));
+    renderRelay(<MemoryRouter><Transactions token="token" /></MemoryRouter>);
+    expect(await screen.findByText("REF1")).toBeInTheDocument();
+    expect(screen.queryByText("Unique")).not.toBeInTheDocument();
+  });
+
   it("renders intentional authorization, service, and empty states", async () => {
     // The shift bar asks for /shifts too: only the list answers 403, then empty.
     const fetcher = vi.spyOn(globalThis, "fetch");
