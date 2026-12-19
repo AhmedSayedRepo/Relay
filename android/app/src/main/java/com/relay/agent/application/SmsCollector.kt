@@ -2,6 +2,7 @@ package com.relay.agent.application
 
 import android.util.Log
 import com.relay.agent.domain.AgentStore
+import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.CollectionOutcome
 import com.relay.agent.domain.EventOutbox
 import com.relay.agent.domain.GenericEvent
@@ -24,10 +25,13 @@ class SmsCollector(
      * or stopped). Its event id comes from the message itself, so catching up
      * twice sends it once; the server also skips an SMS it already has.
      */
-    suspend fun collectMissed(message: IncomingSms): CollectionOutcome {
+    suspend fun collectMissed(
+        message: IncomingSms,
+        trace: CaptureTrace? = null
+    ): CollectionOutcome {
         val installation = store.read().installationId
         val key = "$installation|sms|${message.sender}|${message.receivedAtMillis}|${message.body}"
-        return collect(message, UUID.nameUUIDFromBytes(key.toByteArray()).toString())
+        return collect(message, UUID.nameUUIDFromBytes(key.toByteArray()).toString(), trace = trace)
     }
 
     /**
@@ -35,20 +39,27 @@ class SmsCollector(
      * a second source next to the bank SMS, for when the bank sends no SMS.
      * Named after its content, so a notification shown again is sent once.
      */
-    suspend fun collectInstaPay(text: String, postedAtMillis: Long): CollectionOutcome {
+    suspend fun collectInstaPay(
+        text: String,
+        postedAtMillis: Long,
+        trace: CaptureTrace? = null
+    ): CollectionOutcome {
         val installation = store.read().installationId
         val key = "$installation|instapay|$postedAtMillis|$text"
         return collect(
             IncomingSms(INSTAPAY_SENDER, text, postedAtMillis),
             UUID.nameUUIDFromBytes(key.toByteArray()).toString(),
-            INSTAPAY_RULE
+            INSTAPAY_RULE,
+            trace
         )
     }
 
     suspend fun collect(
         message: IncomingSms,
         eventId: String? = null,
-        fixedRule: String? = null
+        fixedRule: String? = null,
+        /** How and when it was caught, sent to Relay to explain a delay. */
+        trace: CaptureTrace? = null
     ): CollectionOutcome {
         val state = store.read()
         val configuration = state.configuration
@@ -88,7 +99,8 @@ class SmsCollector(
             capturedAt,
             message.sender,
             message.body,
-            ruleId
+            ruleId,
+            trace
         )
         val result = try {
             outbox.enqueue(value)

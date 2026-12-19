@@ -133,7 +133,7 @@ class ConfigurationSyncWorker(context: Context, parameters: WorkerParameters) :
         return when (outcome) {
             SyncOutcome.SUCCESS -> {
                 // Bank SMS that arrived while Android had the app stopped.
-                runCatching { app.catchUpSmsSinceLastCheck() }
+                runCatching { app.catchUpSmsSinceLastCheck("sync") }
                 val upload = app.controller.upload()
                 app.imageCollector.collect()
                 val imageUpload = app.imageUploader.upload()
@@ -173,7 +173,7 @@ class EventUploadWorker(context: Context, parameters: WorkerParameters) :
 
     private suspend fun send(app: RelayApplication): Result {
         // A bank SMS the receiver could not save in time is in the inbox.
-        runCatching { app.catchUpSmsSinceLastCheck() }
+        runCatching { app.catchUpSmsSinceLastCheck("upload") }
         val eventOutcome = app.controller.upload()
         app.imageCollector.collect()
         val imageOutcome = app.imageUploader.upload()

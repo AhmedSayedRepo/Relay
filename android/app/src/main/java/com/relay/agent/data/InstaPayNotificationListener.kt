@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import com.relay.agent.BuildConfig
 import com.relay.agent.RelayApplication
+import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.CollectionOutcome
 import com.relay.agent.domain.OneTimeCodes
 import kotlinx.coroutines.launch
@@ -55,7 +56,14 @@ class InstaPayNotificationListener : NotificationListenerService() {
         val text = moneyReceived(notification) ?: return
         val app = RelayApplication.from(applicationContext)
         app.applicationScope.launch {
-            val outcome = app.smsCollector.collectInstaPay(text, notification.postTime)
+            val trace = CaptureTrace(
+                source = "notification",
+                trigger = "listener",
+                smsCenterAt = notification.postTime,
+                phoneReceivedAt = notification.postTime,
+                state = runCatching { app.phoneState.read() }.getOrNull()
+            )
+            val outcome = app.smsCollector.collectInstaPay(text, notification.postTime, trace)
             if (outcome == CollectionOutcome.CAPTURED) app.uploadScheduler.enqueue()
         }
     }

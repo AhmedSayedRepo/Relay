@@ -2,13 +2,21 @@ package com.relay.agent.data
 
 import com.relay.agent.domain.GenericEvent
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-class EventCodec {
-    fun encode(event: GenericEvent): ByteArray = buildJsonObject {
+class EventCodec(private val delivery: DeliveryCodec = DeliveryCodec()) {
+    /** The trace is left out rather than the SMS when the two do not fit. */
+    fun encode(event: GenericEvent): ByteArray {
+        val full = bytes(event, withTrace = true)
+        if (full.size <= MAX_PLAINTEXT_BYTES) return full
+        return bytes(event, withTrace = false).also { require(it.size <= MAX_PLAINTEXT_BYTES) }
+    }
+
+    private fun bytes(event: GenericEvent, withTrace: Boolean): ByteArray = buildJsonObject {
         put("event_id", event.eventId)
         put("installation_id", event.installationId)
         put("collector", event.collector)
@@ -19,13 +27,14 @@ class EventCodec {
         put("sender", event.sender)
         put("body", event.body)
         put("rule_id", event.ruleId)
-    }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_PLAINTEXT_BYTES) }
+        if (withTrace) event.trace?.let { put("trace", delivery.encodeTrace(it)) }
+    }.toString().toByteArray(Charsets.UTF_8)
 
     fun decode(bytes: ByteArray): GenericEvent {
         require(bytes.size <= MAX_PLAINTEXT_BYTES)
         val value = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
         require(
-            value.keys == setOf(
+            value.keys - "trace" == setOf(
                 "event_id",
                 "installation_id",
                 "collector",
@@ -48,7 +57,8 @@ class EventCodec {
             value.getValue("captured_at").jsonPrimitive.content,
             value.getValue("sender").jsonPrimitive.content,
             value.getValue("body").jsonPrimitive.content,
-            value.getValue("rule_id").jsonPrimitive.content
+            value.getValue("rule_id").jsonPrimitive.content,
+            (value["trace"] as? JsonObject)?.let(delivery::decodeTrace)
         )
     }
 

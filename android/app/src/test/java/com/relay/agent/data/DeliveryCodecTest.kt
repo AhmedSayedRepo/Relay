@@ -48,7 +48,9 @@ class DeliveryCodecTest {
         val delivery = Delivery(
             trace = trace,
             queuedAt = t0 + 70_000,
-            attempts = listOf(UploadAttempt(t0 + 80_000, "no_network", null, PhoneState(network = "none"))),
+            attempts = listOf(
+                UploadAttempt(t0 + 80_000, "no_network", null, PhoneState(network = "none"))
+            ),
             attemptCount = 2,
             sentAt = t0 + 90_000,
             sendState = PhoneState(screenOn = true, network = "cellular")
@@ -57,7 +59,10 @@ class DeliveryCodecTest {
         assertEquals("inbox", json.getValue("source").jsonPrimitive.content)
         assertEquals("sync", json.getValue("trigger").jsonPrimitive.content)
         assertEquals("2025-12-18T10:44:00Z", json.getValue("sms_center_at").jsonPrimitive.content)
-        assertEquals("2025-12-18T10:44:05Z", json.getValue("phone_received_at").jsonPrimitive.content)
+        assertEquals(
+            "2025-12-18T10:44:05Z",
+            json.getValue("phone_received_at").jsonPrimitive.content
+        )
         assertEquals("2025-12-18T10:45:30Z", json.getValue("sent_at").jsonPrimitive.content)
         assertEquals(2, json.getValue("attempt_count").jsonPrimitive.int)
         val capture = json.getValue("capture").jsonObject
@@ -66,7 +71,12 @@ class DeliveryCodecTest {
         assertFalse(capture.containsKey("light_idle")) // unknown stays out
         val attempt = json.getValue("attempts").jsonArray.single().jsonObject
         assertEquals("no_network", attempt.getValue("result").jsonPrimitive.content)
-        assertEquals("low_memory", json.getValue("exits").jsonArray.single().jsonObject.getValue("reason").jsonPrimitive.content)
+        assertEquals(
+            "low_memory",
+            json.getValue(
+                "exits"
+            ).jsonArray.single().jsonObject.getValue("reason").jsonPrimitive.content
+        )
         assertTrue(json.getValue("send").jsonObject.containsKey("screen_on"))
     }
 

@@ -2,7 +2,6 @@ package com.relay.agent.data
 
 import com.relay.agent.domain.ApiFailure
 import com.relay.agent.domain.CaptureTrace
-import com.relay.agent.domain.Credentials
 import com.relay.agent.domain.Delivery
 import com.relay.agent.domain.GenericEvent
 import java.util.UUID
@@ -123,9 +122,18 @@ class HttpRelayApiTest {
 
     @Test
     fun sendsEachEventsDeliveryRecordBesideIt() = runTest {
-        server.enqueue(MockResponse().setBody("""{"results":[{"event_id":"event-1","status":"accepted"}]}"""))
+        server.enqueue(
+            MockResponse().setBody("""{"results":[{"event_id":"event-1","status":"accepted"}]}""")
+        )
         val traced = event("event-1").copy(
-            delivery = Delivery(CaptureTrace("live", "receiver", 0L, 0L), 0L, emptyList(), 1, 0L, null)
+            delivery = Delivery(
+                CaptureTrace("live", "receiver", 0L, 0L),
+                0L,
+                emptyList(),
+                1,
+                0L,
+                null
+            )
         )
         api.uploadEvents("access", listOf(traced))
         val body = server.takeRequest().body.readUtf8()

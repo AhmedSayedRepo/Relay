@@ -231,7 +231,10 @@ class SmsCollectorTest {
             message.receivedAtMillis + 4_000,
             state = PhoneState(idle = true)
         )
-        assertEquals(CollectionOutcome.CAPTURED, collector(state, outbox, true).collectMissed(message, trace))
+        assertEquals(
+            CollectionOutcome.CAPTURED,
+            collector(state, outbox, true).collectMissed(message, trace)
+        )
         assertEquals(trace, outbox.events.single().trace)
     }
 }

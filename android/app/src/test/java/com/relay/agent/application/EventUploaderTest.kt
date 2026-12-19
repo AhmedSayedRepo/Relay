@@ -1,8 +1,8 @@
 package com.relay.agent.application
 
 import com.relay.agent.domain.AgentStore
-import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.ApiFailure
+import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.Configuration
 import com.relay.agent.domain.ConfigurationParser
 import com.relay.agent.domain.Credentials

@@ -16,6 +16,7 @@ import com.relay.agent.data.ConfigurationCodec
 import com.relay.agent.data.CrashLog
 import com.relay.agent.data.CredentialCodec
 import com.relay.agent.data.DataStoreAgentStore
+import com.relay.agent.data.DeliveryCodec
 import com.relay.agent.data.EncryptedBinaryOutbox
 import com.relay.agent.data.EncryptedSqliteOutbox
 import com.relay.agent.data.EventUploadScheduler
@@ -23,9 +24,11 @@ import com.relay.agent.data.HttpRelayApi
 import com.relay.agent.data.InstaPayNotificationListener
 import com.relay.agent.data.KeystoreCredentialCipher
 import com.relay.agent.data.PhoneHealthReader
+import com.relay.agent.data.PhoneStateReader
 import com.relay.agent.data.SafTreeImageSource
 import com.relay.agent.data.SmsInbox
 import com.relay.agent.data.SyncScheduler
+import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.CollectionOutcome
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +93,10 @@ class RelayApplication : Application() {
         this,
         Manifest.permission.RECEIVE_SMS
     ) == PackageManager.PERMISSION_GRANTED
+
+    /** The phone's state for each bank SMS's delivery record. */
+    val phoneState by lazy { PhoneStateReader(this) }
+    private val deliveryCodec by lazy { DeliveryCodec() }
     val controller by lazy {
         AgentController(
             store,
@@ -99,7 +106,11 @@ class RelayApplication : Application() {
             binaryOutbox,
             ::smsPermissionGranted,
             imageSource::accessGranted,
-            brandingChanged = branding::update
+            brandingChanged = branding::update,
+            phoneState = { if (BuildConfig.SMS_CAPTURE) phoneState.read() else null },
+            deliveryBytes = {
+                deliveryCodec.encodeDelivery(it).toString().toByteArray().size
+            }
         )
     }
 
@@ -125,9 +136,7 @@ class RelayApplication : Application() {
     suspend fun catchUpSms(days: Long = CATCH_UP_DAYS): Int {
         if (!readSmsGranted()) return 0
         val since = System.currentTimeMillis() - days * 24 * 60 * 60 * 1000
-        val captured = SmsInbox(this).since(since).count {
-            smsCollector.collectMissed(it) == CollectionOutcome.CAPTURED
-        }
+        val captured = collectFromInbox(since, "manual", null)
         if (captured > 0) uploadScheduler.enqueue()
         return captured
     }
@@ -137,19 +146,40 @@ class RelayApplication : Application() {
      * inbox since the last check, while the app was stopped by Android and
      * missed them. The same SMS sent twice is recognised and kept once.
      */
-    suspend fun catchUpSmsSinceLastCheck(): Int {
+    suspend fun catchUpSmsSinceLastCheck(trigger: String = "sync"): Int {
         if (!readSmsGranted()) return 0
         val prefs = getSharedPreferences(CATCH_UP_PREFS, MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val floor = now - CATCH_UP_DAYS * DAY_MILLIS
         val last = prefs.getLong(LAST_CHECK, floor)
         val since = maxOf(floor, last - OVERLAP_MILLIS)
-        val captured = SmsInbox(this).since(since).count {
-            smsCollector.collectMissed(it) == CollectionOutcome.CAPTURED
-        }
+        val captured =
+            collectFromInbox(since, trigger, prefs.getLong(LAST_CHECK, 0).takeIf { it > 0 })
         prefs.edit { putLong(LAST_CHECK, now) }
         if (captured > 0) uploadScheduler.enqueue()
         return captured
+    }
+
+    /**
+     * Bank SMS from the inbox, each with how it was caught: what woke the
+     * catch-up ([trigger]), when the inbox was last checked, the phone's
+     * state now and Android closing the app since the SMS came.
+     */
+    private suspend fun collectFromInbox(since: Long, trigger: String, lastCheck: Long?): Int {
+        val state = runCatching { phoneState.read() }.getOrNull()
+        return SmsInbox(this).since(since).count { sms ->
+            val arrived = sms.phoneReceivedAtMillis ?: sms.receivedAtMillis
+            val trace = CaptureTrace(
+                source = "inbox",
+                trigger = trigger,
+                smsCenterAt = sms.receivedAtMillis,
+                phoneReceivedAt = sms.phoneReceivedAtMillis,
+                lastInboxCheckAt = lastCheck,
+                state = state,
+                exits = runCatching { phoneState.exitsSince(arrived) }.getOrDefault(emptyList())
+            )
+            smsCollector.collectMissed(sms, trace) == CollectionOutcome.CAPTURED
+        }
     }
     val imageCollector by lazy { ImageCollector(store, imageSource, binaryOutbox) }
     val imageUploader by lazy { ImageUploader(store, api, binaryOutbox) }
@@ -161,7 +191,7 @@ class RelayApplication : Application() {
         applicationScope.launch {
             controller.initialize()
             scheduler.schedule()
-            runCatching { catchUpSmsSinceLastCheck() }
+            runCatching { catchUpSmsSinceLastCheck("app_start") }
         }
     }
 

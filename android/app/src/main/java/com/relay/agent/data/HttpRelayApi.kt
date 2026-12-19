@@ -34,9 +34,12 @@ class HttpRelayApi(
     /** What the phone looked like since its last contact (see PhoneHealthReader). */
     private val health: (suspend () -> JsonObject?)? = null
 ) : RelayApi {
+    private val deliveryCodec = DeliveryCodec()
     private val base = baseUrl.toHttpUrl().also {
         require(
-            it.username.isEmpty() && it.password.isEmpty() && it.query == null &&
+            it.username.isEmpty() &&
+                it.password.isEmpty() &&
+                it.query == null &&
                 it.fragment == null
         )
         require(it.encodedPath == "/")
@@ -157,6 +160,9 @@ class HttpRelayApi(
                                     }
                                 )
                                 put("metadata", buildJsonObject { put("rule_id", event.ruleId) })
+                                event.delivery?.let {
+                                    put("delivery", deliveryCodec.encodeDelivery(it))
+                                }
                             }
                         )
                     }

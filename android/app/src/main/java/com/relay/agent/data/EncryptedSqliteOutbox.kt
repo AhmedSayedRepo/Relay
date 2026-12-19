@@ -9,21 +9,25 @@ import com.relay.agent.domain.EventOutbox
 import com.relay.agent.domain.GenericEvent
 import com.relay.agent.domain.OutboxEntry
 import com.relay.agent.domain.OutboxStats
+import com.relay.agent.domain.UploadAttempt
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class EncryptedSqliteOutbox(
     context: Context,
     private val cipher: CredentialCipher,
     private val codec: EventCodec = EventCodec(),
+    private val deliveryCodec: DeliveryCodec = DeliveryCodec(),
     private val nowMillis: () -> Long = System::currentTimeMillis,
     databaseName: String = "relay-outbox.db"
 ) : SQLiteOpenHelper(
     context,
     File(context.noBackupFilesDir, databaseName).absolutePath,
     null,
-    1
+    2
 ),
     EventOutbox {
     override fun onCreate(db: SQLiteDatabase) {
@@ -42,9 +46,32 @@ class EncryptedSqliteOutbox(
             "CREATE TABLE outbox_meta (id INTEGER PRIMARY KEY CHECK(id = 1), dropped INTEGER NOT NULL)"
         )
         db.execSQL("INSERT INTO outbox_meta(id, dropped) VALUES(1, 0)")
+        createAttempts(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createAttempts(db)
+    }
+
+    /**
+     * Failed uploads per event, for the delivery record: times, a cause and
+     * the phone's state, no message content, so not encrypted.
+     */
+    private fun createAttempts(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS outbox_attempts (
+                event_id TEXT NOT NULL,
+                at INTEGER NOT NULL,
+                result TEXT NOT NULL,
+                status INTEGER,
+                state TEXT
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS ix_outbox_attempts ON outbox_attempts(event_id, at)"
+        )
+    }
 
     override suspend fun enqueue(event: GenericEvent): EnqueueResult = io {
         val encrypted = cipher.encrypt(codec.encode(event))
@@ -91,7 +118,7 @@ class EncryptedSqliteOutbox(
         val corrupted = mutableListOf<String>()
         db.query(
             "outbox",
-            arrayOf("event_id", "retry_count", "ciphertext"),
+            arrayOf("event_id", "retry_count", "ciphertext", "created_at"),
             null,
             null,
             null,
@@ -105,7 +132,9 @@ class EncryptedSqliteOutbox(
                     entries +=
                         OutboxEntry(
                             codec.decode(cipher.decrypt(cursor.getBlob(2))),
-                            cursor.getInt(1)
+                            cursor.getInt(1),
+                            cursor.getLong(3),
+                            attempts(db, id)
                         )
                 } catch (_: Exception) {
                     corrupted += id
@@ -117,6 +146,69 @@ class EncryptedSqliteOutbox(
             incrementDropped(db, corrupted.size)
         }
         entries
+    }
+
+    override suspend fun recordAttempt(eventIds: Set<String>, attempt: UploadAttempt) = ioUnit {
+        val db = writableDatabase
+        val state = attempt.state?.let { deliveryCodec.encodeState(it).toString() }
+        db.beginTransaction()
+        try {
+            eventIds.forEach { id ->
+                db.insert(
+                    "outbox_attempts",
+                    null,
+                    ContentValues().apply {
+                        put("event_id", id)
+                        put("at", attempt.atMillis)
+                        put("result", attempt.result)
+                        attempt.status?.let { put("status", it) }
+                        state?.let { put("state", it) }
+                    }
+                )
+                // Only the latest few go to Relay; keep no more than those.
+                db.execSQL(
+                    "DELETE FROM outbox_attempts WHERE event_id = ? AND rowid NOT IN (" +
+                        "SELECT rowid FROM outbox_attempts WHERE event_id = ? " +
+                        "ORDER BY at DESC, rowid DESC LIMIT $MAX_ATTEMPTS)",
+                    arrayOf(id, id)
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun attempts(db: SQLiteDatabase, eventId: String): List<UploadAttempt> = db.query(
+        "outbox_attempts",
+        arrayOf("at", "result", "status", "state"),
+        "event_id = ?",
+        arrayOf(eventId),
+        null,
+        null,
+        "at ASC, rowid ASC"
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                val state = if (cursor.isNull(3)) {
+                    null
+                } else {
+                    runCatching {
+                        deliveryCodec.decodeState(
+                            Json.parseToJsonElement(cursor.getString(3)).jsonObject
+                        )
+                    }.getOrNull()
+                }
+                add(
+                    UploadAttempt(
+                        cursor.getLong(0),
+                        cursor.getString(1),
+                        if (cursor.isNull(2)) null else cursor.getInt(2),
+                        state
+                    )
+                )
+            }
+        }
     }
 
     override suspend fun remove(eventIds: Set<String>) = ioUnit {
@@ -136,6 +228,7 @@ class EncryptedSqliteOutbox(
     override suspend fun discardAll() = ioUnit {
         val db = writableDatabase
         val removed = db.delete("outbox", null, null)
+        db.delete("outbox_attempts", null, null)
         if (removed > 0) incrementDropped(db, removed)
     }
 
@@ -162,6 +255,13 @@ class EncryptedSqliteOutbox(
             arrayOf((nowMillis() - MAX_RETENTION_MILLIS).toString())
         )
         if (removed > 0) incrementDropped(db, removed)
+        forgetOrphanAttempts(db)
+    }
+
+    private fun forgetOrphanAttempts(db: SQLiteDatabase) {
+        db.execSQL(
+            "DELETE FROM outbox_attempts WHERE event_id NOT IN (SELECT event_id FROM outbox)"
+        )
     }
 
     private fun dropOldest(db: SQLiteDatabase): Boolean {
@@ -176,6 +276,7 @@ class EncryptedSqliteOutbox(
         if (ids.isEmpty()) return
         val placeholders = ids.joinToString(",") { "?" }
         db.delete("outbox", "event_id IN ($placeholders)", ids.toTypedArray())
+        db.delete("outbox_attempts", "event_id IN ($placeholders)", ids.toTypedArray())
     }
 
     private fun count(db: SQLiteDatabase): Int = db.rawQuery(
@@ -214,6 +315,7 @@ class EncryptedSqliteOutbox(
         const val MAX_ENCRYPTED_BYTES = 2L * 1024 * 1024
         const val MAX_SINGLE_ENCRYPTED_BYTES = 12 * 1024
         const val MAX_BATCH = 20
+        const val MAX_ATTEMPTS = DeliveryCodec.MAX_ATTEMPTS
         const val MAX_RETENTION_MILLIS = 7L * 24 * 60 * 60 * 1000
     }
 }
