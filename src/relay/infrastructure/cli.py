@@ -2076,6 +2076,38 @@ async def auto_confirm(
         )
         return same
 
+    async def two_sources(confirmed_id: UUID, free_event_id: UUID) -> bool:
+        """The message that confirmed ``confirmed_id`` and the free one are a
+        bank SMS and an InstaPay app notification. Kept apart (further apart
+        than the twin window that folds one transfer into one record), they
+        can still be one transfer shown twice."""
+        from relay.domain.events import INSTAPAY_SENDER
+        from relay.infrastructure.sms_verification_models import SmsVerificationRow
+
+        async with database.session() as session:
+            first = await session.scalar(
+                select(SmsVerificationRow.sms_event_id).where(
+                    SmsVerificationRow.candidate_id == confirmed_id,
+                    SmsVerificationRow.status == "VERIFIED",
+                )
+            )
+            if first is None:
+                return False
+            found = await session.execute(
+                select(RawEventRow.id, RawEventRow.payload).where(
+                    RawEventRow.id.in_((first, free_event_id))
+                )
+            )
+            senders = {
+                row[0]: row[1].get("sender") if isinstance(row[1], dict) else None
+                for row in found
+            }
+        if first not in senders or free_event_id not in senders:
+            return False
+        return (senders[first] == INSTAPAY_SENDER) != (
+            senders[free_event_id] == INSTAPAY_SENDER
+        )
+
     used: set[UUID] = set()
 
     async def waiting(candidate_id: UUID, resolution: Any, reason: str) -> None:
@@ -2328,8 +2360,14 @@ async def auto_confirm(
                 counts["copies"] += 1
                 continue
             # Another bank SMS of this amount is free: a second payment, so
-            # it is not held as a repeat; that SMS confirms it below.
-            repeat = None
+            # it is not held as a repeat; that SMS confirms it below. Unless
+            # the two messages are a bank SMS and an InstaPay notification,
+            # one for each receipt: maybe one transfer shown twice, so it
+            # waits in Review beside the confirmed one (marked "not a copy",
+            # the free message confirms it). Two references read and
+            # different prove two transfers: no repeat is found then.
+            if repeat is not None and not await two_sources(same, free.event_id):
+                repeat = None
         previous = resolution.get("possible_repeat")
         # The original goes on as usual (repeated() returns None for it); only
         # the copies wait in Review, shown side by side with it.
