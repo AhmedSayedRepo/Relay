@@ -86,3 +86,17 @@
 
 - [ ] Failing tests: retryable failure records an attempt with its result; the next upload sends `attempts`, `attempt_count`, `queued_at`, `sent_at`; `invalid_envelope` on a traced event keeps it queued and the next batch has no `delivery`; HTTP body has `delivery` beside each event.
 - [ ] Implement; estimator adds the trace's real size. CI (`ktlintCheck testFullDebugUnitTest lint… assemble…`) green. Commit, open PR.
+
+### Task 6: Notification for each late SMS, with a confirmed fix (added 2026-12-19 by Ahmed)
+
+**Files:**
+- Create: `src/relay/domain/phone_fixes.py` (shared with the connection-gap PR)
+- Modify: `src/relay/infrastructure/alerts.py` (kind `late_sms`: block at end of `current_alerts`, branch before final return of `describe`, section at end of `render_email`)
+- Test: `tests/test_phone_fixes.py`, `tests/test_delivery_trace.py`
+
+**Interfaces:**
+- Produces: `PhoneFix(cause: str, en: str, ar: str)`; `confirmed_fixes(state: Mapping[str, Any]) -> list[PhoneFix]` reading health keys (`battery_unrestricted`, `background_restricted`, `power_save`, `standby_bucket`, `sms_allowed`, `instapay_allowed`) and delivery keys (`unrestricted`, `bucket`).
+- Rule (Ahmed): a fix only when a logged flag confirms the cause; otherwise the notification states the delay and its stage, no advice, never a checklist.
+
+- [ ] Failing tests: each flag → its fix; flags fine or missing → `[]`; late SMS today → one `late_sms` alert with stage and fixes from the capture/send state; fast SMS → none.
+- [ ] Implement; email line and dashboard. Commit.
