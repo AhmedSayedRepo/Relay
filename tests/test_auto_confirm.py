@@ -14,7 +14,7 @@ from relay.infrastructure.cli import auto_confirm, model_suggest
 from relay.infrastructure.models import DeviceRow
 from relay.infrastructure.processing_models import ReceiptCandidateRow
 from relay.infrastructure.text_recheck import VERSION, recipient_matches, signals
-from tests.test_events import provision
+from tests.test_events import event, headers, provision
 from tests.test_evidence_backend import run_receipt
 from tests.test_sms_verification import _send_sms
 
@@ -88,6 +88,20 @@ async def _link_sms(client, auth_headers, candidates, name):
 
 def _now():
     return datetime.now(CAIRO).replace(microsecond=0)
+
+
+async def _send_message(client, bundle, sender, body, rule, moment):
+    """One message from the bank phone: a bank SMS or, with sender
+    "InstaPay" and rule "instapay-app", an InstaPay app notification."""
+    item = event(bundle["installation_id"], sender=sender, body=body)
+    item["metadata"] = {"rule_id": rule}
+    item["occurred_at"] = item["captured_at"] = (
+        moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    )
+    response = await client.post(
+        "/api/v1/device/events/batch", headers=headers(bundle), json={"events": [item]}
+    )
+    assert response.json()["results"][0]["status"] == "accepted", response.text
 
 
 async def test_same_day_bank_sms_confirms_on_amount(client, auth_headers, app):
@@ -321,25 +335,33 @@ async def _same_payment(
     sender=PAYER,
     offline=False,
     paddle=None,
+    messages=None,
+    at=None,
 ):
     """Receipts of 2,150 from one sender, one text each (every other one
     without a reference number, the rest each with its own), and that many
     bank SMS of 2,150; auto-confirm runs twice (the next minute sees the
     first one confirmed). The bank phone was last heard from just now, or two
     hours ago when ``offline``; ``paddle`` is classic PaddleOCR's text on all.
+    ``messages`` (sender, body, rule, time) replace the bank SMS; with ``at``
+    the receipts reached their phone at it, a minute apart.
     Each receipt's status and resolution."""
+    from relay.infrastructure.event_models import RawEventRow
+
     receipts = [
         (await run_receipt(client, auth_headers, app, f"{name}-{i}"))[0]
         for i in range(len(texts))
     ]
     bundle = await _link_sms(client, auth_headers, receipts, f"{name}-phone")
-    for _ in range(sms):
+    for _ in range(sms if messages is None else 0):
         await _send_sms(
             client,
             bundle,
             "notice: You have received EGP 2,150.00 via InstaPay",
             _now(),
         )
+    for sender_name, body, rule, moment in messages or ():
+        await _send_message(client, bundle, sender_name, body, rule, moment)
     await model_suggest(
         app.state.database,
         app.state.object_storage,
@@ -371,6 +393,9 @@ async def _same_payment(
                 from relay.infrastructure.ppocr_reader import VERSION as PPOCR
 
                 row.machine_result = row.machine_result | {PPOCR: {"text": paddle}}
+            if at is not None:
+                event = await session.get(RawEventRow, row.raw_event_id)
+                event.occurred_at = at + timedelta(minutes=index)
         seen = datetime.now(UTC) - timedelta(hours=2 if offline else 0)
         receipt_phones = {UUID(receipt["device_id"]) for receipt in receipts}
         for device in await session.scalars(select(DeviceRow)):
@@ -416,6 +441,76 @@ async def test_a_second_bank_sms_confirms_the_second_same_payment(
     )
     # Two SMS of the amount that day: two payments, each confirmed by one.
     assert [row["status"] for row in rows] == ["AUTO_ACCEPTED", "AUTO_ACCEPTED"]
+
+
+def _notice_then_sms():
+    """An InstaPay notification of 2,150 at noon yesterday and a bank SMS of
+    2,150 45 minutes later: too far apart to be folded into one record, yet
+    maybe one transfer shown twice (as on 18 Dec: InstaPay 1:24 pm, QNB SMS
+    stamped 12:44 pm)."""
+    noon = (_now() - timedelta(days=1)).replace(hour=12, minute=0, second=0)
+    return noon, [
+        (
+            "InstaPay",
+            f"You have received 2150.00 EGP from {PAYER}",
+            "instapay-app",
+            noon,
+        ),
+        (
+            "ALERT-QNB",
+            "notice: IPN transfer received with amount of EGP 2150.00 on 3761",
+            "generic-alert",
+            noon + timedelta(minutes=45),
+        ),
+    ]
+
+
+async def test_a_bank_sms_and_an_instapay_notice_hold_the_second_same_payment(
+    client, auth_headers, app
+):
+    noon, messages = _notice_then_sms()
+    rows = await _same_payment(
+        client,
+        auth_headers,
+        app,
+        "two-sources",
+        0,
+        [SAME_PAYMENT_TEXT] * 2,
+        messages=messages,
+        at=noon + timedelta(minutes=1),
+    )
+    # One receipt confirmed; the other waits in Review beside it, neither
+    # confirmed by the second message nor rejected.
+    assert sorted(row["status"] for row in rows) == ["AUTO_ACCEPTED", "NEEDS_REVIEW"]
+    kept = next(row for row in rows if row["status"] == "AUTO_ACCEPTED")
+    held = next(row for row in rows if row["status"] == "NEEDS_REVIEW")
+    assert held["possible_repeat"]["with"] == kept["id"]
+    assert "sms_verified" not in held
+
+
+async def test_a_held_same_payment_marked_not_a_copy_is_confirmed(
+    client, auth_headers, app
+):
+    noon, messages = _notice_then_sms()
+    rows = await _same_payment(
+        client,
+        auth_headers,
+        app,
+        "two-sources-ok",
+        0,
+        [SAME_PAYMENT_TEXT] * 2,
+        messages=messages,
+        at=noon + timedelta(minutes=1),
+    )
+    held = next(row for row in rows if row["status"] == "NEEDS_REVIEW")
+    marked = await client.post(
+        f"/api/v1/receipts/{held['id']}/not-a-copy", headers=auth_headers
+    )
+    assert marked.status_code == 204, marked.text
+    await auto_confirm(app.state.database, app.state.object_storage, app.state.settings)
+    async with app.state.database.session() as session:
+        row = await session.get(ReceiptCandidateRow, UUID(held["id"]))
+        assert row.review_status == "AUTO_ACCEPTED"
 
 
 async def test_nothing_is_rejected_as_the_same_payment_while_the_bank_phone_is_off(
