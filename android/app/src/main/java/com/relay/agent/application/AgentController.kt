@@ -251,7 +251,11 @@ class AgentController(
                                 .size * 6
                             ) + 512
                     estimatedBytes <= 14 * 1024
-                }.ifEmpty { listOf(ready.first()) }
+                }.ifEmpty {
+                    // One SMS too big with its record: send it without the record.
+                    val first = ready.first()
+                    listOf(first.copy(event = first.event.copy(delivery = null)))
+                }
         val ids = selected.map { it.event.eventId }.toSet()
         try {
             suspend fun renew() {

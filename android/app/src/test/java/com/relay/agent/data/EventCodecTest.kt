@@ -48,6 +48,17 @@ class EventCodecTest {
         assertNull(decoded.trace)
     }
 
+    @Test
+    fun aBrokenTraceCostsTheTraceNotTheSms() {
+        val stored = """{"event_id":"e","installation_id":"i","collector":"sms",""" +
+            """"schema_version":1,"config_version":3,"occurred_at":"2024-01-01T00:00:00Z",""" +
+            """"captured_at":"2024-01-01T00:00:01Z","sender":"S","body":"B","rule_id":"r",""" +
+            """"trace":{"trigger":"sync","exits":[{"at":1}]}}"""
+        val decoded = codec.decode(stored.toByteArray())
+        assertEquals("B", decoded.body)
+        assertNull(decoded.trace)
+    }
+
     private fun event(body: String) = GenericEvent(
         "00000000-0000-0000-0000-000000000001",
         "00000000-0000-0000-0000-000000000002",

@@ -284,7 +284,13 @@ def _to_send(captured: datetime, end: datetime, record: dict[str, JsonValue]) ->
     for item in attempts:
         if isinstance(item.get("result"), str) and item["result"] != "auth_renewed":
             reasons.append(f"upload_{item['result']}")
-    first = _at(attempts[0].get("at")) if attempts else _at(record.get("sent_at"))
+    # The first try is known only when no attempt was trimmed on the phone.
+    whole = type(count) is int and count - 1 == len(attempts)
+    first = (
+        _at(attempts[0].get("at") if attempts else record.get("sent_at"))
+        if whole or not attempts
+        else None
+    )
     begun = _at(record.get("queued_at")) or captured
     if first is not None and first - begun > SLOW:
         # Android held the upload job back: Doze, standby or no network.

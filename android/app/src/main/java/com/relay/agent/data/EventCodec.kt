@@ -58,7 +58,10 @@ class EventCodec(private val delivery: DeliveryCodec = DeliveryCodec()) {
             value.getValue("sender").jsonPrimitive.content,
             value.getValue("body").jsonPrimitive.content,
             value.getValue("rule_id").jsonPrimitive.content,
-            (value["trace"] as? JsonObject)?.let(delivery::decodeTrace)
+            // Diagnostic only: a trace that cannot be read is dropped, never the SMS.
+            (value["trace"] as? JsonObject)?.let {
+                runCatching { delivery.decodeTrace(it) }.getOrNull()
+            }
         )
     }
 

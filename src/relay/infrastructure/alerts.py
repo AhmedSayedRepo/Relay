@@ -303,8 +303,14 @@ async def _late_sms(
         stage = next(s for s in delay["stages"] if s["stage"] == delay["slowest"])
         fixes = []
         if delay["slowest"] in PHONE_SIDE and isinstance(record, dict):
-            # The state the phone was in while this stage dragged on.
-            state = {**(record.get("send") or {}), **(record.get("capture") or {})}
+            # The state the phone was in while this stage dragged on: when
+            # caught, for catching; when caught or sent, for sending.
+            capture = record.get("capture") or {}
+            state = (
+                capture
+                if delay["slowest"] == "to_app"
+                else {**(record.get("send") or {}), **capture}
+            )
             fixes = [
                 {"cause": fix.cause, "en": fix.en, "ar": fix.ar}
                 for fix in confirmed_fixes(state)

@@ -361,3 +361,44 @@ def test_late_sms_in_warnings_email() -> None:
     assert (
         "arrived late" in html and "2 h 50 min" in html and "Set Unrestricted." in html
     )
+
+
+@pytest.mark.asyncio
+async def test_setting_seen_only_at_send_is_no_proof_for_a_late_catch(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    """The SMS waited before the app caught it; battery saver is only known
+    to be on when it was finally sent: no advice."""
+    now = datetime.now(UTC)
+    [alert] = await _late_alerts(
+        app,
+        {
+            "source": "inbox",
+            "phone_received_at": (now - timedelta(minutes=50)).isoformat(),
+            "send": {"power_save": True},
+            "sent_at": now.isoformat(),
+        },
+        client,
+        auth_headers,
+        "late-send-only",
+    )
+    assert alert["stage"] == "to_app"
+    assert alert["fixes"] == []
+
+
+def test_trimmed_attempts_do_not_claim_the_upload_was_held_back() -> None:
+    """Only the last five attempts reach the server: the first of those is
+    not the first try, so nothing says Android held the upload back."""
+    attempts = [{"at": iso(10 + i), "result": "timeout"} for i in range(5)]
+    result = explain(
+        at(0),
+        at(0.1),
+        at(30),
+        {
+            "queued_at": iso(0.1),
+            "attempts": attempts,
+            "attempt_count": 9,
+            "sent_at": iso(30),
+        },
+    )
+    assert "upload_job_deferred" not in stage(result, "to_send")["reasons"]

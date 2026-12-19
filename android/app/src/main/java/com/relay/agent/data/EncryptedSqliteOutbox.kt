@@ -134,7 +134,8 @@ class EncryptedSqliteOutbox(
                             codec.decode(cipher.decrypt(cursor.getBlob(2))),
                             cursor.getInt(1),
                             cursor.getLong(3),
-                            attempts(db, id)
+                            // Diagnostic only: never what decides a row is corrupt.
+                            runCatching { attempts(db, id) }.getOrDefault(emptyList())
                         )
                 } catch (_: Exception) {
                     corrupted += id

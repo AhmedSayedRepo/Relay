@@ -183,7 +183,8 @@ class EventUploaderTest {
         api: UploadApi,
         outbox: MemoryOutbox,
         phone: PhoneState? = null,
-        clock: () -> Long = { 5_000L }
+        clock: () -> Long = { 5_000L },
+        recordBytes: (com.relay.agent.domain.Delivery) -> Int = { 0 }
     ) = AgentController(
         store,
         api,
@@ -192,8 +193,18 @@ class EventUploaderTest {
         now = { "now" },
         newRequestId = { "stable-renewal" },
         phoneState = { phone },
-        nowMillis = clock
+        nowMillis = clock,
+        deliveryBytes = recordBytes
     )
+
+    @Test
+    fun anSmsTooBigWithItsRecordGoesWithoutIt() = runTest {
+        val outbox = MemoryOutbox(listOf(event(1)))
+        val api = UploadApi().apply { responses += listOf(IngestionResult("event-1", "accepted")) }
+        controller(UploadStore(), api, outbox, recordBytes = { 20_000 }).upload()
+        assertNull(api.submitted.single().single().delivery)
+        assertTrue(outbox.entries.isEmpty())
+    }
 
     @Test
     fun failedUploadIsRecordedWithItsCause() = runTest {
