@@ -397,4 +397,10 @@ export const ar = {
     auto: "تلقائي", unreadable: "لون الكلام ده مش هيتقري على اللون الأساسي. اختار لون أفتح.",
     save: "احفظ الألوان", saved: "الألوان اتحفظت.", failed: "معرفناش نحفظ الألوان. جرّب تاني.",
   },
+  connectionLog: {
+    button: "سجل الاتصال", title: "سجل الاتصال", phone: "الهاتف", day: "اليوم", loading: "جارِ التحميل…", failed: "معرفناش نحمّل سجل الاتصال.",
+    empty: "مفيش أي اتصال من الهاتف ده في اليوم ده.", noGaps: "مفيش انقطاع في اليوم ده.", stillOpen: "لسه مقطوع",
+    summary: "{count} اتصال · أول اتصال {first} · آخر اتصال {last}", minutes: "{count} دقيقة", stripLabel: "اليوم من 00:00 لحد 24:00، والانقطاع بالأحمر",
+    causes: { phone_off: "الهاتف كان مقفول", force_stopped: "التطبيق اتقفل بالإجبار", app_killed: "الهاتف قفل التطبيق", no_internet: "الهاتف كان من غير إنترنت", unknown: "السبب مش معروف" },
+  },
 } as const satisfies Messages;

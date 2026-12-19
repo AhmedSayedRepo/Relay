@@ -394,6 +394,12 @@ export const en = {
     auto: "Automatic", unreadable: "This text colour would not be readable on the main colour. Choose a lighter one.",
     save: "Save colours", saved: "Colours saved.", failed: "The colours could not be saved. Try again.",
   },
+  connectionLog: {
+    button: "Connection log", title: "Connection log", phone: "Phone", day: "Day", loading: "Loading…", failed: "The connection log could not be loaded.",
+    empty: "No contact from this phone on this day.", noGaps: "No disconnections on this day.", stillOpen: "still disconnected",
+    summary: "{count} contacts · first {first} · last {last}", minutes: "{count} min", stripLabel: "The day, 00:00 to 24:00, with disconnections in red",
+    causes: { phone_off: "The phone was off", force_stopped: "The app was force-stopped", app_killed: "The app was closed by the phone", no_internet: "The phone had no internet", unknown: "Cause unknown" },
+  },
 } as const;
 
 export type DeepWiden<T> = T extends string ? string : T extends readonly unknown[] ? { readonly [K in keyof T]: DeepWiden<T[K]> } : T extends object ? { readonly [K in keyof T]: DeepWiden<T[K]> } : T;
