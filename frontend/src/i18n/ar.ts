@@ -399,8 +399,8 @@ export const ar = {
   },
   connectionLog: {
     button: "سجل الاتصال", title: "سجل الاتصال", phone: "الهاتف", day: "اليوم", loading: "جارِ التحميل…", failed: "معرفناش نحمّل سجل الاتصال.",
-    empty: "مفيش أي اتصال من الهاتف ده في اليوم ده.", noGaps: "مفيش انقطاع في اليوم ده.", stillOpen: "لسه مقطوع",
-    summary: "{count} اتصال · أول اتصال {first} · آخر اتصال {last}", minutes: "{count} دقيقة", stripLabel: "اليوم من 00:00 لحد 24:00، والانقطاع بالأحمر",
+    empty: "مفيش أي اتصال من الهاتف ده في اليوم ده.", noLog: "لسه مفيش سجل اتصال للموبايل ده", logStarts: "سجل الاتصال للموبايل ده بيبدأ من {date}", noGaps: "مفيش انقطاع في اليوم ده.", stillOpen: "لسه مقطوع",
+    summary: "{count} اتصال · أول اتصال {first} · آخر اتصال {last}", minutes: "{count} دقيقة", stripLabel: "اليوم من 00:00 لحد 24:00: المتصل بالأخضر، والانقطاع بالأحمر، ومفيش بيانات بالرمادي",
     causes: { phone_off: "الهاتف كان مقفول", force_stopped: "التطبيق اتقفل بالإجبار", app_killed: "الهاتف قفل التطبيق", no_internet: "الهاتف كان من غير إنترنت", unknown: "السبب مش معروف" },
   },
 } as const satisfies Messages;

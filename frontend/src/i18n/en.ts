@@ -396,8 +396,8 @@ export const en = {
   },
   connectionLog: {
     button: "Connection log", title: "Connection log", phone: "Phone", day: "Day", loading: "Loading…", failed: "The connection log could not be loaded.",
-    empty: "No contact from this phone on this day.", noGaps: "No disconnections on this day.", stillOpen: "still disconnected",
-    summary: "{count} contacts · first {first} · last {last}", minutes: "{count} min", stripLabel: "The day, 00:00 to 24:00, with disconnections in red",
+    empty: "No contact from this phone on this day.", noLog: "No connection log for this phone yet", logStarts: "The connection log for this phone starts on {date}", noGaps: "No disconnections on this day.", stillOpen: "still disconnected",
+    summary: "{count} contacts · first {first} · last {last}", minutes: "{count} min", stripLabel: "The day, 00:00 to 24:00: connected in green, disconnections in red, no data in grey",
     causes: { phone_off: "The phone was off", force_stopped: "The app was force-stopped", app_killed: "The app was closed by the phone", no_internet: "The phone had no internet", unknown: "Cause unknown" },
   },
 } as const;
