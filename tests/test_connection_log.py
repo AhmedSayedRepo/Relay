@@ -180,3 +180,32 @@ def test_a_report_without_exits_still_gives_a_confirmed_permission_fix() -> None
     (gap,) = run(with_report(report))
     assert gap.cause == "unknown"
     assert [f.cause for f in gap.fixes] == ["sms_permission_off"]
+
+
+def test_working_part_covers_every_day_the_gap_touches() -> None:
+    # 20:00 to 08:00 the next morning: only the evening is inside working hours.
+    start, end = at(20, 0, 17), at(8, 0, 18)
+    gap = connection_gaps(
+        [(start, None), (end, None)], at(0, 0, 17), at(0, 0, 19), SMS_THRESHOLD,
+        True, at(23, 0, 18),
+    )[0]
+    assert working_part(gap, CAIRO) == (start, at(23, 0, 17))
+
+
+def test_working_part_spans_first_to_last_qualifying_day() -> None:
+    start, end = at(22, 0, 16), at(10, 0, 18)
+    gap = connection_gaps(
+        [(start, None), (end, None)], at(0, 0, 16), at(0, 0, 19), SMS_THRESHOLD,
+        True, at(23, 0, 18),
+    )[0]
+    assert working_part(gap, CAIRO) == (at(22, 0, 16), at(10, 0, 18))
+
+
+def test_working_part_ignores_a_day_part_below_the_minimum() -> None:
+    start, end = at(22, 30, 17), at(9, 40, 18)  # 30 min the evening, 40 the morning
+    gap = connection_gaps(
+        [(start, None), (end, None)], at(0, 0, 17), at(0, 0, 19), SMS_THRESHOLD,
+        True, at(23, 0, 18),
+    )[0]
+    minimum = timedelta(minutes=35)
+    assert working_part(gap, CAIRO, minimum=minimum) == (at(9, 0, 18), end)

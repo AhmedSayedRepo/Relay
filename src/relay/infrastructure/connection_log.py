@@ -111,15 +111,28 @@ def connection_gaps(
 
 
 def working_part(
-    gap: Gap, zone: ZoneInfo, starts: int = 9, ends: int = 23
+    gap: Gap,
+    zone: ZoneInfo,
+    starts: int = 9,
+    ends: int = 23,
+    minimum: timedelta = timedelta(0),
 ) -> tuple[datetime, datetime] | None:
-    """The gap clipped to working hours on the local day of its end; None
-    when no part of it falls inside them."""
-    day = gap.end.astimezone(zone).date()
-    opens = datetime.combine(day, time(starts), zone)
-    closes = datetime.combine(day, time(ends), zone)
-    clipped = (max(gap.start, opens), min(gap.end, closes))
-    return clipped if clipped[0] < clipped[1] else None
+    """The gap's part inside working hours, over every local day it touches.
+
+    Only a day's part at least ``minimum`` long counts; the result runs from
+    the start of the first such part to the end of the last. None when no
+    day has one."""
+    first = gap.start.astimezone(zone).date()
+    last = gap.end.astimezone(zone).date()
+    parts: list[tuple[datetime, datetime]] = []
+    for offset in range((last - first).days + 1):
+        day = first + timedelta(days=offset)
+        opens = datetime.combine(day, time(starts), zone)
+        closes = datetime.combine(day, time(ends), zone)
+        clipped = (max(gap.start, opens), min(gap.end, closes))
+        if clipped[0] < clipped[1] and clipped[1] - clipped[0] >= minimum:
+            parts.append(clipped)
+    return (parts[0][0], parts[-1][1]) if parts else None
 
 
 def _sms_enabled(settings: dict[str, Any]) -> bool:

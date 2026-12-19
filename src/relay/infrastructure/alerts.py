@@ -59,8 +59,6 @@ INSTAPAY_STOPPED = 3  # bank SMS in a row, none with InstaPay, after some did
 INSTAPAY_MISSING = timedelta(minutes=10)
 # A receipt from a phone with a bank SMS phone, still without its SMS.
 RECEIPT_WITHOUT_SMS = timedelta(minutes=15)
-# A phone disconnection stays listed this long after it ended.
-GAP_LISTED = timedelta(hours=2)
 SENT_KEY = "alerts_sent"
 # Stages a phone setting can slow down: the app catching the SMS and sending it.
 PHONE_SIDE = {"to_app", "to_send"}
@@ -211,12 +209,10 @@ async def current_alerts(
             sms_phone,
             moment,
         ):
-            part = None if gap.open else working_part(gap, zone, WORK_STARTS, WORK_ENDS)
-            if (
-                part is None
-                or part[1] - part[0] < threshold
-                or moment >= gap.end + GAP_LISTED
-            ):
+            if gap.open or not _gap_listed(gap.end, moment, zone):
+                continue
+            part = working_part(gap, zone, WORK_STARTS, WORK_ENDS, threshold)
+            if part is None:
                 continue
             alerts.append(
                 {
@@ -605,6 +601,12 @@ def _sms_waiting(health: Any, moment: datetime) -> tuple[int, datetime] | None:
 
 def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _gap_listed(ended: datetime, moment: datetime, zone: ZoneInfo) -> bool:
+    """A phone disconnection stays listed until the end of the local day it
+    ended on (change this one rule to list it for less)."""
+    return ended.astimezone(zone).date() == moment.astimezone(zone).date()
 
 
 def _duration(minutes: int) -> str:

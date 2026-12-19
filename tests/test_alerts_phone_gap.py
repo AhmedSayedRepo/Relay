@@ -85,8 +85,10 @@ async def test_a_phone_back_after_silence_is_one_warning_with_confirmed_fix(
     assert datetime.fromisoformat(alert["until"]) == at(19, 15, 34)
     assert alert["cause"] == "app_killed"
     assert [fix["cause"] for fix in alert["fixes"]] == ["battery_optimized"]
-    # More than 2 hours after it ended: no longer listed.
-    assert await _gaps(app, at(19, 17, 35)) == []
+    # Listed until the end of its local day, however late.
+    assert len(await _gaps(app, at(19, 23, 30))) == 1
+    # The next day: gone.
+    assert await _gaps(app, at(20, 0, 30)) == []
 
 
 async def test_only_the_part_inside_working_hours_counts(
@@ -105,6 +107,21 @@ async def test_only_the_part_inside_working_hours_counts(
     assert datetime.fromisoformat(found[0]["until"]) == at(19, 9, 40)
     # Keyed by the whole gap's start, not the clipped one.
     assert found[0]["key"].endswith(at(18, 23, 30).astimezone(UTC).isoformat())
+
+
+async def test_a_gap_across_midnight_counts_its_evening_part(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    # Off 20:00 yesterday to 08:00: nothing inside working hours this morning,
+    # but three hours of yesterday evening.
+    contacts = [(at(18, 20), None), (at(19, 8), None)]
+    device_id = await _phone(client, auth_headers, app, "gap-night", contacts)
+    found = await _gaps(app, at(19, 8, 30))
+    assert len(found) == 1
+    assert datetime.fromisoformat(found[0]["since"]) == at(18, 20)
+    assert datetime.fromisoformat(found[0]["until"]) == at(18, 23)
+    start = at(18, 20).astimezone(UTC)
+    assert found[0]["key"] == f"phone_gap:{device_id}:{start.isoformat()}"
 
 
 async def test_a_silence_still_going_on_is_not_a_phone_gap(
