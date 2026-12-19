@@ -9,6 +9,7 @@ import { PeriodBar } from "./shiftBar";
 import { FilterMenu } from "./components/FilterMenu";
 import { SearchBar, type SearchField } from "./components/SearchBar";
 import { Bidi } from "./components/Product";
+import { ConnectionLog } from "./connectionLog";
 import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
 import { formatMessage, useI18n } from "./i18n";
@@ -46,7 +47,7 @@ export function BankSms({ token }: { token: string }) {
   const [opened, setOpened] = useState("");
   useOnPeriodChange(periodKey, () => setOffset(0));
   // Phone status beside the title; search and every filter in one strip.
-  return <section><PageHeading title={m.pages.bankSms[0]} description={m.pages.bankSms[1]} help={contextHelp.devices} actions={smsPhones.length > 0 ? <div className="phone-status" title={b.connectionHint}>{smsPhones.map((item) => { const state = connection(item.last_seen_at); return <span key={String(item.id)} className={"badge " + (state.on ? "success" : "danger")}>{String(item.name ?? "")}: {state.text}</span>; })}</div> : undefined} />
+  return <section><PageHeading title={m.pages.bankSms[0]} description={m.pages.bankSms[1]} help={contextHelp.devices} actions={phones.length > 0 ? <><ConnectionLog token={token} phones={phones.map((item) => ({ id: String(item.id), name: String(item.name ?? ""), sms: smsPhones.includes(item) }))} />{smsPhones.length > 0 && <div className="phone-status" title={b.connectionHint}>{smsPhones.map((item) => { const state = connection(item.last_seen_at); return <span key={String(item.id)} className={"badge " + (state.on ? "success" : "danger")}>{String(item.name ?? "")}: {state.text}</span>; })}</div>}</> : undefined} />
     <div className="panel toolbar"><PeriodBar token={token}><FilterMenu total={data?.total} search={<SearchBar value={search} onChange={(v) => reset(() => setSearch(v))} field={field} onField={(f) => reset(() => setField(f))} fields={["amount", "name", "device"]} />} fields={[
       { key: "phone", label: b.phone, value: device, empty: "", set: (v) => reset(() => setDevice(v)), options: [["", b.allPhones], ...phones.map((item): [string, string] => [String(item.id), String(item.name ?? "")])] },
       { key: "status", label: b.status, value: status, empty: "", set: (v) => reset(() => setStatus(v)), options: [["", b.allStatuses], ...Object.entries(labels)] },

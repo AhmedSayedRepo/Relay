@@ -210,6 +210,18 @@ class SqlEventRepository:
         )
         return int(result.rowcount or 0)
 
+    async def delete_expired_contacts(self, before: datetime) -> int:
+        """Phone contacts past their 30 days (the connection log)."""
+        from relay.infrastructure.agent_models import DeviceContactRow
+
+        result = cast(
+            CursorResult[tuple[()]],
+            await self.session.execute(
+                delete(DeviceContactRow).where(DeviceContactRow.delete_after <= before)
+            ),
+        )
+        return int(result.rowcount or 0)
+
     async def delete_device(self, device_id: UUID) -> int:
         result = cast(
             CursorResult[tuple[()]],

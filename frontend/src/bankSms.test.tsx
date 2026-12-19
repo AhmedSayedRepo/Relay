@@ -60,3 +60,17 @@ describe("late bank SMS", () => {
     expect(screen.getByText("Set it to Unrestricted.")).toBeInTheDocument();
   });
 });
+
+describe("phone disconnection on the dashboard", () => {
+  it("shows a phone_gap as a disconnection with its times, cause and confirmed fix", async () => {
+    serve([], [{ key: "phone_gap:d1:x", kind: "phone_gap", device: "Bank phone", since: "2026-12-18T09:30:00+00:00", until: "2026-12-18T13:34:00+00:00", cause: "app_killed", detail: "battery_saving", fixes: [{ cause: "battery_optimized", en: "Set it to Unrestricted.", ar: "خليها غير مقيد." }] }]);
+    mount(<Dashboard token="t" />);
+    expect(await screen.findByText(/The app was closed by the phone/)).toBeInTheDocument();
+    expect(screen.getByText(/11:30/)).toBeInTheDocument();
+    expect(screen.getByText(/15:34/)).toBeInTheDocument();
+    expect(screen.getByText("Set it to Unrestricted.")).toBeInTheDocument();
+    expect(screen.getAllByText("Phone was disconnected").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/no matching receipt/)).toBeNull();
+    expect(screen.queryByText("0.00")).toBeNull();
+  });
+});

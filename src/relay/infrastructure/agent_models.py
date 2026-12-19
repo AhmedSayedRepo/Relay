@@ -113,3 +113,28 @@ class DeliveryRow(TenantScoped, Base):
     )
     version: Mapped[int] = mapped_column(Integer, primary_key=True)
     device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id"))
+
+
+class DeviceContactRow(TenantScoped, Base):
+    """One contact of a phone with the server, kept 30 days: a request
+    (coalesced to one a minute, as ``devices.last_seen_at``) or a heartbeat
+    with its health report. Read back as the phone's connection log."""
+
+    __tablename__ = "device_contacts"
+    __table_args__ = (
+        CheckConstraint("kind IN ('request', 'heartbeat')", name="contact_kind"),
+        Index("ix_device_contacts_device_at", "device_id", "at"),
+        Index("ix_device_contacts_delete_after", "delete_after"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    device_id: Mapped[UUID] = mapped_column(
+        ForeignKey("devices.id", ondelete="CASCADE"), nullable=False
+    )
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    app_version: Mapped[str | None] = mapped_column(String(64))
+    report: Mapped[dict[str, JsonValue] | None] = mapped_column(JSON)
+    delete_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )

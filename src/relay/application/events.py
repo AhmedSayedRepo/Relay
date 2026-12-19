@@ -186,7 +186,9 @@ class EventService:
         return count
 
     async def purge_expired(self, before: datetime | None = None) -> int:
-        count = await self.uow.events.delete_expired(before or datetime.now(UTC))
+        cutoff = before or datetime.now(UTC)
+        count = await self.uow.events.delete_expired(cutoff)
+        await self.uow.events.delete_expired_contacts(cutoff)
         await self.uow.commit()
         logger.info("events.retention_purged", extra={"count": count})
         return count

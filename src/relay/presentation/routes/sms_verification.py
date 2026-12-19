@@ -12,6 +12,7 @@ from relay.domain.permissions import UNUSED_SMS_READERS, granted
 from relay.domain.search import SearchField
 from relay.domain.sms_verification import MAX_SMS_SOURCES, SmsDirection
 from relay.infrastructure.config import Settings
+from relay.infrastructure.connection_log import day_connection
 from relay.infrastructure.repositories import SqlUnitOfWork
 from relay.infrastructure.sms_verification_repository import (
     build_sms_verification_service,
@@ -125,6 +126,20 @@ async def confirm(
 @router.delete("/receipts/{candidate_id}/sms-verification")
 async def clear(candidate_id: UUID, service: Service) -> dict[str, Any]:
     return await service.clear(candidate_id)
+
+
+@router.get("/bank-sms/connection")
+async def bank_sms_connection(
+    device_id: UUID,
+    request: Request,
+    uow: Annotated[SqlUnitOfWork, Depends(unit_of_work)],
+    day: date | None = None,
+) -> dict[str, Any]:
+    """One phone's disconnections on one day (today by default) in the
+    receipts' local time zone, for the bank SMS page's popup."""
+    zone = ZoneInfo(cast(Settings, request.app.state.settings).receipt_timezone)
+    now = datetime.now(zone)
+    return await day_connection(uow.session, device_id, day or now.date(), zone, now)
 
 
 @router.get("/bank-sms")

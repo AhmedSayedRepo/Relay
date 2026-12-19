@@ -97,3 +97,7 @@ export type Job = {
 /** Why a receipt phone went quiet (app 0.8.1+): its last silence and current risks. */
 export type PhoneGap = { reason: "phone_off" | "force_stopped" | "app_killed" | "no_internet"; detail?: string; at?: string; from?: string; to?: string };
 export type PhoneHealth = { gap?: PhoneGap | null; last_crash?: { at: string; error: string } | null; risks?: ("sms_denied" | "instapay_off" | "instapay_disconnected" | "folder_lost" | "battery_restricted" | "battery_low" | "power_save")[]; battery_percent?: number | null; charging?: boolean | null; reported_at?: string | null };
+
+/** One phone's contacts and disconnections on one day (GET /bank-sms/connection). */
+export type ConnectionGap = { from: string; to: string; minutes: number; open: boolean; cause: "phone_off" | "force_stopped" | "app_killed" | "no_internet" | "unknown"; detail: string | null; fixes: { cause: string; en: string; ar: string }[] };
+export type ConnectionDay = { device_id: string; device_name: string; day: string; sms_phone: boolean; threshold_minutes: number; log_starts: string | null; contacts: number; first_at: string | null; last_at: string | null; gaps: ConnectionGap[] };

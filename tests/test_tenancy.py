@@ -181,7 +181,11 @@ def test_row_security_covers_every_company_table():
     }
     assert set(TENANT_TABLES) == scoped
     covered: set[str] = set()
-    for name in ("0026_row_security", "0027_settings_per_company"):
+    for name in (
+        "0026_row_security",
+        "0027_settings_per_company",
+        "0039_device_contacts",
+    ):
         path = Path(__file__).parents[1] / f"migrations/versions/{name}.py"
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
