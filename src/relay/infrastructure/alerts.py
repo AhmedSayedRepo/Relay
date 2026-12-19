@@ -27,7 +27,9 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from relay.domain.delivery import explain
 from relay.domain.devices import DeviceStatus
+from relay.domain.phone_fixes import confirmed_fixes
 from relay.infrastructure.config import Settings
 from relay.infrastructure.event_models import RawEventRow
 from relay.infrastructure.models import DeviceRow
@@ -49,6 +51,14 @@ INSTAPAY_MISSING = timedelta(minutes=10)
 # A receipt from a phone with a bank SMS phone, still without its SMS.
 RECEIPT_WITHOUT_SMS = timedelta(minutes=15)
 SENT_KEY = "alerts_sent"
+# Stages a phone setting can slow down: the app catching the SMS and sending it.
+PHONE_SIDE = {"to_app", "to_send"}
+STAGE_WORDS = {
+    "to_phone": "before it reached the phone (network or phone off)",
+    "to_app": "on the phone, before the app caught it",
+    "to_send": "on the phone, waiting to be sent",
+    "to_server": "on its way to the server",
+}
 
 
 async def current_alerts(
@@ -254,7 +264,65 @@ async def current_alerts(
                 "arrived": item["arrived"],
             }
         )
+
+    alerts.extend(await _late_sms(session, midnight, moment))
     return alerts
+
+
+async def _late_sms(
+    session: AsyncSession, midnight: datetime, moment: datetime
+) -> list[dict[str, Any]]:
+    """Today's bank SMS that reached Relay late: how late, at which stage,
+    and a fix only when the phone's own record proves the cause (a setting
+    in force during the slow stage, on the phone's side)."""
+    rows = await session.execute(
+        select(
+            RawEventRow.id,
+            RawEventRow.occurred_at,
+            RawEventRow.captured_at,
+            RawEventRow.received_at,
+            RawEventRow.metadata_json,
+            DeviceRow.name,
+        )
+        .join(DeviceRow, DeviceRow.id == RawEventRow.device_id)
+        .where(
+            RawEventRow.collector == "sms",
+            RawEventRow.received_at >= midnight.astimezone(UTC),
+            RawEventRow.received_at <= moment,
+        )
+        .order_by(RawEventRow.received_at)
+    )
+    found = []
+    for event_id, occurred, captured, received, metadata, device in rows.all():
+        record = (metadata or {}).get("delivery")
+        delay: dict[str, Any] = explain(
+            _aware(occurred), _aware(captured), _aware(received), record
+        )
+        if not delay["late"] or delay["slowest"] is None:
+            continue
+        stage = next(s for s in delay["stages"] if s["stage"] == delay["slowest"])
+        fixes = []
+        if delay["slowest"] in PHONE_SIDE and isinstance(record, dict):
+            # The state the phone was in while this stage dragged on.
+            state = {**(record.get("send") or {}), **(record.get("capture") or {})}
+            fixes = [
+                {"cause": fix.cause, "en": fix.en, "ar": fix.ar}
+                for fix in confirmed_fixes(state)
+            ]
+        found.append(
+            {
+                "key": f"late_sms:{event_id}",
+                "kind": "late_sms",
+                "device": str(device),
+                "since": _aware(occurred).isoformat(),
+                "received": _aware(received).isoformat(),
+                "minutes": delay["total_seconds"] // 60,
+                "stage": delay["slowest"],
+                "reasons": stage["reasons"],
+                "fixes": fixes,
+            }
+        )
+    return found
 
 
 async def _no_instapay(
@@ -467,6 +535,11 @@ def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
+def _duration(minutes: int) -> str:
+    hours, rest = divmod(minutes, 60)
+    return f"{hours} h {rest} min" if hours else f"{rest} min"
+
+
 def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
     """One English line for the email."""
     since = alert.get("since")
@@ -546,6 +619,14 @@ def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
         return (
             f"Old receipt shown again on {alert['device']} at {at}: {_money(alert)}, "
             f"{_old_why(alert, zone)}. It was not confirmed; check it in Review."
+        )
+    if alert["kind"] == "late_sms":
+        fixes = " ".join(fix["en"] for fix in alert.get("fixes") or [])
+        return (
+            f"Bank SMS at {at} on {alert['device']} reached Relay "
+            f"{_duration(alert['minutes'])} late, "
+            f"{STAGE_WORDS.get(alert['stage'], alert['stage'])}."
+            + (f" Fix: {fixes}" if fixes else "")
         )
     return (
         f"Bank SMS {alert['amount']} {alert['currency']} at {at}: no receipt matches "
@@ -725,6 +806,28 @@ def render_email(alerts: list[dict[str, Any]], zone: ZoneInfo, moment: datetime)
                 "The money arrived but its receipt was rejected. Open the Rejected "
                 "page and bring the receipt back to Review if it is real."
             )
+        )
+    late = [alert for alert in alerts if alert["kind"] == "late_sms"]
+    if late:
+        sections.append(
+            layout.section_head(
+                "Bank SMS that arrived late", len(late), dot=layout.TONES["warn"][0]
+            )
+            + "<div style='margin-top:14px'>"
+            + layout.table(
+                ("Phone", "SMS at", "Late by", "Where", "Fix"),
+                [
+                    (
+                        str(alert["device"]),
+                        clock(alert),
+                        _duration(alert["minutes"]),
+                        STAGE_WORDS.get(alert["stage"], alert["stage"]),
+                        " ".join(fix["en"] for fix in alert["fixes"]) or "-",
+                    )
+                    for alert in late
+                ],
+            )
+            + "</div>"
         )
     local = moment.astimezone(zone)
     return layout.page(

@@ -4,6 +4,7 @@ the SMS."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
@@ -252,3 +253,111 @@ async def test_bank_sms_rows_carry_delay(
     assert row["delay"]["late"] is True
     assert row["delay"]["slowest"] == "to_app"
     assert "caught_from_inbox" in row["delay"]["stages"][1]["reasons"]
+
+
+# --- A warning for each late SMS ------------------------------------------
+
+
+async def _late_alerts(
+    app: Any,
+    delivery: dict[str, Any] | None,
+    client: AsyncClient,
+    auth: dict[str, str],
+    name: str,
+) -> list[dict[str, Any]]:
+    from relay.infrastructure.alerts import current_alerts
+
+    _, bundle = await provision(client, auth, name)
+    now = datetime.now(UTC)
+    item = event(bundle["installation_id"])
+    item["occurred_at"] = (now - timedelta(minutes=50)).isoformat()
+    if delivery is not None:
+        item["delivery"] = delivery
+    await client.post(BATCH, headers=headers(bundle), json={"events": [item]})
+    async with app.state.database.session() as session:
+        alerts = await current_alerts(session, app.state.settings)
+    return [alert for alert in alerts if alert["kind"] == "late_sms"]
+
+
+@pytest.mark.asyncio
+async def test_late_sms_warning_with_confirmed_fix(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    from relay.infrastructure.alerts import describe
+
+    now = datetime.now(UTC)
+    [alert] = await _late_alerts(
+        app,
+        {
+            "source": "inbox",
+            "phone_received_at": (now - timedelta(minutes=50)).isoformat(),
+            "capture": {"unrestricted": False, "screen_on": False},
+            "sent_at": now.isoformat(),
+        },
+        client,
+        auth_headers,
+        "late-fix",
+    )
+    assert alert["stage"] == "to_app"
+    assert [fix["cause"] for fix in alert["fixes"]] == ["battery_optimized"]
+    line = describe(alert, ZoneInfo("Africa/Cairo"))
+    assert "50 min" in line and "Unrestricted" in line
+
+
+@pytest.mark.asyncio
+async def test_late_sms_reaching_phone_late_has_no_fix(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    """Battery optimisation was on, but the SMS reached the phone late: the
+    battery setting is not the confirmed cause, so no advice."""
+    now = datetime.now(UTC)
+    [alert] = await _late_alerts(
+        app,
+        {
+            "source": "live",
+            "phone_received_at": now.isoformat(),
+            "capture": {"unrestricted": False},
+            "sent_at": now.isoformat(),
+        },
+        client,
+        auth_headers,
+        "late-carrier",
+    )
+    assert alert["stage"] == "to_phone"
+    assert alert["fixes"] == []
+
+
+@pytest.mark.asyncio
+async def test_fast_sms_no_warning(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    from relay.infrastructure.alerts import current_alerts
+
+    _, bundle = await provision(client, auth_headers, "late-none")
+    await client.post(
+        BATCH,
+        headers=headers(bundle),
+        json={"events": [event(bundle["installation_id"])]},
+    )
+    async with app.state.database.session() as session:
+        alerts = await current_alerts(session, app.state.settings)
+    assert [a for a in alerts if a["kind"] == "late_sms"] == []
+
+
+def test_late_sms_in_warnings_email() -> None:
+    from relay.infrastructure.alerts import render_email
+
+    alert = {
+        "key": "late_sms:x",
+        "kind": "late_sms",
+        "device": "Bank phone",
+        "since": T0.isoformat(),
+        "minutes": 170,
+        "stage": "to_app",
+        "reasons": ["caught_from_inbox"],
+        "fixes": [{"cause": "battery_optimized", "en": "Set Unrestricted.", "ar": "-"}],
+    }
+    html = render_email([alert], ZoneInfo("Africa/Cairo"), T0)
+    assert (
+        "arrived late" in html and "2 h 50 min" in html and "Set Unrestricted." in html
+    )
