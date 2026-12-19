@@ -10,11 +10,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from relay.application.errors import NotFound
 from relay.domain.phone_fixes import PhoneFix, confirmed_fixes
+from relay.infrastructure.agent_repository import SqlAgentRepository
+from relay.infrastructure.models import DeviceRow
 from relay.infrastructure.phone_health import gap_reason
 
 SMS_THRESHOLD = timedelta(minutes=30)
@@ -106,3 +112,64 @@ def working_part(
     closes = datetime.combine(day, time(ends), zone)
     clipped = (max(gap.start, opens), min(gap.end, closes))
     return clipped if clipped[0] < clipped[1] else None
+
+
+def _sms_enabled(settings: dict[str, Any]) -> bool:
+    collectors = settings.get("collectors")
+    sms = collectors.get("sms") if isinstance(collectors, dict) else None
+    return isinstance(sms, dict) and sms.get("enabled") is True
+
+
+async def day_connection(
+    session: AsyncSession,
+    device_id: UUID,
+    day: date,
+    zone: ZoneInfo,
+    now: datetime,
+) -> dict[str, Any]:
+    """One local day of a phone's connection log, for the bank SMS page.
+
+    Gaps are never clipped. A phone with no stored contact anywhere near the
+    day reports no gaps: without data we cannot tell it was disconnected."""
+    device = await session.get(DeviceRow, device_id)
+    if device is None or device.deleted_at is not None:
+        raise NotFound("Device not found.")
+    agents = SqlAgentRepository(session)
+    sms_phone = _sms_enabled((await agents.configuration(device_id)).settings)
+    threshold = SMS_THRESHOLD if sms_phone else PHONE_THRESHOLD
+    start = datetime.combine(day, time(0), zone)
+    end = datetime.combine(day + timedelta(days=1), time(0), zone)
+    contacts = await agents.contacts_between(
+        device_id, start - timedelta(days=1), end + REPORT_WINDOW
+    )
+    inside = [at for at, _ in contacts if start <= at < end]
+    gaps = (
+        []
+        if not contacts or day > now.astimezone(zone).date()
+        else connection_gaps(contacts, start, end, threshold, sms_phone, now)
+    )
+    return {
+        "device_id": str(device_id),
+        "device_name": device.name,
+        "day": day.isoformat(),
+        "sms_phone": sms_phone,
+        "threshold_minutes": int(threshold.total_seconds() // 60),
+        "contacts": len(inside),
+        "first_at": inside[0].astimezone(zone).isoformat() if inside else None,
+        "last_at": inside[-1].astimezone(zone).isoformat() if inside else None,
+        "gaps": [
+            {
+                "from": gap.start.astimezone(zone).isoformat(),
+                "to": gap.end.astimezone(zone).isoformat(),
+                "minutes": int((gap.end - gap.start).total_seconds() // 60),
+                "open": gap.open,
+                "cause": gap.cause,
+                "detail": gap.detail,
+                "fixes": [
+                    {"cause": fix.cause, "en": fix.en, "ar": fix.ar}
+                    for fix in gap.fixes
+                ],
+            }
+            for gap in gaps
+        ],
+    }
