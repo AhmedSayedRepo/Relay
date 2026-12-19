@@ -83,8 +83,10 @@ current behaviour is unchanged. The result is `phone_off`, `force_stopped`,
 `app_killed` (with Android's detail) or `no_internet`. With no report, the
 cause is `unknown`.
 
-Fixes (`phone_fixes.confirmed_fixes(report)`, from the SMS delay thread and
-taken as-is):
+Fixes (`relay.domain.phone_fixes.confirmed_fixes(report)`, from the SMS
+delay thread, taken as-is: this branch carries that commit's two files
+unchanged, `src/relay/domain/phone_fixes.py` and `tests/test_phone_fixes.py`,
+so whichever PR merges second merges cleanly):
 - `app_killed` or `force_stopped`: battery and background fixes
   (`battery_optimized`, `background_restricted`, `battery_saver_on`,
   `standby_restricted`) when the report's flags confirm them.
@@ -118,11 +120,24 @@ gets only the button, to keep merges with the SMS delay thread's
 ### Notification
 New alert kind `phone_gap` in `alerts.current_alerts`, added next to the
 `silent_phone` block (the SMS delay thread adds its block at the end, so the
-two don't clash). It fires for each gap that ended today and overlaps working
-hours (`WORK_STARTS`–`WORK_ENDS`). Key: `phone_gap:{device}:{gap_start}`, so it
-is emailed once. `describe()` says: "<phone> was not connected from X to Y
+two don't clash). It fires for each gap that ended today whose part inside
+working hours (`WORK_STARTS`–`WORK_ENDS`, today 9–23) is at least the threshold.
+Gaps are clipped to working hours for the alert only: a phone switched off at
+23:30 and back at 09:10 sends nothing, and one back at 09:40 is reported from
+09:00 to 09:40. The popup shows every gap unclipped, night ones included. The
+alert stays listed for 2 hours after the gap ended. Key:
+`phone_gap:{device}:{gap_start}`, so it is emailed once. A long silence
+therefore gives two emails: `silent_phone` while it lasts, then `phone_gap`
+once the phone is back, carrying the cause and fix that only the phone's next
+report can give. `describe()` says: "<phone> was not connected from X to Y
 (<cause>)", followed by the confirmed fix when there is one. A silence that is
 still going stays the existing `silent_phone` alert.
+
+## Calls made without Ahmed (check these)
+- Night gaps are clipped to working hours for the alert, not for the popup.
+- An ended gap stays on the dashboard for 2 hours, and a long silence sends two
+  emails (silent, then back with cause).
+- No fix for `no_internet` or `phone_off`, and none for cashier phones.
 
 ## Left to the builder
 - Exact names, i18n keys and Arabic and English wording, following existing
