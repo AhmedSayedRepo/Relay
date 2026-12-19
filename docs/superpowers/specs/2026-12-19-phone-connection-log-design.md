@@ -98,8 +98,9 @@ so whichever PR merges second merges cleanly):
   phones get the cause only.
 
 ### API
-`GET /api/v1/devices/{device_id}/connection?day=YYYY-MM-DD` (default: today in
-the receipt timezone). Same permission as the bank SMS page. Returns:
+`GET /api/v1/bank-sms/connection?device_id=<id>&day=YYYY-MM-DD` (default: today
+in the receipt timezone). Under `/api/v1/bank-sms`, so the bank SMS page's
+permission covers it. Returns:
 `{device_id, device_name, day, threshold_minutes, contacts, first_at, last_at,
 gaps: [{from, to, minutes, open, cause, detail, fixes: [{cause, en, ar}]}]}`.
 
