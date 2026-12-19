@@ -243,3 +243,24 @@ async def test_a_phone_without_sms_uses_the_hour_threshold(
     body = response.json()
     assert body["sms_phone"] is False and body["threshold_minutes"] == 60
     assert not [gap for gap in body["gaps"] if gap["minutes"] == 45]
+
+
+async def test_the_response_says_when_the_phones_log_starts(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    device = await _sms_phone(client, auth_headers, "conn-starts")
+    day = (datetime.now(ZONE) - timedelta(days=3)).date()
+    url = "/api/v1/bank-sms/connection"
+    await _contacts(app, device["id"], [])
+    empty = await client.get(
+        url, params={"device_id": device["id"], "day": day.isoformat()},
+        headers=auth_headers,
+    )
+    assert empty.json()["log_starts"] is None
+    first = _local(day - timedelta(days=1), 13, 5)
+    await _contacts(app, device["id"], [_local(day, 9), first])
+    found = await client.get(
+        url, params={"device_id": device["id"], "day": day.isoformat()},
+        headers=auth_headers,
+    )
+    assert datetime.fromisoformat(found.json()["log_starts"]) == first

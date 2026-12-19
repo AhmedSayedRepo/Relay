@@ -168,6 +168,7 @@ async def day_connection(
         device_id, start - timedelta(days=1), reach + REPORT_WINDOW
     )
     inside = [at for at, _ in contacts if start <= at < end]
+    log_starts = await agents.earliest_contact(device_id)
     gaps = (
         []
         if not contacts or day > now.astimezone(zone).date()
@@ -179,6 +180,10 @@ async def day_connection(
         "day": day.isoformat(),
         "sms_phone": sms_phone,
         "threshold_minutes": int(threshold.total_seconds() // 60),
+        # Nothing is known before this: the log was not kept, or was purged.
+        "log_starts": (
+            log_starts.astimezone(zone).isoformat() if log_starts else None
+        ),
         "contacts": len(inside),
         "first_at": inside[0].astimezone(zone).isoformat() if inside else None,
         "last_at": inside[-1].astimezone(zone).isoformat() if inside else None,
