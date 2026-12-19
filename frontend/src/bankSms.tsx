@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { FilterCard } from "./components/FilterCard";
 import { usePersisted } from "./filters";
 import { Link } from "react-router-dom";
@@ -13,8 +13,9 @@ import { contextHelp } from "./help/topics";
 import { useApi } from "./hooks";
 import { formatMessage, useI18n } from "./i18n";
 import type { Json, Page } from "./types";
+import { DelayDetail, duration, type SmsDelay } from "./smsDelay";
 
-type BankSmsRow = { event_id: string; device_id: string; device_name: string; sender: string | null; source?: "bank" | "instapay" | "both"; occurred_at: string; amount: string | null; currency: string | null; status: "MATCHED" | "UNUSED" | "NO_AMOUNT"; candidate_id: string | null; reason?: "waiting" | "rejected" | "hidden" | "receipt_used" | "no_receipt" | null; reason_candidate_id?: string | null };
+type BankSmsRow = { event_id: string; device_id: string; device_name: string; sender: string | null; source?: "bank" | "instapay" | "both"; occurred_at: string; amount: string | null; currency: string | null; status: "MATCHED" | "UNUSED" | "NO_AMOUNT"; candidate_id: string | null; reason?: "waiting" | "rejected" | "hidden" | "receipt_used" | "no_receipt" | null; reason_candidate_id?: string | null; delay?: SmsDelay | null };
 type BankSmsPage = Page<BankSmsRow> & { counts?: Record<string, number>; unused_totals?: { currency: string; amount: string }[] };
 
 /** Every bank SMS the SMS phone received, and whether it confirmed a receipt. */
@@ -42,6 +43,7 @@ export function BankSms({ token }: { token: string }) {
   const cardTone: Record<string, string> = { MATCHED: "", UNUSED: "review", NO_AMOUNT: "muted" };
   const money = (amount: string | null, currency: string | null) => amount ? Number(amount).toLocaleString(locale === "ar" ? "ar-EG" : "en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + (currency || "") : "—";
   const reset = (apply: () => void) => { apply(); setOffset(0); };
+  const [opened, setOpened] = useState("");
   useOnPeriodChange(periodKey, () => setOffset(0));
   // Phone status beside the title; search and every filter in one strip.
   return <section><PageHeading title={m.pages.bankSms[0]} description={m.pages.bankSms[1]} help={contextHelp.devices} actions={smsPhones.length > 0 ? <div className="phone-status" title={b.connectionHint}>{smsPhones.map((item) => { const state = connection(item.last_seen_at); return <span key={String(item.id)} className={"badge " + (state.on ? "success" : "danger")}>{String(item.name ?? "")}: {state.text}</span>; })}</div> : undefined} />
@@ -55,15 +57,16 @@ export function BankSms({ token }: { token: string }) {
       <FilterCard tone="money review" label={b.unusedMoney} value={<Bidi>{(data.unused_totals ?? []).map((item) => money(item.amount, item.currency)).join(" · ") || "0"}</Bidi>} active={status === "UNUSED"} onPick={() => reset(() => setStatus(status === "UNUSED" ? "" : "UNUSED"))} />
     </div>}
     <Status loading={loading} error={error} empty={data?.total === 0} emptyMessage={b.empty} />
-    {data && data.total > 0 && <div className="table-wrap"><table><thead><tr><th>{b.time}</th><th>{b.phone}</th><th>{b.sender}</th><th>{b.source}</th><th>{b.amount}</th><th>{b.status}</th><th>{b.receipt}</th></tr></thead><tbody>{data.items.map((row) => <tr key={row.event_id}>
-      <td data-label={b.time}><Bidi>{new Date(row.occurred_at).toLocaleString(locale === "ar" ? "ar-EG" : "en", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Cairo" })}</Bidi></td>
+    {data && data.total > 0 && <div className="table-wrap"><table><thead><tr><th>{b.time}</th><th>{b.phone}</th><th>{b.sender}</th><th>{b.source}</th><th>{b.amount}</th><th>{b.status}</th><th>{b.receipt}</th></tr></thead><tbody>{data.items.map((row) => <Fragment key={row.event_id}><tr>
+      <td data-label={b.time}><Bidi>{new Date(row.occurred_at).toLocaleString(locale === "ar" ? "ar-EG" : "en", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Cairo" })}</Bidi>
+        {row.delay?.late && <button type="button" className="badge warning sms-late" aria-expanded={opened === row.event_id} onClick={() => setOpened(opened === row.event_id ? "" : row.event_id)}>{formatMessage(b.lateBy, { time: duration(row.delay.total_seconds, b) })}</button>}</td>
       <td data-label={b.phone}>{row.device_name}</td>
       <td data-label={b.sender}><Bidi>{row.sender || "—"}</Bidi></td>
       <td data-label={b.source}>{row.source ? <span className={"source-tag " + row.source}>{m.sms.sources[row.source]}</span> : "—"}</td>
       <td data-label={b.amount}><Bidi>{money(row.amount, row.currency)}</Bidi></td>
       <td data-label={b.status}><span className={"badge " + tone[row.status]}>{labels[row.status]}</span></td>
       <td data-label={b.receipt}>{row.candidate_id ? <Link to={"/transactions/" + row.candidate_id}>{b.openReceipt}</Link> : row.reason ? <span className="sms-why"><small>{b.reasons[row.reason]}</small>{row.reason_candidate_id && <Link to={"/transactions/" + row.reason_candidate_id}>{b.openReceipt}</Link>}</span> : "—"}</td>
-    </tr>)}</tbody></table></div>}
+    </tr>{opened === row.event_id && row.delay && <tr className="sms-delay-row"><td colSpan={7}><DelayDetail delay={row.delay} /></td></tr>}</Fragment>)}</tbody></table></div>}
     {data && <Pager total={data.total} limit={limit} offset={offset} setOffset={setOffset} />}
   </section>;
 }
