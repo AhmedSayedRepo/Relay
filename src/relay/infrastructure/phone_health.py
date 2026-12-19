@@ -41,12 +41,15 @@ def _time(value: Any) -> datetime | None:
 
 
 def gap_reason(
-    report: dict[str, Any], previous: datetime | None, now: datetime
+    report: dict[str, Any],
+    previous: datetime | None,
+    now: datetime,
+    threshold: timedelta = GAP,
 ) -> dict[str, Any] | None:
     """Why the phone was silent from ``previous`` to ``now``; None when it
     was not silent for long. ``reason`` is one of phone_off, force_stopped,
     app_killed (with ``detail``: Android's reason), no_internet."""
-    if previous is None or now - previous < GAP:
+    if previous is None or now - previous < threshold:
         return None
     base = {"from": previous.isoformat(), "to": now.isoformat()}
     boot = _time(report.get("boot_at"))
