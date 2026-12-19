@@ -30,7 +30,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from relay.domain.delivery import explain
 from relay.domain.devices import DeviceStatus
 from relay.domain.phone_fixes import confirmed_fixes
+from relay.infrastructure.agent_repository import SqlAgentRepository
 from relay.infrastructure.config import Settings
+from relay.infrastructure.connection_log import (
+    PHONE_THRESHOLD,
+    REPORT_WINDOW,
+    SMS_THRESHOLD,
+    _sms_enabled,
+    connection_gaps,
+    working_part,
+)
 from relay.infrastructure.event_models import RawEventRow
 from relay.infrastructure.models import DeviceRow
 from relay.infrastructure.phone_health import describe as health_words
@@ -50,6 +59,8 @@ INSTAPAY_STOPPED = 3  # bank SMS in a row, none with InstaPay, after some did
 INSTAPAY_MISSING = timedelta(minutes=10)
 # A receipt from a phone with a bank SMS phone, still without its SMS.
 RECEIPT_WITHOUT_SMS = timedelta(minutes=15)
+# A phone disconnection stays listed this long after it ended.
+GAP_LISTED = timedelta(hours=2)
 SENT_KEY = "alerts_sent"
 # Stages a phone setting can slow down: the app catching the SMS and sending it.
 PHONE_SIDE = {"to_app", "to_send"}
@@ -165,6 +176,61 @@ async def current_alerts(
                     "bank": True,
                     "since": _aware(seen).isoformat() if seen else None,
                     "health": summary(health),
+                }
+            )
+
+    # Every disconnection that ended today, for the part inside working hours.
+    # Only an ended one: a silence still going on is the silent_phone warning.
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    agents = SqlAgentRepository(session)
+    gap_phones = await session.execute(
+        select(DeviceRow.id, DeviceRow.name).where(
+            DeviceRow.status == DeviceStatus.ACTIVE,
+            DeviceRow.deleted_at.is_(None),
+            select(RawEventRow.id)
+            .where(
+                RawEventRow.device_id == DeviceRow.id,
+                RawEventRow.collector.in_(("images", "sms")),
+            )
+            .exists(),
+        )
+    )
+    for device_id, name in gap_phones.all():
+        sms_phone = _sms_enabled((await agents.configuration(device_id)).settings)
+        contacts = await agents.contacts_between(
+            device_id, midnight - timedelta(days=1), moment + REPORT_WINDOW
+        )
+        if not contacts:
+            continue  # no data: we cannot tell it was disconnected
+        threshold = SMS_THRESHOLD if sms_phone else PHONE_THRESHOLD
+        for gap in connection_gaps(
+            contacts,
+            midnight,
+            midnight + timedelta(days=1),
+            threshold,
+            sms_phone,
+            moment,
+        ):
+            part = None if gap.open else working_part(gap, zone, WORK_STARTS, WORK_ENDS)
+            if (
+                part is None
+                or part[1] - part[0] < threshold
+                or moment >= gap.end + GAP_LISTED
+            ):
+                continue
+            alerts.append(
+                {
+                    "key": f"phone_gap:{device_id}:{gap.start.isoformat()}",
+                    "kind": "phone_gap",
+                    "device": str(name),
+                    "since": part[0].isoformat(),
+                    "until": part[1].isoformat(),
+                    "cause": gap.cause,
+                    "detail": gap.detail,
+                    "fixes": [
+                        {"cause": fix.cause, "en": fix.en, "ar": fix.ar}
+                        for fix in gap.fixes
+                    ],
                 }
             )
 
@@ -546,6 +612,15 @@ def _duration(minutes: int) -> str:
     return f"{hours} h {rest} min" if hours else f"{rest} min"
 
 
+_GAP_CAUSES = {
+    "phone_off": "the phone was off or restarted",
+    "force_stopped": "the app was force-stopped",
+    "app_killed": "Android closed the app",
+    "no_internet": "the phone was on but could not reach Relay",
+    "unknown": "cause unknown",
+}
+
+
 def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
     """One English line for the email."""
     since = alert.get("since")
@@ -572,6 +647,14 @@ def describe(alert: dict[str, Any], zone: ZoneInfo) -> str:
             f"{alert['device']}: no contact since {at} ({why}). "
             "Open Relay Receipts, tap Sync now, and set its battery to Unrestricted."
         )
+    if alert["kind"] == "phone_gap":
+        until = datetime.fromisoformat(alert["until"]).astimezone(zone)
+        line = (
+            f"{alert['device']}: no contact from {at} to {until:%H:%M} "
+            f"({_GAP_CAUSES.get(alert['cause'], _GAP_CAUSES['unknown'])})."
+        )
+        fixes = " ".join(fix["en"] for fix in alert.get("fixes") or [])
+        return f"{line} {fixes}" if fixes else line
     if alert["kind"] == "old_app":
         return (
             f"{alert['device']} runs Relay Receipts {alert['version']}; other phones "
@@ -715,6 +798,7 @@ def render_email(alerts: list[dict[str, Any]], zone: ZoneInfo, moment: datetime)
         )
 
     phones = [alert for alert in alerts if alert["kind"] == "silent_phone"]
+    gaps = [alert for alert in alerts if alert["kind"] == "phone_gap"]
     texts = [alert for alert in alerts if alert["kind"] == "sms_without_receipt"]
     old = [alert for alert in alerts if alert["kind"] == "old_receipt"]
     rejected = [alert for alert in alerts if alert["kind"] == "rejected_with_sms"]
@@ -748,6 +832,33 @@ def render_email(alerts: list[dict[str, Any]], zone: ZoneInfo, moment: datetime)
             + layout.note(
                 "On the phone: open Relay Receipts, tap Sync now, and set its "
                 "battery to Unrestricted."
+            )
+        )
+    if gaps:
+        sections.append(
+            layout.section_head(
+                "Phone disconnections", len(gaps), dot=layout.TONES["bad"][0]
+            )
+            + "<div style='margin-top:14px'>"
+            + layout.table(
+                ("Phone", "From", "To", "Why"),
+                [
+                    (
+                        str(alert["device"]),
+                        clock(alert),
+                        datetime.fromisoformat(alert["until"])
+                        .astimezone(zone)
+                        .strftime("%H:%M"),
+                        _GAP_CAUSES.get(alert["cause"], _GAP_CAUSES["unknown"]),
+                    )
+                    for alert in gaps
+                ],
+            )
+            + "</div>"
+            + "".join(
+                layout.note(f"{alert['device']}: {fix['en']}")
+                for alert in gaps
+                for fix in alert.get("fixes") or []
             )
         )
     if texts:
