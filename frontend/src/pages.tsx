@@ -12,7 +12,7 @@ import { useConfirm, useToast } from "./components/Feedback";
 import { SearchBar, plainDigits, type SearchField } from "./components/SearchBar";
 import { evidenceFirst } from "./evidence";
 import { contextHelp, getHelpTopics } from "./help/topics";
-import { defaultDates, useApi } from "./hooks";
+import { cairoDate, defaultDates, useApi } from "./hooks";
 import { formatMessage, useI18n, type Locale } from "./i18n";
 import type { Messages } from "./i18n/en";
 import type { DashboardData, DuplicateGroup, Job, Json, Page, PhoneHealth, Transaction } from "./types";
@@ -68,7 +68,7 @@ function MetricCard({ to, tone = "", label, value, hint, tip, filters }: { to: s
   return to ? <Link className={"metric metric-link " + tone} to={to} title={tip} onClick={() => { if (filters) presetFilters(filters); }}>{body}</Link> : <article className={"metric " + tone} title={tip}>{body}</article>;
 }
 
-type Alert = { key: string; kind: "silent_phone" | "sms_without_receipt" | "old_receipt" | "old_app" | "rejected_with_sms" | "no_instapay" | "receipt_without_sms" | "late_sms"; count?: number; minutes?: number; stage?: string; fixes?: { cause: string; en: string; ar: string }[]; version?: string; latest?: string; id?: string; device?: string; waiting?: number; amount?: string | null; currency?: string; reference?: string | null; since?: string | null; health?: PhoneHealth | null; reason?: "reference" | "date" | null; paid_on?: string | null; first_seen?: string | null; access_off?: boolean; disconnected?: boolean; missing?: boolean; stopped?: boolean; bank?: boolean };
+type Alert = { key: string; kind: "silent_phone" | "sms_without_receipt" | "old_receipt" | "old_app" | "rejected_with_sms" | "no_instapay" | "receipt_without_sms" | "late_sms" | "phone_gap"; count?: number; minutes?: number; stage?: string; fixes?: { cause: string; en: string; ar: string }[]; version?: string; latest?: string; id?: string; until?: string | null; cause?: string; detail?: string | null; device?: string; waiting?: number; amount?: string | null; currency?: string; reference?: string | null; since?: string | null; health?: PhoneHealth | null; reason?: "reference" | "date" | null; paid_on?: string | null; first_seen?: string | null; access_off?: boolean; disconnected?: boolean; missing?: boolean; stopped?: boolean; bank?: boolean };
 
 const cairoDay = (iso: string, locale: Locale) => new Date(iso).toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "Africa/Cairo" });
 const cairoClock = (iso: string | null | undefined, locale: Locale) => iso ? new Date(iso).toLocaleTimeString(locale === "ar" ? "ar-EG" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" }) : "";
@@ -101,8 +101,8 @@ const freshness = (iso: string | null | undefined) => !iso ? "never" : Date.now(
 // the review workload. Always "today", whatever range the dashboard shows.
 // Each kind has its own colour, icon and short label, most urgent first, so a
 // long list can be read (and filtered) at a glance.
-const ALERT_ORDER: Alert["kind"][] = ["silent_phone", "no_instapay", "receipt_without_sms", "old_receipt", "rejected_with_sms", "sms_without_receipt", "late_sms", "old_app"];
-const ALERT_ICON: Record<Alert["kind"], IconName> = { silent_phone: "devices", no_instapay: "bankSms", receipt_without_sms: "transactions", old_receipt: "duplicates", rejected_with_sms: "rejected", sms_without_receipt: "bankSms", late_sms: "bankSms", old_app: "download" };
+const ALERT_ORDER: Alert["kind"][] = ["silent_phone", "no_instapay", "receipt_without_sms", "old_receipt", "rejected_with_sms", "sms_without_receipt", "late_sms", "phone_gap", "old_app"];
+const ALERT_ICON: Record<Alert["kind"], IconName> = { silent_phone: "devices", no_instapay: "bankSms", receipt_without_sms: "transactions", old_receipt: "duplicates", rejected_with_sms: "rejected", sms_without_receipt: "bankSms", late_sms: "bankSms", phone_gap: "devices", old_app: "download" };
 function Alerts({ token }: { token: string }) {
   const { locale, messages: m } = useI18n(); const d = m.dashboard;
   const loaded = useApi<{ alerts: Alert[] }>("/alerts", token, true).data?.alerts;
@@ -112,6 +112,9 @@ function Alerts({ token }: { token: string }) {
   const shown = only && kinds.includes(only) ? alerts.filter((item) => item.kind === only) : alerts;
   const money = (item: Alert) => Number(item.amount ?? 0).toLocaleString(locale === "ar" ? "ar-EG" : "en-US", { minimumFractionDigits: 2 }) + " " + (item.currency ?? "");
   const clock = (item: Alert) => item.since ? cairoClock(item.since, locale) : "";
+  const causes = m.connectionLog.causes as Record<string, string>;
+  // A time today shows as a clock; an earlier day (a gap that began last evening) gets its date too.
+  const gapTime = (iso: string | null | undefined) => !iso ? "" : new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" }) === cairoDate() ? cairoClock(iso, locale) : cairoDay(iso, locale) + " " + cairoClock(iso, locale);
   const body = (item: Alert): [ReactNode, ReactNode, ReactNode] => {
     switch (item.kind) {
       case "silent_phone": if (item.waiting) return [<bdi>{item.device}</bdi>, formatMessage(d.alertSmsWaitingMeta, { count: String(item.waiting), time: clock(item) }), d.alertSmsWaitingTip];
@@ -125,6 +128,7 @@ function Alerts({ token }: { token: string }) {
       case "receipt_without_sms": return [<Link to={"/transactions/" + item.id}><Bidi>{item.amount ? money(item) : d.alertNoSmsTitle}</Bidi></Link>, formatMessage(d.alertNoSmsMeta, { phone: item.device ?? "", time: clock(item) }), d.alertNoSmsTip];
       case "rejected_with_sms": return [<Link to={"/transactions/" + item.id}><Bidi>{money(item)}</Bidi></Link>, formatMessage(d.alertRejectedMeta, { time: clock(item) }), <Link to="/rejected">{d.alertRejectedTip}</Link>];
       case "late_sms": return [<bdi>{item.device}</bdi>, formatMessage(d.alertLateMeta, { phone: item.device ?? "", time: clock(item), late: duration((item.minutes ?? 0) * 60, m.bankSms), stage: m.bankSms.stages[item.stage ?? ""] ?? item.stage ?? "" }), item.fixes?.length ? item.fixes.map((fix) => <span key={fix.cause} className="alert-fix">{locale === "ar" ? fix.ar : fix.en}</span>) : d.alertLateNoFix];
+      case "phone_gap": return [<bdi>{item.device}</bdi>, formatMessage(d.alertGapMeta, { from: gapTime(item.since), until: gapTime(item.until), cause: causes[item.cause ?? "unknown"] ?? causes.unknown }), item.fixes?.length ? item.fixes.map((fix) => <span key={fix.cause} className="alert-fix">{locale === "ar" ? fix.ar : fix.en}</span>) : d.alertLateNoFix];
       case "old_app": return [<bdi>{item.device}</bdi>, formatMessage(d.alertOldAppMeta, { version: item.version ?? "", latest: item.latest ?? "" }), <a href={locale === "en" ? LANDING + "en/" : LANDING} target="_blank" rel="noopener noreferrer">{d.alertOldAppTip}</a>];
       default: return [<Bidi>{money(item)}</Bidi>, formatMessage(d.alertSmsMeta, { time: clock(item) }), d.alertSmsTip];
     }
