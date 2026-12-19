@@ -33,6 +33,11 @@ def with_report(report: dict) -> list[tuple[datetime, dict | None]]:
     return [(m, report if m == at(15, 34) else r) for m, r in regular()]
 
 
+# A report that can tell "the phone was on and the app kept running": it has
+# a boot time and the app's exit list (Android 11+).
+COMPLETE = {"boot_at": at(8).isoformat(), "exits": []}
+
+
 def run(contacts, sms_phone=True, threshold=SMS_THRESHOLD, window=DAY, now=NOW):
     return connection_gaps(contacts, *window, threshold, sms_phone, now)
 
@@ -54,12 +59,13 @@ def test_app_killed_with_battery_fix() -> None:
 
 
 def test_no_internet_has_no_battery_fix() -> None:
-    (gap,) = run(with_report({"battery_unrestricted": False}))
+    (gap,) = run(with_report(COMPLETE | {"battery_unrestricted": False}))
     assert gap.cause == "no_internet" and gap.fixes == ()
 
 
 def test_sms_permission_fix_with_any_cause() -> None:
-    (gap,) = run(with_report({"battery_unrestricted": False, "sms_allowed": False}))
+    report = COMPLETE | {"battery_unrestricted": False, "sms_allowed": False}
+    (gap,) = run(with_report(report))
     assert gap.cause == "no_internet"
     assert [f.cause for f in gap.fixes] == ["sms_permission_off"]
 
@@ -154,3 +160,23 @@ def test_a_gap_is_open_only_when_it_reaches_now() -> None:
     # Nothing after the last contact: still going on, up to now (unclipped).
     (gap,) = run([(at(22, 50), None), (at(23), None)], now=at(12, day=20))
     assert (gap.start, gap.end, gap.open) == (at(23), at(12, day=20), True)
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"battery_unrestricted": False},
+        {"boot_at": at(8).isoformat()},
+        {"exits": []},
+    ],
+)
+def test_no_internet_is_only_claimed_when_the_report_can_show_it(report) -> None:
+    (gap,) = run(with_report(report))
+    assert gap.cause == "unknown" and gap.detail is None and gap.fixes == ()
+
+
+def test_a_report_without_exits_still_gives_a_confirmed_permission_fix() -> None:
+    report = {"battery_unrestricted": False, "sms_allowed": False}
+    (gap,) = run(with_report(report))
+    assert gap.cause == "unknown"
+    assert [f.cause for f in gap.fixes] == ["sms_permission_off"]

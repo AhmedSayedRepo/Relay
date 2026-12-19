@@ -60,6 +60,13 @@ def _explain(
         if found is None:
             break
         cause = str(found["reason"])
+        # "The phone was on and the app kept running" is only shown when the
+        # report has a boot time and the exit list (the app sends the list on
+        # Android 11+ only); without them the data shows no cause.
+        if cause == "no_internet" and not (
+            report.get("boot_at") and isinstance(report.get("exits"), list)
+        ):
+            cause = "unknown"
         detail = found.get("detail")
         fixes: tuple[PhoneFix, ...] = ()
         if sms_phone:
