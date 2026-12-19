@@ -1,7 +1,7 @@
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,10 +13,13 @@ from relay.infrastructure.agent_models import (
     ConfigurationRow,
     CredentialRow,
     DeliveryRow,
+    DeviceContactRow,
     InstallationRow,
 )
 from relay.infrastructure.datetime_utils import aware
 from relay.infrastructure.models import DeviceRow
+
+CONTACT_RETENTION = timedelta(days=30)
 
 
 class SqlAgentRepository:
@@ -209,6 +212,7 @@ class SqlAgentRepository:
         assert row is not None
         previous = aware(row.last_seen_at) if row.last_seen_at else None
         row.health = stored(report, previous, now, row.health)
+        self._log_contact(row, now, "heartbeat", row.app_version, report)
         await self.session.flush()
 
     async def contact(
@@ -230,6 +234,49 @@ class SqlAgentRepository:
             row.last_seen_at = now
             if app_version is not None:
                 row.app_version = app_version
+            self._log_contact(row, now, "request", row.app_version, None)
             await self.session.flush()
             return now
         return prior
+
+    def _log_contact(
+        self,
+        device: DeviceRow,
+        now: datetime,
+        kind: str,
+        app_version: str | None,
+        report: dict[str, Any] | None,
+    ) -> None:
+        """Keep the contact for the connection log (30 days)."""
+        self.session.add(
+            DeviceContactRow(
+                id=uuid4(),
+                tenant_id=device.tenant_id,
+                device_id=device.id,
+                at=now,
+                kind=kind,
+                app_version=app_version,
+                report=(
+                    {key: value for key, value in report.items() if key != "gap"}
+                    if report is not None
+                    else None
+                ),
+                delete_after=now + CONTACT_RETENTION,
+            )
+        )
+
+    async def contacts_between(
+        self, device_id: UUID, start: datetime, end: datetime
+    ) -> list[tuple[datetime, dict[str, Any] | None]]:
+        """The phone's contacts from ``start`` (included) to ``end``
+        (excluded), oldest first: (time, heartbeat report or None)."""
+        found = await self.session.execute(
+            select(DeviceContactRow.at, DeviceContactRow.report)
+            .where(
+                DeviceContactRow.device_id == device_id,
+                DeviceContactRow.at >= start,
+                DeviceContactRow.at < end,
+            )
+            .order_by(DeviceContactRow.at)
+        )
+        return [(aware(at), report) for at, report in found.all()]

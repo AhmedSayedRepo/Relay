@@ -44,6 +44,7 @@ TENANT_TABLES = (
     "branches",
     "configuration_deliveries",
     "device_configurations",
+    "device_contacts",
     "device_credentials",
     "device_installations",
     "devices",
