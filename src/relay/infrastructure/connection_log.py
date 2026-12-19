@@ -181,9 +181,7 @@ async def day_connection(
         "sms_phone": sms_phone,
         "threshold_minutes": int(threshold.total_seconds() // 60),
         # Nothing is known before this: the log was not kept, or was purged.
-        "log_starts": (
-            log_starts.astimezone(zone).isoformat() if log_starts else None
-        ),
+        "log_starts": (log_starts.astimezone(zone).isoformat() if log_starts else None),
         "contacts": len(inside),
         "first_at": inside[0].astimezone(zone).isoformat() if inside else None,
         "last_at": inside[-1].astimezone(zone).isoformat() if inside else None,

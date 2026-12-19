@@ -253,14 +253,16 @@ async def test_the_response_says_when_the_phones_log_starts(
     url = "/api/v1/bank-sms/connection"
     await _contacts(app, device["id"], [])
     empty = await client.get(
-        url, params={"device_id": device["id"], "day": day.isoformat()},
+        url,
+        params={"device_id": device["id"], "day": day.isoformat()},
         headers=auth_headers,
     )
     assert empty.json()["log_starts"] is None
     first = _local(day - timedelta(days=1), 13, 5)
     await _contacts(app, device["id"], [_local(day, 9), first])
     found = await client.get(
-        url, params={"device_id": device["id"], "day": day.isoformat()},
+        url,
+        params={"device_id": device["id"], "day": day.isoformat()},
         headers=auth_headers,
     )
     assert datetime.fromisoformat(found.json()["log_starts"]) == first
