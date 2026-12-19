@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import com.relay.agent.RelayApplication
+import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.CollectionOutcome
 import com.relay.agent.domain.IncomingSms
 import kotlinx.coroutines.async
@@ -30,11 +31,21 @@ class SmsReceiver : BroadcastReceiver() {
         val body = messages.joinToString(separator = "") { it.displayMessageBody.orEmpty() }
         if (body.isEmpty()) return
         val receivedAt = messages.minOf { it.timestampMillis }
+        val arrivedAt = System.currentTimeMillis()
         val pending = goAsync()
         val app = RelayApplication.from(context)
         app.applicationScope.launch {
             val saving = app.applicationScope.async {
-                app.smsCollector.collect(IncomingSms(sender, body, receivedAt))
+                // When the SMS centre stamped it, when it reached this phone,
+                // and the phone's state: why a late SMS was late.
+                val trace = CaptureTrace(
+                    source = "live",
+                    trigger = "receiver",
+                    smsCenterAt = receivedAt,
+                    phoneReceivedAt = arrivedAt,
+                    state = runCatching { app.phoneState.read() }.getOrNull()
+                )
+                app.smsCollector.collect(IncomingSms(sender, body, receivedAt), trace = trace)
             }
             val outcome = try {
                 withTimeoutOrNull(SAVE_LIMIT_MILLIS) { saving.await() }

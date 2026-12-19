@@ -31,7 +31,9 @@ class SmsInbox(private val context: Context) {
                 // The time the live receiver records is the service centre's
                 // (DATE_SENT); the same time here lets the server see a repeat.
                 val sent = cursor.getLong(2)
-                found += IncomingSms(sender, body, if (sent > 0) sent else cursor.getLong(3))
+                val stored = cursor.getLong(3)
+                // DATE is when this phone received it, for the delivery record.
+                found += IncomingSms(sender, body, if (sent > 0) sent else stored, stored)
             }
         }
         return found

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from relay.domain.agent import JsonValue
+from relay.domain.delivery import parse_delivery
 
 MAX_BATCH_EVENTS = 20
 MAX_EVENT_BYTES = 8192
@@ -34,6 +35,9 @@ class EventSubmission:
     body: str
     rule_id: str
     content_hash: str
+    # When each stage happened on the phone and why (see domain.delivery);
+    # outside the content hash, so a retry with more attempts is the same SMS.
+    delivery: dict[str, JsonValue] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,8 +87,10 @@ def parse_submission(raw: JsonValue, now: datetime) -> EventSubmission:
         "payload",
         "metadata",
     }
-    if not isinstance(raw, dict) or set(raw) != expected:
+    if not isinstance(raw, dict) or set(raw) - {"delivery"} != expected:
         raise EventRejected("invalid_envelope")
+    delivery = parse_delivery(raw.get("delivery"))
+    raw = {key: value for key, value in raw.items() if key != "delivery"}
     try:
         encoded = json.dumps(
             raw, ensure_ascii=False, sort_keys=True, separators=(",", ":")
@@ -150,6 +156,7 @@ def parse_submission(raw: JsonValue, now: datetime) -> EventSubmission:
         body,
         rule_id,
         hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+        delivery,
     )
 
 

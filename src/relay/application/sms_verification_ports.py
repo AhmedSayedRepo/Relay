@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Protocol
 from uuid import UUID
 
+from relay.domain.agent import JsonValue
 from relay.domain.sms_verification import (
     Decision,
     MatchMethod,
@@ -33,6 +34,11 @@ class BankSms:
     occurred_at: datetime
     candidate_id: UUID | None  # the receipt this SMS confirmed, if any
     instapay_seen: bool = False  # the InstaPay notification came too
+    # When the app caught it and the server got it, and the phone's delivery
+    # record (domain.delivery): to say where a late SMS waited and why.
+    captured_at: datetime | None = None
+    received_at: datetime | None = None
+    delivery: JsonValue = None
 
 
 @dataclass(frozen=True, slots=True)

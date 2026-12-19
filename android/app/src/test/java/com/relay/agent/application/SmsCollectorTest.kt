@@ -1,6 +1,7 @@
 package com.relay.agent.application
 
 import com.relay.agent.domain.AgentStore
+import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.CollectionOutcome
 import com.relay.agent.domain.Configuration
 import com.relay.agent.domain.Credentials
@@ -10,6 +11,7 @@ import com.relay.agent.domain.GenericEvent
 import com.relay.agent.domain.IncomingSms
 import com.relay.agent.domain.OutboxEntry
 import com.relay.agent.domain.OutboxStats
+import com.relay.agent.domain.PhoneState
 import com.relay.agent.domain.SmsConfiguration
 import com.relay.agent.domain.SmsRule
 import com.relay.agent.domain.StoredState
@@ -217,6 +219,24 @@ class SmsCollectorTest {
             { "event-id" },
             {}
         )
+
+    @Test
+    fun keepsHowAndWhenTheSmsWasCaught() = runTest {
+        val outbox = RecordingOutbox()
+        val state = StoredState("installation", credentials, enabled, localSmsConsent = true)
+        val trace = CaptureTrace(
+            "inbox",
+            "sync",
+            message.receivedAtMillis,
+            message.receivedAtMillis + 4_000,
+            state = PhoneState(idle = true)
+        )
+        assertEquals(
+            CollectionOutcome.CAPTURED,
+            collector(state, outbox, true).collectMissed(message, trace)
+        )
+        assertEquals(trace, outbox.events.single().trace)
+    }
 }
 
 private class StaticStore(private var state: StoredState) : AgentStore {

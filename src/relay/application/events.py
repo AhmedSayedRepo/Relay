@@ -124,7 +124,8 @@ class EventService:
                     # A bank SMS that replaces an InstaPay notification of
                     # the same transfer: both sources showed it.
                     {"rule_id": value.rule_id}
-                    | ({"instapay_seen": True} if twin is not None else {}),
+                    | ({"instapay_seen": True} if twin is not None else {})
+                    | ({"delivery": value.delivery} if value.delivery else {}),
                     value.content_hash,
                     now + timedelta(days=self.retention_days),
                 )

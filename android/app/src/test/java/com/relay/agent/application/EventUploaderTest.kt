@@ -2,6 +2,7 @@ package com.relay.agent.application
 
 import com.relay.agent.domain.AgentStore
 import com.relay.agent.domain.ApiFailure
+import com.relay.agent.domain.CaptureTrace
 import com.relay.agent.domain.Configuration
 import com.relay.agent.domain.ConfigurationParser
 import com.relay.agent.domain.Credentials
@@ -11,9 +12,11 @@ import com.relay.agent.domain.GenericEvent
 import com.relay.agent.domain.IngestionResult
 import com.relay.agent.domain.OutboxEntry
 import com.relay.agent.domain.OutboxStats
+import com.relay.agent.domain.PhoneState
 import com.relay.agent.domain.RelayApi
 import com.relay.agent.domain.StoredState
 import com.relay.agent.domain.SyncOutcome
+import com.relay.agent.domain.UploadAttempt
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -175,15 +178,88 @@ class EventUploaderTest {
         assertEquals(0, api.submittedIds.size)
     }
 
-    private fun controller(store: UploadStore, api: UploadApi, outbox: MemoryOutbox) =
-        AgentController(
-            store,
-            api,
-            NoConfigurationParser,
-            outbox,
-            now = { "now" },
-            newRequestId = { "stable-renewal" }
-        )
+    private fun controller(
+        store: UploadStore,
+        api: UploadApi,
+        outbox: MemoryOutbox,
+        phone: PhoneState? = null,
+        clock: () -> Long = { 5_000L },
+        recordBytes: (com.relay.agent.domain.Delivery) -> Int = { 0 }
+    ) = AgentController(
+        store,
+        api,
+        NoConfigurationParser,
+        outbox,
+        now = { "now" },
+        newRequestId = { "stable-renewal" },
+        phoneState = { phone },
+        nowMillis = clock,
+        deliveryBytes = recordBytes
+    )
+
+    @Test
+    fun anSmsTooBigWithItsRecordGoesWithoutIt() = runTest {
+        val outbox = MemoryOutbox(listOf(event(1)))
+        val api = UploadApi().apply { responses += listOf(IngestionResult("event-1", "accepted")) }
+        controller(UploadStore(), api, outbox, recordBytes = { 20_000 }).upload()
+        assertNull(api.submitted.single().single().delivery)
+        assertTrue(outbox.entries.isEmpty())
+    }
+
+    @Test
+    fun failedUploadIsRecordedWithItsCause() = runTest {
+        val outbox = MemoryOutbox(listOf(event(1)))
+        val api = UploadApi().apply { failures += IOException("offline") }
+        controller(UploadStore(), api, outbox, PhoneState(network = "wifi")).upload()
+        assertEquals("network_error", outbox.attempts.getValue("event-1").single().result)
+
+        val offline = MemoryOutbox(listOf(event(2)))
+        val again = UploadApi().apply { failures += IOException("offline") }
+        controller(UploadStore(), again, offline, PhoneState(network = "none")).upload()
+        assertEquals("no_network", offline.attempts.getValue("event-2").single().result)
+    }
+
+    @Test
+    fun serverBusyAndTimeoutAreNamed() = runTest {
+        val busy = MemoryOutbox(listOf(event(1)))
+        controller(UploadStore(), UploadApi().apply { failures += ApiFailure(503) }, busy).upload()
+        assertEquals("server_error", busy.attempts.getValue("event-1").single().result)
+        assertEquals(503, busy.attempts.getValue("event-1").single().status)
+        val slow = MemoryOutbox(listOf(event(2)))
+        val timeout = UploadApi().apply { failures += java.net.SocketTimeoutException("slow") }
+        controller(UploadStore(), timeout, slow).upload()
+        assertEquals("timeout", slow.attempts.getValue("event-2").single().result)
+    }
+
+    @Test
+    fun eachEventGoesWithItsDeliveryRecord() = runTest {
+        val trace = CaptureTrace("live", "receiver", 1_000L, 1_200L)
+        val outbox = MemoryOutbox(listOf(event(1).copy(trace = trace)), queuedAt = 1_500L)
+        outbox.attempts["event-1"] = mutableListOf(UploadAttempt(2_000L, "no_network"))
+        outbox.entries[0] = outbox.entries[0].copy(retryCount = 1)
+        val api = UploadApi().apply { responses += listOf(IngestionResult("event-1", "accepted")) }
+        val sending = PhoneState(screenOn = true, network = "wifi")
+        controller(UploadStore(), api, outbox, sending, clock = { 9_000L }).upload()
+        val delivery = api.submitted.single().single().delivery!!
+        assertEquals(trace, delivery.trace)
+        assertEquals(1_500L, delivery.queuedAt)
+        assertEquals(listOf("no_network"), delivery.attempts.map { it.result })
+        assertEquals(2, delivery.attemptCount)
+        assertEquals(9_000L, delivery.sentAt)
+        assertEquals(sending, delivery.sendState)
+    }
+
+    @Test
+    fun anOlderServerRefusingTheRecordGetsTheSmsWithoutIt() = runTest {
+        val outbox = MemoryOutbox(listOf(event(1)))
+        val api = UploadApi().apply {
+            responses += listOf(IngestionResult("event-1", "rejected", "invalid_envelope"))
+            responses += listOf(IngestionResult("event-1", "accepted"))
+        }
+        assertEquals(SyncOutcome.SUCCESS, controller(UploadStore(), api, outbox).upload())
+        assertTrue(outbox.entries.isEmpty())
+        assertEquals(listOf(true, false), api.submitted.map { it.single().delivery != null })
+    }
 
     private fun event(number: Int) = GenericEvent(
         "event-$number",
@@ -256,6 +332,7 @@ private class UploadApi : RelayApi {
     val failures = ArrayDeque<Exception>()
     val responses = ArrayDeque<List<IngestionResult>>()
     val submittedIds = mutableListOf<List<String>>()
+    val submitted = mutableListOf<List<GenericEvent>>()
     val uploadTokens = mutableListOf<String>()
     val renewRequestIds = mutableListOf<String>()
     var renewed = credentials(access = "renewed")
@@ -268,6 +345,7 @@ private class UploadApi : RelayApi {
     ): List<IngestionResult> {
         uploadTokens += accessToken
         submittedIds += events.map { it.eventId }
+        submitted += events
         failAfter?.let { if (submittedIds.size > it) throw IOException("offline") }
         failures.removeFirstOrNull()?.let { throw it }
         return responses.removeFirst()
@@ -287,15 +365,21 @@ private class UploadApi : RelayApi {
     override suspend fun heartbeat(accessToken: String, version: Int) = error("not used")
 }
 
-private class MemoryOutbox(events: List<GenericEvent>) : EventOutbox {
-    val entries = events.map { OutboxEntry(it, 0) }.toMutableList()
+private class MemoryOutbox(events: List<GenericEvent>, queuedAt: Long? = null) : EventOutbox {
+    val entries = events.map { OutboxEntry(it, 0, queuedAt) }.toMutableList()
+    val attempts = mutableMapOf<String, MutableList<UploadAttempt>>()
     var dropped = 0L
+
+    override suspend fun recordAttempt(eventIds: Set<String>, attempt: UploadAttempt) {
+        eventIds.forEach { attempts.getOrPut(it) { mutableListOf() } += attempt }
+    }
 
     override suspend fun enqueue(event: GenericEvent): EnqueueResult {
         entries += OutboxEntry(event, 0)
         return EnqueueResult(true, 0)
     }
-    override suspend fun batch(limit: Int): List<OutboxEntry> = entries.take(limit)
+    override suspend fun batch(limit: Int): List<OutboxEntry> =
+        entries.take(limit).map { it.copy(attempts = attempts[it.event.eventId].orEmpty()) }
     override suspend fun remove(eventIds: Set<String>) {
         entries.removeAll { it.event.eventId in eventIds }
     }

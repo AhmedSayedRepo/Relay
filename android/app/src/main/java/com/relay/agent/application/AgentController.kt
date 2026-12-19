@@ -8,14 +8,17 @@ import com.relay.agent.domain.ApprovedImageSource
 import com.relay.agent.domain.BinaryOutbox
 import com.relay.agent.domain.ConfigurationParser
 import com.relay.agent.domain.ConnectionState
-import com.relay.agent.domain.Credentials
+import com.relay.agent.domain.Delivery
 import com.relay.agent.domain.EnrollmentState
 import com.relay.agent.domain.EventOutbox
 import com.relay.agent.domain.ImageFolder
+import com.relay.agent.domain.PhoneState
 import com.relay.agent.domain.RelayApi
 import com.relay.agent.domain.StoredState
 import com.relay.agent.domain.SyncOutcome
+import com.relay.agent.domain.UploadAttempt
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.time.Instant
 import java.util.UUID
 import java.util.logging.Logger
@@ -37,9 +40,17 @@ class AgentController(
     private val now: () -> String = { Instant.now().toString() },
     private val newRequestId: () -> String = { UUID.randomUUID().toString() },
     /** Gets the company's look (JSON, null: none) after each sync. */
-    private val brandingChanged: suspend (String?) -> Unit = {}
+    private val brandingChanged: suspend (String?) -> Unit = {},
+    /** The phone's state now (screen, network, Doze...), for the delivery record. */
+    private val phoneState: () -> PhoneState? = { null },
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    /** How many bytes a delivery record adds to the request. */
+    private val deliveryBytes: (Delivery) -> Int = { 0 }
 ) : AgentOperations {
     private val mutex = Mutex()
+
+    /** Until when the server is known to refuse delivery records (an older Relay). */
+    @Volatile private var plainUntil = 0L
     private val mutableStatus = MutableStateFlow(AgentStatus())
     override val status = mutableStatus.asStateFlow()
 
@@ -208,10 +219,26 @@ class AgentController(
             publish(stored)
             return@withLock SyncOutcome.SUCCESS
         }
+        val sentAt = nowMillis()
+        val sendState = runCatching { phoneState() }.getOrNull()
+        val traced = sentAt >= plainUntil
+        val ready = available.map { entry ->
+            if (!traced) return@map entry
+            val delivery = Delivery(
+                entry.event.trace,
+                entry.queuedAt,
+                entry.attempts,
+                entry.retryCount + 1,
+                sentAt,
+                sendState
+            )
+            entry.copy(event = entry.event.copy(delivery = delivery))
+        }
         var estimatedBytes = 32
         val selected =
-            available
+            ready
                 .takeWhile {
+                    estimatedBytes += it.event.delivery?.let(deliveryBytes)?.plus(32) ?: 0
                     // JSON escaping can expand one UTF-8 input byte to six ASCII bytes (for example, \\u0000).
                     estimatedBytes += (
                         it.event.body
@@ -224,7 +251,11 @@ class AgentController(
                                 .size * 6
                             ) + 512
                     estimatedBytes <= 14 * 1024
-                }.ifEmpty { listOf(available.first()) }
+                }.ifEmpty {
+                    // One SMS too big with its record: send it without the record.
+                    val first = ready.first()
+                    listOf(first.copy(event = first.event.copy(delivery = null)))
+                }
         val ids = selected.map { it.event.eventId }.toSet()
         try {
             suspend fun renew() {
@@ -251,8 +282,17 @@ class AgentController(
             require(results.size == ids.size)
             require(results.map { it.eventId }.toSet() == ids)
             require(results.map { it.eventId }.distinct().size == results.size)
-            queue.remove(ids)
-            val rejected = results.count { it.status == "rejected" }
+            // An older Relay refuses the delivery record with the whole
+            // envelope: keep those SMS and send them again without it.
+            val refused = results.filter {
+                traced && it.status == "rejected" && it.reason == "invalid_envelope"
+            }.map { it.eventId }.toSet()
+            if (refused.isNotEmpty()) {
+                plainUntil = sentAt + PLAIN_FOR_MILLIS
+                queue.recordAttempt(refused, UploadAttempt(sentAt, "refused_trace"))
+            }
+            queue.remove(ids - refused)
+            val rejected = results.count { it.status == "rejected" && it.eventId !in refused }
             store.uploadStatus(now(), if (rejected > 0) "permanent_rejection" else null)
             logger.info(
                 "events.upload_completed count=${selected.size} rejected_count=$rejected"
@@ -268,6 +308,7 @@ class AgentController(
             }
             if (RetryPolicy.retryable(error)) {
                 queue.incrementRetries(ids)
+                runCatching { queue.recordAttempt(ids, attempt(error, sentAt, sendState)) }
                 val category =
                     if (error is ApiFailure && error.statusCode == 429) {
                         "rate_limited"
@@ -461,6 +502,20 @@ class AgentController(
         return decoded.substringAfter(':').ifBlank { decoded }
     }
 
+    /** Why an upload did not get through, in the delivery record's words. */
+    private fun attempt(error: Exception, at: Long, state: PhoneState?): UploadAttempt {
+        val status = (error as? ApiFailure)?.statusCode
+        val result = when {
+            state?.network == "none" -> "no_network"
+            status == 429 -> "rate_limited"
+            status != null && status >= 500 -> "server_error"
+            error is SocketTimeoutException -> "timeout"
+            error is IOException -> "network_error"
+            else -> "other"
+        }
+        return UploadAttempt(at, result, status, state)
+    }
+
     private fun cancelled(error: Exception) {
         if (error is CancellationException) throw error
     }
@@ -471,5 +526,8 @@ class AgentController(
         /** At most 50 batches (1,000 events) or four minutes in one run. */
         const val MAX_UPLOAD_ROUNDS = 50
         const val UPLOAD_BUDGET_MILLIS = 4L * 60 * 1000
+
+        /** After an older Relay refuses delivery records, send without them this long. */
+        const val PLAIN_FOR_MILLIS = 6L * 60 * 60 * 1000
     }
 }
