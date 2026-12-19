@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from relay.application.errors import Conflict
@@ -280,3 +280,29 @@ class SqlAgentRepository:
             .order_by(DeviceContactRow.at)
         )
         return [(aware(at), report) for at, report in found.all()]
+
+    async def first_contact_at_or_after(
+        self, device_id: UUID, moment: datetime
+    ) -> datetime | None:
+        """The time of the phone's first contact at or after ``moment``."""
+        found = await self.session.execute(
+            select(DeviceContactRow.at)
+            .where(
+                DeviceContactRow.device_id == device_id,
+                DeviceContactRow.at >= moment,
+            )
+            .order_by(DeviceContactRow.at)
+            .limit(1)
+        )
+        at = found.scalar_one_or_none()
+        return aware(at) if at is not None else None
+
+    async def earliest_contact(self, device_id: UUID) -> datetime | None:
+        """When the phone's stored connection log begins, or None."""
+        found = await self.session.execute(
+            select(func.min(DeviceContactRow.at)).where(
+                DeviceContactRow.device_id == device_id
+            )
+        )
+        at = found.scalar_one_or_none()
+        return aware(at) if at is not None else None

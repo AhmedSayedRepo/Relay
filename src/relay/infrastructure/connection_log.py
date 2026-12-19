@@ -81,7 +81,9 @@ def connection_gaps(
     now: datetime,
 ) -> list[Gap]:
     """The silences overlapping ``[start, end)``, unclipped. ``contacts`` may
-    begin before ``start`` and run up to ``end`` plus the report window."""
+    begin before ``start`` and run past ``end`` (up to the first contact after
+    it plus the report window) so a gap gets its real end and cause. A gap is
+    open only when it is still going on at ``now``."""
     ordered = sorted(contacts, key=lambda item: item[0])
     # Contacts at the same second (a coalesced request and a heartbeat) are
     # one moment: silence is measured only between distinct times.
@@ -93,12 +95,11 @@ def connection_gaps(
                 ordered, before, after, threshold, sms_phone
             )
             gaps.append(Gap(before, after, False, cause, detail, fixes))
-    # Still silent: from the last contact (or the window's start when there
-    # is none) to now, or to the window's end.
-    until = min(end, now)
+    # Still silent: no contact after the last one, and the silence reaches
+    # now. (A past day's gap that a later contact ended is closed above.)
     since = times[-1] if times else start
-    if since < until and until - since >= threshold:
-        gaps.append(Gap(since, until, True, "unknown", None, ()))
+    if since < end and since < now and now - since >= threshold:
+        gaps.append(Gap(since, now, True, "unknown", None, ()))
     return gaps
 
 
@@ -139,8 +140,12 @@ async def day_connection(
     threshold = SMS_THRESHOLD if sms_phone else PHONE_THRESHOLD
     start = datetime.combine(day, time(0), zone)
     end = datetime.combine(day + timedelta(days=1), time(0), zone)
+    # The first contact at or after the day's end closes a gap that runs past
+    # midnight, and its report explains it.
+    following = await agents.first_contact_at_or_after(device_id, end)
+    reach = max(end, following) if following else end
     contacts = await agents.contacts_between(
-        device_id, start - timedelta(days=1), end + REPORT_WINDOW
+        device_id, start - timedelta(days=1), reach + REPORT_WINDOW
     )
     inside = [at for at, _ in contacts if start <= at < end]
     gaps = (

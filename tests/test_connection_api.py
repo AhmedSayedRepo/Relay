@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from httpx import AsyncClient
+from sqlalchemy import delete, update
 
 from relay.infrastructure.agent_models import DeviceContactRow
 from tests.test_agent import provision
@@ -32,6 +33,12 @@ async def _sms_phone(client: AsyncClient, auth_headers: dict[str, str], name: st
 
 async def _contacts(app: Any, device_id: str, moments: list[datetime]) -> None:
     async with app.state.database.session() as session:
+        # Enrolling the phone left real contacts: the log is only these.
+        await session.execute(
+            delete(DeviceContactRow).where(
+                DeviceContactRow.device_id == UUID(device_id)
+            )
+        )
         for at in moments:
             session.add(
                 DeviceContactRow(
@@ -73,13 +80,68 @@ async def test_connection_log_lists_the_days_gaps(
     assert body["contacts"] == 3
     assert datetime.fromisoformat(body["first_at"]) == _local(day, 9)
     assert datetime.fromisoformat(body["last_at"]) == _local(day, 12)
-    inside = [gap for gap in body["gaps"] if gap["minutes"] == 165]
-    assert len(inside) == 1
-    gap = inside[0]
-    assert datetime.fromisoformat(gap["from"]) == _local(day, 9, 15)
-    assert datetime.fromisoformat(gap["to"]) == _local(day, 12)
-    assert gap["open"] is False
-    assert gap["cause"] == "unknown" and gap["fixes"] == []
+    # The full list: the silence between contacts, then the phone never came
+    # back, so the last contact starts a silence that is still going on.
+    first, trailing = body["gaps"]
+    assert datetime.fromisoformat(first["from"]) == _local(day, 9, 15)
+    assert datetime.fromisoformat(first["to"]) == _local(day, 12)
+    assert first["minutes"] == 165 and first["open"] is False
+    assert first["cause"] == "unknown" and first["fixes"] == []
+    assert datetime.fromisoformat(trailing["from"]) == _local(day, 12)
+    assert trailing["open"] is True and trailing["cause"] == "unknown"
+    assert datetime.fromisoformat(trailing["to"]) > _local(day + timedelta(days=1), 0)
+
+
+async def test_an_overnight_gap_has_its_real_end_and_cause_on_both_days(
+    client: AsyncClient, auth_headers: dict[str, str], app: Any
+) -> None:
+    device = await _sms_phone(client, auth_headers, "conn-overnight")
+    day = (datetime.now(ZONE) - timedelta(days=4)).date()
+    before = day - timedelta(days=1)
+    report = {
+        "boot_at": _local(before, 20).isoformat(),
+        "exits": [{"at": _local(day, 6, 50).isoformat(), "reason": "battery_saving"}],
+    }
+    await _contacts(
+        app,
+        device["id"],
+        [
+            _local(before, 22, 50),
+            _local(before, 23),
+            _local(day, 7),
+            _local(day, 7, 10),
+        ],
+    )
+    async with app.state.database.session() as session:
+        await session.execute(
+            update(DeviceContactRow)
+            .where(
+                DeviceContactRow.device_id == UUID(device["id"]),
+                DeviceContactRow.at == _local(day, 7),
+            )
+            .values(kind="heartbeat", report=report)
+        )
+        await session.commit()
+    for which in (before, day):
+        response = await client.get(
+            "/api/v1/bank-sms/connection",
+            params={"device_id": device["id"], "day": which.isoformat()},
+            headers=auth_headers,
+        )
+        gaps = [g for g in response.json()["gaps"] if not g["open"]]
+        assert len(gaps) == 1, response.json()
+        gap = gaps[0]
+        assert datetime.fromisoformat(gap["from"]) == _local(before, 23)
+        assert datetime.fromisoformat(gap["to"]) == _local(day, 7)
+        assert gap["cause"] == "app_killed", gap
+    first = (
+        await client.get(
+            "/api/v1/bank-sms/connection",
+            params={"device_id": device["id"], "day": before.isoformat()},
+            headers=auth_headers,
+        )
+    ).json()
+    assert [g["open"] for g in first["gaps"]] == [False]
 
 
 async def test_connection_log_needs_the_bank_sms_page(

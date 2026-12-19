@@ -141,3 +141,16 @@ def test_gap_reason_threshold() -> None:
     assert gap_reason({}, previous, now) is None
     found = gap_reason({}, previous, now, threshold=timedelta(minutes=30))
     assert found is not None and found["reason"] == "no_internet"
+
+
+def test_a_past_days_gap_ends_at_its_real_contact_not_the_day_end() -> None:
+    contacts = [(at(22), None), (at(23), None), (at(7, day=19), None)]
+    contacts += [(at(7, 10, day=19), None)]
+    (gap,) = run(contacts, now=at(12, day=19))
+    assert (gap.start, gap.end, gap.open) == (at(23), at(7, day=19), False)
+
+
+def test_a_gap_is_open_only_when_it_reaches_now() -> None:
+    # Nothing after the last contact: still going on, up to now (unclipped).
+    (gap,) = run([(at(22), None), (at(23), None)], now=at(12, day=20))
+    assert (gap.start, gap.end, gap.open) == (at(23), at(12, day=20), True)
